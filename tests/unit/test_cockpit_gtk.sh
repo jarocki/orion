@@ -24,7 +24,14 @@ if python3 -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository i
 fi
 if command -v docker >/dev/null 2>&1 && docker image inspect "$IMAGE" >/dev/null 2>&1; then
     # Non-root, so the "unwritable config" cases are really unwritable.
-    docker run --rm --platform linux/amd64 --user 1000:1000 -v "$ROOT:/repo:ro" -e PYTHONDONTWRITEBYTECODE=1 \
+    # ORIONX_GTK_SHOTS=DIR (absolute) also saves screenshots there: the only
+    # writable mount, so the read-only repo stays clean.
+    shots=()
+    if [[ -n "${ORIONX_GTK_SHOTS:-}" ]]; then
+        mkdir -p "$ORIONX_GTK_SHOTS"
+        shots=(-v "$ORIONX_GTK_SHOTS:/shots" -e ORIONX_GTK_SHOTS=/shots)
+    fi
+    docker run --rm --platform linux/amd64 --user 1000:1000 -v "$ROOT:/repo:ro" ${shots[@]+"${shots[@]}"} -e PYTHONDONTWRITEBYTECODE=1 \
         "$IMAGE" timeout 300 xvfb-run -a -s "-screen 0 1366x768x24" python3 -u /repo/tests/unit/cockpit_gtk_checks.py /repo
     exit $?
 fi

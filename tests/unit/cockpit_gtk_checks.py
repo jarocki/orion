@@ -71,6 +71,22 @@ def walk(w):
             yield from walk(c)
 
 
+SHOTS = Path(os.environ["ORIONX_GTK_SHOTS"]) if os.environ.get("ORIONX_GTK_SHOTS") else None
+
+
+def shot(win, name: str) -> None:
+    """With ORIONX_GTK_SHOTS=DIR, save what X has on screen for `win` as DIR/name.png."""
+    if SHOTS is None:
+        return
+    from gi.repository import Gdk as _Gdk  # noqa: PLC0415
+    pump(0.6)
+    gw = win.get_window()
+    pb = _Gdk.pixbuf_get_from_window(gw, 0, 0, gw.get_width(), gw.get_height()) if gw else None
+    if pb is not None:
+        pb.savev(str(SHOTS / f"{name}.png"), "png", [], [])
+        print(f"  (screenshot {SHOTS / (name + '.png')}: {pb.get_width()}x{pb.get_height()})")
+
+
 stub("orionx-event", 'echo "$*" >> "$HOME/events.log"; exit 0')
 from control_center.helpers import ux  # noqa: E402
 from control_center.helpers import optional_view as OV  # noqa: E402
@@ -332,8 +348,10 @@ for key, label, _icon, _b in CCAPP.SECTIONS:
        f"tab '{label}' is an orionx-page titled by an orionx-panel-title")
 net_box = cw.nb.get_nth_page(cw._pages["network"]).get_child().get_child()
 net_heads = [w.get_text() for w in walk(net_box) if isinstance(w, Gtk.Label) and w.get_style_context().has_class("orionx-heading")]
-ck(net_heads == ["Interfaces", "Traffic by protocol", "VPN", "Packet capture"],
-   f"Network tab has interfaces, protocol traffic, VPN and capture (#107-#109): {net_heads}")
+ck(net_heads == ["Interfaces", "This network", "Neighbours (ARP / NDP)", "Gateway and upstream probes",
+                 "Traffic by protocol", "VPN", "Packet capture"],
+   f"Network tab has interfaces, the This network picture, neighbours, probes, protocol traffic, VPN and capture "
+   f"(#107-#109, DEC-PHASE13-086): {net_heads}")
 net_buttons = [w.get_label() for w in walk(net_box) if isinstance(w, Gtk.Button)]
 ck("Import WireGuard .conf…" in net_buttons and "Open Network Manager" in net_buttons,
    f"Network tab offers WireGuard import and the NM editor ({net_buttons})")
@@ -423,7 +441,7 @@ except Exception as exc:  # noqa: BLE001
     err = exc
 cw._text = orig_text
 ck(err is None, f"LIVE renders with long hostname, messages, pending action and drill-down open ({err})")
-lay = CK.L.live_layout(W, H)
+lay = CK.L.live_layout(W, H, tasks_h=CK.L.TASKS_H)     # F7e: the strip is always reserved
 sx, sy, sw, sh = lay["systems"]
 sys_texts = [d for d in drawn if sx <= d[0] <= sx + sw and sy <= d[1] <= sy + sh + 30]
 ck(sys_texts and all(d[1] <= sy + sh - 4 for d in sys_texts), f"SYSTEMS words sit inside their panel (bottom {sy + sh}; lowest baseline {max(d[1] for d in sys_texts) if sys_texts else None})")
@@ -515,6 +533,31 @@ pump(9.0)
 ck(cw.toast_bar.get_reveal_child(), "an error toast is still up after 9 s (dismiss with ✕)")
 _ = toasts_before
 
+print("[LIVE and every tab stay put: TASKS strip always reserved, the toast lies over the page (F7d/e, DEC-PHASE13-084)]")
+_saved_tasks = cw.tasks
+cw.tasks = []
+cw._draw(cw.da, cairo.Context(surf))
+idle_lay = dict(cw._live_lay)
+cw.tasks = [{"name": "install zeek", "step": "apt-get", "n": 1, "m": 5, "frac": 0.2, "age": 3}]
+cw._draw(cw.da, cairo.Context(surf))
+busy_lay = dict(cw._live_lay)
+cw.tasks = _saved_tasks
+ck("tasks" in idle_lay and idle_lay == busy_lay,
+   f"no LIVE panel moves when a task starts (events {idle_lay['events']} idle vs {busy_lay['events']} busy)")
+cw.toast_bar.set_reveal_child(False)
+pump(0.6)
+nb_h0, da_h0 = cw.nb.get_allocated_height(), cw.da.get_allocated_height()
+cw.toast_bar.notify("✗ a long error toast that wraps " + "and wraps " * 30, "error")
+pump(0.8)
+nb_h1, da_h1 = cw.nb.get_allocated_height(), cw.da.get_allocated_height()
+_tx, _ty = cw.toast_bar.translate_coordinates(cw, 0, 0) or (0, -1)
+_th, _wh = cw.toast_bar.get_allocated_height(), cw.get_allocated_height()
+ck(cw.toast_bar.get_child_revealed() and nb_h0 == nb_h1 and da_h0 == da_h1,
+   f"a toast does not resize the tabs (notebook {nb_h0} -> {nb_h1} px, LIVE {da_h0} -> {da_h1} px)")
+ck(_th > 0 and _ty >= 0 and abs(_ty + _th - _wh) <= 1,
+   f"the toast sits on the window's bottom edge (top {_ty}, height {_th}, window {_wh})")
+cw.toast_bar.set_reveal_child(False)
+
 print("[keys: Ctrl+PgUp/PgDn reach GTK, Alt+N picks a tab, a stray q/Esc does not quit (UX-20, UX-47)]")
 from gi.repository import Gdk  # noqa: E402
 
@@ -555,7 +598,7 @@ stub("orionx-osint", f'echo "$@" >> "{argv_log}"')
 cw.select_tab("live")
 pump(0.3)
 cw._draw(cw.da, cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)))   # refresh the click layout
-lay = CK.L.live_layout(W, H)
+lay = cw._live_lay              # what was drawn (the TASKS strip is always reserved, F7e)
 
 
 def _lines() -> list:
@@ -604,22 +647,24 @@ ck("not installed" in cw.toast_bar._label.get_text(), f"missing orionx-osint -> 
 print("[tools tab: optional tools grouped, state at a glance, install/uninstall in place (#199)]")
 cw.select_tab("tools")
 P = OPT_PANEL
-wait_for(lambda: len(P.tiles) == len(OPT_STATUS["tools"]), 5.0)
-ck(len(P.tiles) == 9, f"one tile per tool ({len(P.tiles)})")
+wait_for(lambda: len(P.tiles) == len(OPT_STATUS["tools"]) - 1, 5.0)
+ck(len(P.tiles) == 8 and "zeek" not in P.tiles,
+   f"one tile per listed tool; Zeek (present, not removable here) only under Sensors & services ({len(P.tiles)})")
+ck(not P._detail_frame.get_visible(), "no empty detail panel before a tool is selected (F18)")
 heads = [w.get_text() for w in walk(P.groups) if isinstance(w, Gtk.Label) and "ready" in w.get_text()]
 ck([h.split("  ")[0] for h in heads] == ["NETWORK & HUNTING", "MALWARE ANALYSIS", "TEAM COMMS", "DECK: VOICE & PERIPHERALS"],
    f"four groups in catalogue order ({heads})")
 words = {tid: w["name"].get_text().split("  ")[-1] for tid, w in P.tiles.items()}
-ck(words == {"zeek": "ACTIVE", "geoip": "INSTALLED", "duckdb": "NOT INSTALLED", "clamav": "DEGRADED",
+ck(words == {"geoip": "INSTALLED", "duckdb": "NOT INSTALLED", "clamav": "DEGRADED",
              "floss": "INSTALLING 3/5", "ghidra": "FAILED", "element": "NOT INSTALLED", "signal": "NOT INSTALLED",
              "bluetooth": "NOT INSTALLED"}, f"state words ({words})")
 btn = {tid: (w["button"].get_label(), w["button"].get_sensitive()) for tid, w in P.tiles.items()}
-ck(btn["zeek"] == ("Uninstall", False) and btn["geoip"] == ("Uninstall", True) and btn["duckdb"] == ("Install", True)
+ck(btn["geoip"] == ("Uninstall", True) and btn["duckdb"] == ("Install", True)
    and btn["ghidra"] == ("Retry", True) and btn["element"] == ("Install", False) and btn["floss"] == ("Details", True),
    f"one button per state, enabled only when it can act ({btn})")
-ck("41 days old" in P.tiles["clamav"]["line"].get_text() and "shipped with the image" in P.tiles["zeek"]["line"].get_text()
+ck("41 days old" in P.tiles["clamav"]["line"].get_text()
    and "blocked: owner decision" in P.tiles["signal"]["line"].get_text(), "each tile says why, in one line")
-ck("some download sources do not resolve" in P.net.get_text() and P.summary.get_text() == "9 optional · 2 ready · 1 attention · 1 failed · 1 working",
+ck("some download sources do not resolve" in P.net.get_text() and P.summary.get_text() == "8 optional · 1 ready · 1 attention · 1 failed · 1 working",
    f"header: {P.net.get_text()!r} / {P.summary.get_text()!r}")
 pump(0.3)
 min_w = P.box.get_preferred_width()[0]
@@ -627,9 +672,9 @@ ck(min_w <= 1366 - 2 * 24, f"the panel can shrink to a 1366 px deck (minimum {mi
 tab_min = cw.nb.get_nth_page(cw._pages["tools"]).get_child().get_preferred_width()[0]
 ck(tab_min <= 1366 - 2 * 24, f"the whole Orion Tools tab can shrink to a 1366 px deck (minimum {tab_min} px)")
 c0 = P.tiles["floss"]["led"].get_label()
-z0 = P.tiles["zeek"]["led"].get_label()
+z0 = P.tiles["geoip"]["led"].get_label()
 P._pulse_tick()
-ck(P.tiles["floss"]["led"].get_label() != c0 and P.tiles["zeek"]["led"].get_label() == z0,
+ck(P.tiles["floss"]["led"].get_label() != c0 and P.tiles["geoip"]["led"].get_label() == z0,
    "the working tool's light pulses; a steady one does not")
 P._select("clamav")
 ck(P.d_title.get_text() == "Clamav" and "DEGRADED" in P.d_state.get_text() and P.d_button.get_label() == "Uninstall",
@@ -665,6 +710,110 @@ pump(0.5)
 ev_after = (HOME / "events.log").read_text() if (HOME / "events.log").exists() else ""
 ck("--severity info --source cockpit --category tooling" in ev_after[len(ev_before):],
    f"one info event records it ({ev_after[len(ev_before):]!r})")
+
+# ---------------------------------------------------------------- Tools tab: the install panel holds still (DEC-PHASE13-084/085)
+print("[tools tab: the install panel is one fixed size while it runs; tiles update in place (DEC-PHASE13-084/085)]")
+OPTM = sys.modules["control_center.sections.optional"]
+grow = WORK / "fake-helper-grow.sh"
+grow.write_text("#!/bin/sh\ni=1\nwhile [ $i -le 12 ]; do\n"
+                "  echo \"PROGRESS $i/12 step $i $(printf '%*s' $((i*9)) '' | tr ' ' x)\"\n"
+                "  echo \"| [install-duckdb.sh] line $i $(printf '%*s' $((i*20)) '' | tr ' ' y)\"\n"
+                "  sleep 0.25\n  i=$((i+1))\ndone\necho 'RESULT ok Duckdb installed'\nexit 0\n")
+grow.chmod(0o755)
+geo_btn, geo_line = P.tiles["geoip"]["button"], P.tiles["geoip"]["line"]
+floss = next(t for t in OPT_STATUS["tools"] if t["id"] == "floss")
+P.start(next(t for t in OPT_STATUS["tools"] if t["id"] == "duckdb"), "install", argv=[str(grow)])
+ck(wait_for(lambda: P.d_log.get_buffer().get_char_count() > 0, 5.0), "the run view is up")
+pump(0.3)
+
+
+def _sizes():
+    a = P._detail_frame.get_allocation()
+    groups = tuple((c.get_allocation().x, c.get_allocation().y, c.get_allocation().width) for c in P.groups.get_children())
+    return (a.width, a.height), groups, P.box.get_allocated_height()
+
+
+samples, n = [], 0
+while P.running is not None and n < 80:
+    n += 1
+    floss["progress"]["line"] = "Downloading FLOSS v3.1.0" + (" ...and a much longer installer line" * (n % 4))
+    if n % 3 == 0:
+        P.poller.kick()
+    pump(0.1)
+    samples.append(_sizes())
+pump(0.5)
+samples.append(_sizes())        # the finished run, with its outcome, at the same size
+det = {x[0] for x in samples}
+grp = {x[1] for x in samples}
+tall = {x[2] for x in samples}
+ck(len(samples) > 15 and len(det) == 1, f"the panel kept one size across {len(samples)} progress/log updates and the outcome ({sorted(det)})")
+ck(next(iter(det))[0] <= OPTM.DETAIL_W + 4, f"and that width is the fixed {OPTM.DETAIL_W} px, not its text's ({next(iter(det))[0]} px)")
+ck(len(grp) == 1, f"no tile group moved or changed width while a tile's line changed ({len(grp)} layouts)")
+ck(len(tall) == 1, f"nothing below the optional tools moved ({sorted(tall)} px)")
+ck(P.tiles["geoip"]["button"] is geo_btn and P.tiles["geoip"]["line"] is geo_line,
+   "polls updated the tiles in place: the same widgets, not rebuilt (F7c)")
+ck(P.d_logstack.get_visible_child_name() == "log" and P.d_bar.get_visible() and P.d_logstack.get_visible(),
+   "bar and log are reserved, not shown and hidden (F7b)")
+
+print("[tools tab: Dismiss and Pop out leave the install running (DEC-PHASE13-085)]")
+slow = WORK / "fake-helper-slow.sh"
+slow.write_text("#!/bin/sh\necho 'PROGRESS 1/3 preflight'\necho '| preflight ok'\nsleep 1.5\n"
+                "echo 'PROGRESS 2/3 run installer'\necho '| pip install duckdb'\nsleep 1.5\n"
+                "echo 'PROGRESS 3/3 record'\necho 'RESULT ok Duckdb installed'\nexit 0\n")
+slow.chmod(0o755)
+P.start(next(t for t in OPT_STATUS["tools"] if t["id"] == "duckdb"), "install", argv=[str(slow)])
+wait_for(lambda: "preflight ok" in P.d_log.get_buffer().get_text(*P.d_log.get_buffer().get_bounds(), False), 4.0)
+shot(cw, "cockpit-tools-installing")
+P.d_dismiss.clicked()
+pump(0.3)
+ck(not P._detail_frame.get_visible() and P.running is not None, "Dismiss hides the panel and the install keeps running")
+ck(not P.tiles["duckdb"]["row"].get_style_context().has_class("orionx-tile-selected"), "and no tile is highlighted then")
+body = P.tiles["duckdb"]["body"]
+ck(body.get_can_focus(), "a tile can take keyboard focus (F18)")
+kev = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+kev.key.keyval = Gdk.KEY_Return
+kev.key.window = cw.get_window()
+body.emit("key-press-event", kev)
+pump(0.3)
+ck(P._detail_frame.get_visible() and P.selected == "duckdb"
+   and P.tiles["duckdb"]["row"].get_style_context().has_class("orionx-tile-selected"),
+   "Enter on the tile brings the run back, and the tile is highlighted (F18)")
+ck("preflight ok" in P.d_log.get_buffer().get_text(*P.d_log.get_buffer().get_bounds(), False),
+   "with its log intact")
+P.d_popout.clicked()
+pump(0.5)
+po = P.popout
+ck(po is not None and po["win"].get_mapped() and not P._detail_frame.get_visible(),
+   "Pop out opens the run in its own window and frees the panel's room")
+ck(po is not None and po["log"].get_buffer() is P.d_log.get_buffer(), "one log, two views: the window shows the same buffer")
+ck(wait_for(lambda: P.popout is not None and abs(P.popout["bar"].get_fraction() - 2 / 3) < 1e-6, 4.0),
+   "the window's bar follows the run (2/3)")
+if po is not None:
+    shot(po["win"], "cockpit-tools-popout")
+    po["win"].destroy()
+pump(0.3)
+ck(P.popout is None and P.running is not None, "closing the window does not stop the install")
+ck(wait_for(lambda: P.running is None, 6.0) and cw.toast_bar._label.get_text() == "✓ Duckdb installed",
+   f"the install ran to its end ({cw.toast_bar._label.get_text()!r})")
+
+bad = WORK / "fake-helper-fail.sh"
+reason = "duckdb: apt-get exited 100: E: Unable to locate package duckdb-cli (check the mirror or the network)"
+bad.write_text(f"#!/bin/sh\necho 'PROGRESS 1/2 preflight'\necho '| E: Unable to locate package duckdb-cli'\n"
+               f"echo 'RESULT fail {reason}'\nexit 1\n")
+bad.chmod(0o755)
+P.start(next(t for t in OPT_STATUS["tools"] if t["id"] == "duckdb"), "install", argv=[str(bad)])
+ck(wait_for(lambda: P.running is None, 5.0), "a failing install ends")
+ck(P.outcomes.get("duckdb", ("", ""))[1] == "error" and reason in P.d_outcome.get_tooltip_text(),
+   f"its failure is kept in full in the panel ({P.d_outcome.get_tooltip_text()!r})")
+P.dismiss()
+pump(0.2)
+ck(not P._detail_frame.get_visible(), "a finished, failed run can be dismissed")
+P._select("duckdb")
+pump(0.2)
+ck(P._detail_frame.get_visible() and reason in (P.d_outcome.get_tooltip_text() or "")
+   and P.d_logstack.get_visible_child_name() == "log",
+   "and selecting the tool again shows the failure text and its log")
+P.dismiss()
 
 # ---------------------------------------------------------------- Tools tab: one tile everywhere (DEC-PHASE13-073/074)
 print("[tools tab: sensors, services, guided actions and on-this-deck are status tiles with switches (DEC-PHASE13-073/074)]")
@@ -722,6 +871,94 @@ ck("Attack Map" in hb and "Workbench" in hb, f"the header carries Attack Map and
 pump(0.3)
 tab_min = cw.nb.get_nth_page(cw._pages["tools"]).get_child().get_preferred_width()[0]
 ck(tab_min <= 1366 - 2 * 24, f"the rebuilt Orion Tools tab still fits a 1366 px deck (minimum {tab_min} px)")
+
+# ---------------------------------------------------------------- Network tab: This network (DEC-PHASE13-086)
+print("[network tab: the whole This network picture and its two probes, from network_picture (DEC-PHASE13-086)]")
+import json as _json  # noqa: E402
+
+NPV = sys.modules["control_center.helpers.netpic_view"]
+GP = NPV.GP
+FXD = ROOT / "tests" / "fixtures"
+_NEIGH = ("192.168.4.1 dev wlan0 lladdr 3c:37:86:aa:bb:cc router REACHABLE\n"
+          "192.168.4.23 dev wlan0 lladdr b8:27:eb:11:22:33 STALE\n"
+          "192.168.4.44 dev wlan0 lladdr 24:0a:c4:de:ad:01 REACHABLE\n"
+          "192.168.4.78 dev wlan0 lladdr 02:11:22:33:44:55 DELAY\n")
+_ADDR = _json.dumps([{"ifname": "wlan0", "address": "aa:bb:cc:dd:ee:ff", "operstate": "UP",
+                      "addr_info": [{"family": "inet", "local": "192.168.4.57", "prefixlen": 24}]}])
+FIXTURE = NPV.NP.collect(now=1790658600.0, log_dirs=[str(FXD / "zeek" / "network_picture")],
+                         run=lambda c, timeout=2.0: _NEIGH if c[:2] == ["ip", "neigh"] else _ADDR if c[:3] == ["ip", "-j", "addr"] else "",
+                         oui_paths=[str(FXD / "oui" / "oui.txt")])
+SRV = NPV._server()
+(WORK / "posture.json").write_text('{"tier": "2", "label": "Tier 2 · Deception"}')
+SRV.POSTURE_STATUS = WORK / "posture.json"
+probe_calls = {"run_gateway": 0, "run_outbound": 0, "transmit": 0}
+for _fn in ("run_gateway", "run_outbound"):
+    setattr(GP, _fn, (lambda real, k: lambda *a, **kw: (probe_calls.__setitem__(k, probe_calls[k] + 1), real(*a, **kw))[1])(getattr(GP, _fn), _fn))
+
+
+def _no_tx(*_a, **_k):
+    probe_calls["transmit"] += 1
+    raise OSError("test: no transmitting from the GTK checks")
+
+
+for _fn in ("dns_query_system", "dns_query_direct", "captive_check", "tcp_connect"):
+    setattr(GP, _fn, _no_tx)
+GP.ssdp_discover = lambda *a, **k: []          # the gateway "does not answer"; nothing leaves this container
+_real_collect = NPV.collect
+NPV.collect = lambda window=900.0, **k: _real_collect(window, picture=lambda window: FIXTURE)
+cw.select_tab("network")
+NP_PANEL = next(w.net_picture for w in walk(net_box) if hasattr(w, "net_picture"))
+NP_PANEL.poller.kick()
+ck(wait_for(lambda: NP_PANEL.headline.get_text().startswith("6 hosts"), 8.0),
+   f"the headline is the engine's own line ({NP_PANEL.headline.get_text()[:70]!r})")
+gl = {k: w["name"].get_text() for k, w in NP_PANEL.glance_tiles.items()}
+ck(gl.get("Active hosts") == "Active hosts  6" and gl.get("Zeek") == "Zeek  OK" and "%" in gl.get("Local vs internet", ""),
+   f"host count, local/internet split, Zeek and OUI state are tiles ({gl})")
+sw_ = [w["name"].get_text() for w in NP_PANEL.sight_tiles.values()]
+ck(len(sw_) == 8 and all(t.endswith("PRESENT") for t in sw_) and any(t.startswith("WPAD") for t in sw_)
+   and any(t.startswith("LLMNR") for t in sw_), f"protocol chatter: all eight classes ({sw_})")
+wpad_line = NP_PANEL.sight_tiles["WPAD"]["line"].get_text()
+ck("192.168.4.23" in wpad_line and "wpad.lan" in wpad_line, f"each class names who and what was heard ({wpad_line!r})")
+arp_rows = [tuple(r) for r in NP_PANEL.arp_store]
+ck(len(arp_rows) == len(NPV.neighbours(FIXTURE)[1]) >= 4 and any(r[2] == "NETGEAR" for r in arp_rows),
+   f"the neighbour table, with OUI vendors ({len(arp_rows)} rows)")
+gate_txt = NP_PANEL.gate_label.get_text()
+ck("REFUSED" in gate_txt and "Tier 2" in gate_txt, f"the posture gate is shown before anything is pressed ({gate_txt[:80]!r})")
+ck(probe_calls == {"run_gateway": 0, "run_outbound": 0, "transmit": 0}, f"building and polling ran no probe ({probe_calls})")
+g_tile, g_btn = NP_PANEL.glance_tiles["Active hosts"]["name"], NP_PANEL.cards["outbound"]["button"]
+NP_PANEL.poller.kick()
+pump(0.8)
+ck(NP_PANEL.glance_tiles["Active hosts"]["name"] is g_tile, "a poll updates the tiles in place")
+net_page = cw.nb.get_nth_page(cw._pages["network"])
+_adj = net_page.get_vadjustment()
+_y = NP_PANEL.box.translate_coordinates(net_page.get_child(), 0, 0)
+if _y:
+    _adj.set_value(max(0, _y[1] - 8))
+shot(cw, "cockpit-network-picture")
+_y = NP_PANEL.arp_line.translate_coordinates(net_page.get_child(), 0, 0)
+if _y:
+    _adj.set_value(max(0, _y[1] - 330))
+shot(cw, "cockpit-network-neighbours")
+g_btn.clicked()
+ck(wait_for(lambda: "outbound" in NP_PANEL.entries, 6.0), "Probe upstream returns")
+ob = [w.get_text() for w in NP_PANEL.cards["outbound"]["result"].get_children()]
+ck(ob and "Tier 2 · Deception" in ob[0] and any(t.startswith("What was not sent:") for t in ob),
+   f"at Tier 2 the upstream probe shows the gate's refusal ({ob[:2]})")
+ck(probe_calls["run_outbound"] == 1 and probe_calls["transmit"] == 0,
+   f"through gateway_probes.run_outbound once, and nothing was transmitted ({probe_calls})")
+NP_PANEL.cards["gateway"]["button"].clicked()
+ck(wait_for(lambda: "gateway" in NP_PANEL.entries, 8.0), "Ask the gateway returns")
+gw_ = " | ".join(w.get_text() for w in NP_PANEL.cards["gateway"]["result"].get_children())
+ck("did not answer" in gw_ and "M-SEARCH" in gw_ and probe_calls["run_gateway"] == 1,
+   f"the gateway card says what it sent and that nobody answered ({gw_[:90]!r})")
+ck(NP_PANEL.cards["outbound"]["button"].get_label() == "Run again", "a finished probe offers Run again")
+_y = NP_PANEL.cards["gateway"]["gb"].translate_coordinates(net_page.get_child(), 0, 0)
+if _y:
+    _adj.set_value(max(0, _y[1] - 60))
+shot(cw, "cockpit-network-probes")
+net_min = net_page.get_preferred_width()[0]
+ck(net_min <= 754, f"the Network tab can shrink to {net_min} px (<= 754, the Orion Tools tab's minimum)")
+NPV.collect = _real_collect
 
 print(f"Results: {PASS} passed, {FAIL} failed", flush=True)
 os._exit(1 if FAIL else 0)   # skip GTK teardown: it can hang under Xvfb
