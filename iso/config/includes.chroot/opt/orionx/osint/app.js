@@ -11,7 +11,7 @@
  */
 "use strict";
 
-var S = {status:null, links:null, recipes:null, filter:"all", query:""};
+var S = {status:null, links:null, recipes:null, section:"all", topic:"all", query:""};
 
 var CAT_LABEL = {
   "methodology":"method", "verification":"verify", "geolocation":"geoloc",
@@ -73,8 +73,9 @@ function renderStrip(){
   clear(strip);
   var st = S.status;
 
-  function chip(label, value, level){
+  function chip(label, value, level, title){
     var c = el("span", "chip");
+    if (title) c.title = title;
     c.appendChild(el("span", "dot " + level));
     c.appendChild(document.createTextNode(label + " "));
     c.appendChild(el("b", null, value));
@@ -87,8 +88,14 @@ function renderStrip(){
        st.route.default_route ? "go" : "warn");
   chip("off-deck links", st.outbound.allowed ? "enabled" : "DISABLED",
        st.outbound.allowed ? "go" : "stop");
-  chip("geoip", st.geoip.available ? "loaded" : "absent",
-       st.geoip.available ? "go" : "warn");
+  // No GeoIP database is the shipped default, not a fault: a neutral chip,
+  // not a banner on every load (the Attack Map, where it matters, says more).
+  chip("geoip", st.geoip.available ? "loaded" : "none (by design)",
+       st.geoip.available ? "go" : "",
+       st.geoip.available ? "" :
+         "No geolocation database ships. The attack map still shows every source, " +
+         "its scope, volume and ports, and labels public ones UNLOCATED. " +
+         "To add country/ASN labels: " + (st.geoip.remedy || "sudo orionx-optional install geoip"));
   chip("event bus", st.bus.present ? "live" : "not yet",
        st.bus.present ? "go" : "warn");
   // Deck identity + vitals (DEC-PHASE12-049) — the same module the Cockpit's
@@ -99,20 +106,30 @@ function renderStrip(){
     chip("ip", d.primary_ipv4 ? (d.primary_ipv4 + (d.primary_iface ? " \u00b7 " + d.primary_iface : "")) : "none",
          d.primary_ipv4 ? "go" : "warn");
     if (d.gateway) chip("gateway", d.gateway, "go");
-    function pct(label, v, extra){
+    // Graded by deck_vitals.THRESHOLDS, the one table the Cockpit colours
+    // from too (status.deck.levels); no second set of lines lives here.
+    var LV = {ok: "go", amber: "warn", red: "stop"};
+    function pct(label, key, v, extra){
       if (v === null || v === undefined) return;
-      chip(label, Math.round(v) + "%" + (extra || ""), v >= 90 ? "stop" : v >= 75 ? "warn" : "go");
+      var lv = d.levels && d.levels[key] && d.levels[key].level;
+      chip(label, Math.round(v) + "%" + (extra || ""), LV[lv] || "");
     }
-    pct("cpu", d.cpu_pct);
-    if (d.mem) pct("mem", d.mem.used_pct);
-    if (d.disk) pct("disk", d.disk.used_pct, " used");
+    pct("cpu", "cpu", d.cpu_pct);
+    if (d.mem) pct("mem", "mem", d.mem.used_pct);
+    if (d.disk) pct("disk", "disk", d.disk.used_pct, " used");
   }
 }
 
+var bannerKey = null;
 function renderBanners(){
   var host = document.getElementById("banners");
-  clear(host);
   var st = S.status;
+  // Rebuilt only when what it says changes, so a remedy being selected or
+  // copied survives the 15 s status refresh.
+  var key = JSON.stringify([location.protocol, st.outbound]);
+  if (key === bannerKey) return;
+  bannerKey = key;
+  clear(host);
 
   if (location.protocol === "file:") {
     host.appendChild(banner("stop",
@@ -125,16 +142,6 @@ function renderBanners(){
   if (!st.outbound.allowed) {
     host.appendChild(banner(st.outbound.state === "shields-up" ? "warn" : "stop",
       st.outbound.headline, st.outbound.detail, st.outbound.remedy));
-  }
-  if (!st.geoip.available && !st.offline_page) {
-    host.appendChild(banner("info",
-      "No geolocation database — the attack map places nothing",
-      "That is the intended default. " + (st.geoip.reason || "") +
-      " The map still shows every source, its scope (private / CGNAT / public), " +
-      "volume, severity and ports; public sources are labelled UNLOCATED rather " +
-      "than given a position. Installing a database adds country and ASN " +
-      "labels only — still no coordinates. See /opt/orionx/osint/GEOIP.txt.",
-      st.geoip.remedy || "sudo /opt/orionx/optional/install-geoip.sh"));
   }
 }
 
@@ -262,7 +269,7 @@ function optCard(t){
   return c;
 }
 
-function renderOptional(){
+function renderOptional(tools){
   var host = document.getElementById("grid-install");
   clear(host);
   var opt = (S.status && S.status.optional) || {};
@@ -270,16 +277,13 @@ function renderOptional(){
     host.appendChild(el("p", "why", "Optional-tool state is unavailable: " + (opt.error || "no answer yet")));
     return;
   }
-  var shown = 0;
   (opt.groups || []).forEach(function(g){
-    var tools = opt.tools.filter(function(t){
-      return t.group === g.id && matches(t.name + " " + (t.blurb || "") + " " + g.name);
-    });
-    if (!tools.length) return;
+    var mine = tools.filter(function(t){ return t.group === g.id; });
+    if (!mine.length) return;
     host.appendChild(el("h3", "opt-group", g.name));
-    tools.forEach(function(t){ host.appendChild(optCard(t)); shown++; });
+    mine.forEach(function(t){ host.appendChild(optCard(t)); });
   });
-  if (!shown) host.appendChild(el("p", "why", "Nothing matches that filter."));
+  if (!tools.length) host.appendChild(el("p", "why", "Nothing matches that filter."));
 }
 
 /* ---- engine settings (#95, DEC-PHASE13-049) -----------------------------
@@ -317,19 +321,18 @@ function warmupCard(w){
   return c;
 }
 
-function renderEngine(){
+function renderEngine(items){
   var g = document.getElementById("grid-engine");
   clear(g);
-  var e = S.status && S.status.engine;
-  if (!e) {
+  if (!(S.status && S.status.engine)) {
     g.appendChild(el("p", "empty", "Engine settings unavailable: this page could not read the deck's " +
                      "status. In a terminal: orionx-heal autonomy"));
     return;
   }
-  (e.autonomy.classes || []).filter(function(cls){
-    return matches(cls.id + " " + cls.summary + " " + cls.level + " autonomy consent healing");
-  }).forEach(function(cls){ g.appendChild(consentCard(cls)); });
-  if (matches("nebula warm-up warmup model " + e.warmup.now)) g.appendChild(warmupCard(e.warmup));
+  items.forEach(function(it){
+    g.appendChild(it.warmup ? warmupCard(it.warmup) : consentCard(it.cls));
+  });
+  if (!items.length) g.appendChild(el("p", "why", "Nothing matches that filter."));
 }
 
 function onlineCard(item){
@@ -364,27 +367,173 @@ function onlineCard(item){
   return c;
 }
 
-/* ---- filtering + render ------------------------------------------------ */
+/* ---- filtering + render ------------------------------------------------
+ * @decision DEC-PHASE13-088
+ * @title The Workbench filter chips filter what is on screen: a "show" row
+ *   picks the section, an "off-deck topic" row picks the topic, and a status
+ *   line under them says what is shown and what is hidden
+ * @status accepted
+ * @rationale The owner reported the chips (all off-deck, method, verify,
+ *   geoloc ...) as doing nothing. They did filter, but only the off-deck
+ *   grid, the last section on the page: at 1280x900 it starts about 5,300 px
+ *   below the chips, behind 26 local cards, 23 recipes, the optional tools
+ *   and the engine cards. A click changed nothing in view except the chip's
+ *   own highlight, and it rebuilt every chip, which dropped keyboard focus.
+ *   Now (1) a "show" row (all, on deck, recipes, optional, engine, off-deck)
+ *   hides the other sections, so the chosen one sits right under the
+ *   controls; (2) the topic row is labelled as off-deck topics, and picking a
+ *   topic shows only the off-deck section, because no other section has
+ *   topics (so topic != all implies section == online); (3) every chip
+ *   carries the count it would show under the current search, a chip with
+ *   none is dimmed but still pressable, and a live status line states what
+ *   is shown and offers "clear filters"; (4) the chips are built once and
+ *   updated in place (aria-pressed), so focus survives a click and the 15 s
+ *   status refresh. One topic vocabulary across every section was rejected:
+ *   local tools, recipes and off-deck links are categorised differently and
+ *   shared chips would mostly match nothing. tests/unit/test_workbench_controls.sh
+ *   drives this file in a DOM stub and fails if a chip leaves the page as it was.
+ */
+
+var SECTIONS = [
+  ["local", "on deck", "sec-local"], ["recipes", "recipes", "sec-recipes"],
+  ["install", "optional", "sec-install"], ["engine", "engine", "sec-engine"],
+  ["online", "off-deck", "sec-online"]
+];
+var CHIPS = null;   // {show: {id: button}, topic: {category: button}}, built once
 
 function matches(hay){
   if (!S.query) return true;
   return hay.toLowerCase().indexOf(S.query) !== -1;
 }
 
-function renderFilters(){
-  var host = document.getElementById("filters");
-  clear(host);
+function sectionLabel(id){
+  for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i][0] === id) return SECTIONS[i][1];
+  return id;
+}
+function topicLabel(cat){ return CAT_LABEL[cat] || cat; }
+
+/* Everything the search box lets through, per section; `online` also honours
+ * the topic. The one place the page decides what is visible. */
+function hits(){
+  var L = S.links || {}, st = S.status || {}, opt = st.optional || {}, e = st.engine;
+  var gname = {};
+  (opt.groups || []).forEach(function(g){ gname[g.id] = g.name; });
+  var h = {
+    local: (L.local || []).filter(function(i){
+      return matches(i.name + " " + i.blurb + " " + i.category + " " + (i.command||""));
+    }),
+    recipes: ((S.recipes && S.recipes.recipes) || []).filter(function(r){
+      return matches(r.name + " " + r.why + " " + r.group + " " + r.recipe);
+    }),
+    install: (opt.error ? [] : (opt.tools || [])).filter(function(t){
+      return t.group in gname && matches(t.name + " " + (t.blurb || "") + " " + gname[t.group]);
+    }),
+    engine: [],
+    onlineAll: (L.online || []).filter(function(o){
+      return matches(o.name + " " + o.note + " " + o.category + " " + o.url);
+    })
+  };
+  if (e) {
+    (e.autonomy.classes || []).forEach(function(cls){
+      if (matches(cls.id + " " + cls.summary + " " + cls.level + " autonomy consent healing"))
+        h.engine.push({cls: cls});
+    });
+    if (matches("nebula warm-up warmup model " + e.warmup.now)) h.engine.push({warmup: e.warmup});
+  }
+  h.online = h.onlineAll.filter(function(o){ return S.topic === "all" || o.category === S.topic; });
+  return h;
+}
+
+function count(h, id){ return id === "online" ? h.onlineAll.length : h[id].length; }
+
+function chipButton(label, onPick){
+  var b = el("button");
+  b.type = "button";
+  b.appendChild(el("span", null, label));
+  b.appendChild(el("span", "n"));
+  b.addEventListener("click", onPick);
+  return b;
+}
+
+function buildFilters(){
+  if (CHIPS) return;
+  CHIPS = {show: {}, topic: {}};
+  var show = document.getElementById("filters");
+  [["all", "all"]].concat(SECTIONS).forEach(function(sec){
+    var id = sec[0];
+    var b = chipButton(sec[1], function(){
+      S.section = id;
+      if (id !== "online") S.topic = "all";
+      render();
+    });
+    CHIPS.show[id] = b;
+    show.appendChild(b);
+  });
+  var topics = document.getElementById("topics");
   var cats = ["all"];
   (S.links.online || []).forEach(function(o){
     if (cats.indexOf(o.category) === -1) cats.push(o.category);
   });
   cats.forEach(function(cat){
-    var b = el("button", null, cat === "all" ? "all off-deck" : (CAT_LABEL[cat] || cat));
-    b.type = "button";
-    b.setAttribute("aria-pressed", String(S.filter === cat));
-    b.addEventListener("click", function(){ S.filter = cat; render(); });
-    host.appendChild(b);
+    var b = chipButton(cat === "all" ? "any topic" : topicLabel(cat), function(){
+      S.topic = cat;
+      if (cat !== "all") S.section = "online";
+      render();
+    });
+    CHIPS.topic[cat] = b;
+    topics.appendChild(b);
   });
+}
+
+function setChip(b, pressed, n){
+  b.setAttribute("aria-pressed", String(pressed));
+  b.lastChild.textContent = String(n);
+  b.className = n ? "" : "zero";
+}
+
+function updateFilters(h){
+  var total = 0;
+  SECTIONS.forEach(function(sec){
+    var n = count(h, sec[0]);
+    total += n;
+    setChip(CHIPS.show[sec[0]], S.section === sec[0], n);
+  });
+  setChip(CHIPS.show.all, S.section === "all", total);
+  Object.keys(CHIPS.topic).forEach(function(cat){
+    var n = cat === "all" ? h.onlineAll.length
+          : h.onlineAll.filter(function(o){ return o.category === cat; }).length;
+    setChip(CHIPS.topic[cat], S.topic === cat, n);
+  });
+}
+
+function clearFilters(focusTo){
+  S.section = "all"; S.topic = "all"; S.query = "";
+  document.getElementById("q").value = "";
+  render();
+  (focusTo || CHIPS.show.all).focus();
+}
+
+function renderFilterStatus(h){
+  var host = document.getElementById("filter-status");
+  clear(host);
+  var n = 0;
+  SECTIONS.forEach(function(sec){
+    if (S.section === "all" || S.section === sec[0]) n += h[sec[0]].length;
+  });
+  var scope = S.section === "all" ? "every section"
+            : sectionLabel(S.section) + (S.topic !== "all" ? ", topic " + topicLabel(S.topic) : "");
+  var msg = (n ? "Showing " + n + (n === 1 ? " entry" : " entries") + " in " : "Nothing to show in ") + scope;
+  if (S.topic !== "all") msg += " (of " + h.onlineAll.length + " off-deck)";
+  if (S.query) msg += " matching “" + S.query + "”";
+  msg += ".";
+  if (S.section !== "all") msg += " The other sections are hidden.";
+  host.appendChild(document.createTextNode(msg + " "));
+  if (S.section !== "all" || S.topic !== "all" || S.query) {
+    var b = el("button", "btn copy", "clear filters");
+    b.type = "button";
+    b.addEventListener("click", function(){ clearFilters(); });
+    host.appendChild(b);
+  }
 }
 
 function fill(gridId, items, make, emptyMsg){
@@ -406,35 +555,27 @@ function dropEmptyNotes(){
 function render(){
   renderStrip();
   renderBanners();
-  renderFilters();
+  buildFilters();
   dropEmptyNotes();
 
-  var L = S.links;
-  fill("grid-local",
-    (L.local || []).filter(function(i){
-      return matches(i.name + " " + i.blurb + " " + i.category + " " + (i.command||""));
-    }), localCard, "Nothing matches that filter.");
-
-  fill("grid-recipes",
-    ((S.recipes && S.recipes.recipes) || []).filter(function(r){
-      return matches(r.name + " " + r.why + " " + r.group + " " + r.recipe);
-    }), recipeCard, "Nothing matches that filter.");
-
-  renderOptional();
-
-  renderEngine();
-
-  var online = (L.online || []).filter(function(o){
-    return (S.filter === "all" || o.category === S.filter) &&
-           matches(o.name + " " + o.note + " " + o.category + " " + o.url);
+  var h = hits();
+  updateFilters(h);
+  renderFilterStatus(h);
+  SECTIONS.forEach(function(sec){
+    document.getElementById(sec[2]).hidden = !(S.section === "all" || S.section === sec[0]);
   });
-  fill("grid-online", online, onlineCard, "Nothing matches that filter.");
+
+  fill("grid-local", h.local, localCard, "Nothing matches that filter.");
+  fill("grid-recipes", h.recipes, recipeCard, "Nothing matches that filter.");
+  renderOptional(h.install);
+  renderEngine(h.engine);
+  fill("grid-online", h.online, onlineCard, "Nothing matches that filter.");
 
   var lede = document.getElementById("online-lede");
   lede.textContent =
-    online.length + " of " + (L.online || []).length + " resources shown. " +
+    h.online.length + " of " + (S.links.online || []).length + " resources shown. " +
     "Every URL here returned HTTP 200 at its final address on " +
-    (L.online_verified || "the verification date") + "; anything that did not " +
+    (S.links.online_verified || "the verification date") + "; anything that did not " +
     "was dropped rather than shipped as a maybe. Links are " +
     (S.status.outbound.allowed ? "live." : "DISABLED right now — see the banner above.");
 }
@@ -443,7 +584,7 @@ function renderFooter(){
   var f = document.getElementById("footer");
   clear(f);
   var st = S.status, parts = [];
-  parts.push("DEC-PHASE12-043 · Orion-X Phoenix Edition.");
+  parts.push("Orion-X Phoenix Edition.");
   parts.push("CyberChef 11.5.0, Apache-2.0, vendored and served locally — " +
              "/opt/orionx/osint/cyberchef/PROVENANCE.txt.");
   parts.push("Attack map inspired by IPew (hrbrmstr/pewpew, CC BY-SA 4.0); " +
@@ -459,15 +600,42 @@ function renderFooter(){
 
 function fatal(msg, remedy){
   var host = document.getElementById("banners");
+  bannerKey = null;
   host.appendChild(banner("stop", "The launcher could not load its catalogue", msg, remedy));
 }
 
+/* What the cards are drawn from. The 15 s refresh redraws the cards only
+ * when this changes; CPU and memory move every poll and live in the strip,
+ * so a redraw on every poll would drop focus, a selected URL and the
+ * "copied" / "opening…" feedback under the operator's hands. */
+function cardKey(st){
+  return JSON.stringify([st.outbound, st.optional, st.engine]);
+}
+
 function boot(){
-  document.getElementById("q").addEventListener("input", function(e){
+  var q = document.getElementById("q");
+  q.addEventListener("input", function(e){
     S.query = e.target.value.trim().toLowerCase();
-    render();
+    if (S.links) render();
+  });
+  // Esc in the search box clears it; pressed again on an empty box it
+  // clears the section and topic too.
+  q.addEventListener("keydown", function(e){
+    if (e.key !== "Escape" || !S.links) return;
+    e.preventDefault();
+    if (q.value) { q.value = ""; S.query = ""; render(); }
+    else clearFilters(q);
+  });
+  // "/" jumps to the search box from anywhere that is not already a field.
+  document.addEventListener("keydown", function(e){
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target, tag = t && t.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;
+    e.preventDefault();
+    q.focus();
   });
 
+  var lastCards = null;
   loadStatus().then(function(){
     renderStrip();
     renderBanners();
@@ -478,6 +646,7 @@ function boot(){
   }).then(function(res){
     S.links = res[0];
     S.recipes = res[1];
+    lastCards = cardKey(S.status);
     render();
     renderFooter();
   }).catch(function(e){
@@ -487,10 +656,17 @@ function boot(){
           "orionx-osint --check");
   });
 
-  // Loop: posture and route change under the operator's feet. Re-ask.
+  // Loop: posture and route change under the operator's feet. Re-ask; redraw
+  // the strip every time and the cards only when what they show changed.
   setInterval(function(){
     if (location.protocol === "file:") return;
-    loadStatus().then(function(){ if (S.links) render(); });
+    loadStatus().then(function(){
+      renderStrip();
+      renderBanners();
+      if (!S.links) return;
+      var k = cardKey(S.status);
+      if (k !== lastCards) { lastCards = k; render(); }
+    });
   }, 15000);
 }
 

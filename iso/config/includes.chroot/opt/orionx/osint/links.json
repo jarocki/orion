@@ -332,7 +332,7 @@
       "group": "malware",
       "command": "sudo orionx-optional install ghidra",
       "runtime_path": "/opt/orionx/optional/install-ghidra.sh",
-      "blurb": "NSA's reverse-engineering suite. Deferred off the base image for size (DEC-PHASE11-004).",
+      "blurb": "NSA's reverse-engineering suite. Deferred off the base image for size.",
       "probe": [
         "/opt/ghidra"
       ],
@@ -415,7 +415,7 @@
       "group": "malware",
       "command": "sudo orionx-optional install clamav",
       "runtime_path": "/opt/orionx/optional/install-clamav.sh",
-      "blurb": "Signature scanning. Off the base image at -350 MB (DEC-PHASE11-009).",
+      "blurb": "Signature scanning. Off the base image to save about 350 MB.",
       "probe": [
         "/usr/bin/clamscan"
       ],
