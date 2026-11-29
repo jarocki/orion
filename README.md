@@ -300,7 +300,9 @@ firmware settings — Windows may ask for it afterwards. Nothing on the internal
 disk is touched by booting Orion-X unless you mount or image it yourself.
 
 - Boot-menu key varies by maker: usually F12, F10, F9, Esc or Del at power-on
-- The boot menu shows for **5 seconds**, then starts "Orion-X Live"
+- The boot menu shows for **5 seconds**, then starts "Orion-X Live (persistence
+  if set up)"; it also offers encrypted-persistence and amnesic entries
+  (User Guide §3)
 - **First boot:** a short text wizard runs on the console **before** the desktop
   and asks for a hostname (default `orionx-node`), the account name (default
   `orionx-operator`) and an optional password (blank keeps the default
