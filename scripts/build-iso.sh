@@ -1055,6 +1055,7 @@ generate_bootloader_configs() {
     # @title Boot menu names its persistence modes: default (persistence if set
     #   up), encrypted persistence, and amnesic; no duplicate "persistent" entry
     # @status accepted
+    # @category BOOT
     # @rationale Owner report on the deck: "We need a 'Persistent boot' mode."
     #   Every entry already carried `persistence`, so live-boot silently used any
     #   unencrypted partition labelled `persistence` holding a persistence.conf,
@@ -1062,10 +1063,12 @@ generate_bootloader_configs() {
     #   the kernel line (persistence-encryption defaults to `none`, so live-boot
     #   does not even probe LUKS devices). Owner decision 2026-11-29: KEEP
     #   auto-persistence on the default entry.
-    #   Debian live, Kali and Tails all present persistence as a menu choice
-    #   (Kali: "Live", "Live USB Persistence", "Live USB Encrypted
-    #   Persistence"). Kali needs a separate persistent entry because its
-    #   default is amnesic; ours is not, so a plain "Orion-X Live (persistent)"
+    #   Prior art (from their published docs, not re-checked for this change):
+    #   Kali's menu offers "Live", "Live USB Persistence" and "Live USB
+    #   Encrypted Persistence"; Debian's own live images have no persistence
+    #   entry (it is a kernel-line edit); Tails unlocks its Persistent Storage
+    #   from its Welcome Screen, not the boot menu. Kali needs a separate
+    #   persistent entry because its default is amnesic; ours is not, so a plain "Orion-X Live (persistent)"
     #   entry would be byte-for-byte the default entry under a second name,
     #   which is two names for one behaviour and no choice at all. Instead:
     #     - the default is RELABELLED "Orion-X Live (persistence if set up)"
