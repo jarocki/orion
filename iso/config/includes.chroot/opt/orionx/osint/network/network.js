@@ -73,7 +73,7 @@ function renderBanners(p){
       "Degraded rows (shown as unknown, not as zero): " + (rows.length ? rows.join(", ") : "none") +
       ". " + (z.reason || ""),
       z.state === "unreadable" ? "sudo orionx-osint   # or read the Zeek log directory as a user that can"
-                               : "sudo /opt/orionx/optional/install-zeek.sh   # or raise the posture to Tier 1"));
+                               : "sudo orionx-optional install zeek   # already installed? raise the posture to Tier 1 (Zeek runs at Tier 1 and 2)"));
   } else if (p.degraded && p.degraded.length) {
     box.appendChild(banner("warn", "Some Zeek logs are not present",
       "Rows marked unknown needed: " + p.degraded.join(", ") + ". " + (z.reason || ""), ""));
