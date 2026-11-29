@@ -246,7 +246,7 @@ while IFS= read -r -d '' pyfile; do
         # The stdlib is asked, not listed: a hand-kept regex failed six times on
         # 2026-10-06 for re/shlex/time/collections (all stdlib). In-repo sibling
         # modules under scripts/ are ours, not third-party (DEC-PHASE12-053).
-        if ! [[ "$top" =~ ^(gi|__future__|control_center|deck_vitals|osint_server|pewpew_feed|tuning_lib|cockpit_lib|rain_lib|engine_view)$ ]] \
+        if ! [[ "$top" =~ ^(gi|__future__|control_center|deck_vitals|osint_server|pewpew_feed|tuning_lib|cockpit_lib|rain_lib|engine_view|network_picture|gateway_probes)$ ]] \
            && ! python3 -c 'import sys; raise SystemExit(0 if sys.argv[1] in sys.stdlib_module_names else 1)' "$top"; then
             fail "no third-party import: ${pyfile#"$REPO_ROOT/"} imports '$top'" \
                  "Only stdlib + gi.repository allowed in shipped Python"

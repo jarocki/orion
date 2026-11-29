@@ -177,10 +177,15 @@ class Cockpit(Gtk.Window):
         body = Gtk.Overlay()
         body.add(self.nb)
         body.add_overlay(self.drawer_rev)
+        # F7d (DEC-PHASE13-084): the toast is laid OVER the bottom edge. Packed
+        # below the notebook it took its height from every tab each time a
+        # message came or went, so the whole page jumped twice per toast.
+        self.toast_bar.set_valign(Gtk.Align.END)
+        self.toast_bar.set_halign(Gtk.Align.FILL)
+        body.add_overlay(self.toast_bar)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.pack_start(strip, False, False, 0)
         root.pack_start(body, True, True, 0)
-        root.pack_start(self.toast_bar, False, False, 0)
         self.add(root)
         self.da.connect("draw", self._draw)
         self.connect("key-press-event", self._on_key)
@@ -514,7 +519,9 @@ class Cockpit(Gtk.Window):
         W = da.get_allocated_width()
         H = da.get_allocated_height()
         self._background(cr, W, H, self._origin(da), sweep=True)
-        lay = L.live_layout(W, H, tasks_h=L.TASKS_H if self.tasks else 0)
+        # F7e (DEC-PHASE13-084): the TASKS strip is always there, so LIVE's
+        # panels do not drop 50 px when a task starts and jump back when it ends.
+        lay = L.live_layout(W, H, tasks_h=L.TASKS_H)
         self._live_lay = lay           # clicks resolve against what was drawn (#124)
         # Every panel is clipped to its own rectangle (UX-17): nothing a panel
         # draws can land on its neighbour or below the window.
@@ -742,15 +749,20 @@ class Cockpit(Gtk.Window):
         # clock
         self._text(cr, W - 22, 38, time.strftime("%a %d %b  %H:%M:%S"), 15, L.DIM, align="right")
 
-    # --- tasks (#202): only while something runs ---
+    # --- tasks (#202): always on screen (F7e); lit while something runs ---
     def _tasks_strip(self, cr, x, y, w, h):
+        busy = bool(self.tasks)
         self._rrect(cr, x, y, w, h, 4)
-        cr.set_source_rgba(*L.CYAN, 0.06)
+        cr.set_source_rgba(*L.CYAN, 0.06 if busy else 0.02)
         cr.fill_preserve()
-        cr.set_source_rgba(*L.CYAN, 0.45)
+        cr.set_source_rgba(*L.CYAN, 0.45 if busy else 0.18)
         cr.set_line_width(1.0)
         cr.stroke()
-        self._text(cr, x + 10, y + 22, f"TASKS {len(self.tasks)}", 12, L.CYAN, bold=True)
+        self._text(cr, x + 10, y + 22, f"TASKS {len(self.tasks)}", 12, L.CYAN if busy else L.DIM, bold=True)
+        if not busy:
+            self._text(cr, x + 100, y + 22, "none running · installs and removals show here with their progress",
+                       11, L.DIM, max_w=w - 110)
+            return
         slot_x = x + 100
         n = max(1, min(3, len(self.tasks)))
         sw = (w - 110) / n

@@ -1,7 +1,8 @@
 """
 Orion-X Control Center — Network section.
 
-Interfaces and their rates, traffic by protocol, third-party VPN connections
+Interfaces and their rates, the passive network picture with its gateway and
+upstream probes (sections/net_picture.py, DEC-PHASE13-086), traffic by protocol, third-party VPN connections
 (NetworkManager WireGuard, DEC-PHASE13-014) and bounded PCAP capture with a
 path into Wireshark (DEC-PHASE13-015, DEC-PHASE13-021). What it reads and why
 nothing here changes state without a visible terminal: helpers/net_data.py
@@ -49,6 +50,7 @@ from gi.repository import GLib, Gtk  # type: ignore[import]  # noqa: E402
 from ..helpers import net_data as N  # noqa: E402
 from ..helpers import style, ux  # noqa: E402
 from ..helpers.background import Poller, run_async  # noqa: E402
+from . import net_picture as NPIC  # noqa: E402  (DEC-PHASE13-086: the This network picture)
 
 _POLL_MS = 2000
 _DIM = "#9aa0a6"
@@ -116,6 +118,14 @@ def build_section() -> Gtk.Widget:
     box.pack_start(route_label, False, False, 0)
     if_grid = Gtk.Grid(column_spacing=14, row_spacing=4)
     box.pack_start(if_grid, False, False, 2)
+
+    box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 6)
+
+    # --- This network, neighbours, gateway and upstream probes (DEC-PHASE13-086) --
+    # The Workbench page's whole picture, from the same module (net_picture.py).
+    picture = NPIC.build()
+    box.pack_start(picture.box, False, False, 0)
+    box.net_picture = picture      # tests/unit/cockpit_gtk_checks.py reaches the panel through the tab
 
     box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 6)
 

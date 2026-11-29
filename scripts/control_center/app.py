@@ -137,7 +137,19 @@ button.orionx-tool:disabled { color: #5b6470; border-color: rgba(140,153,168,0.1
 .orionx-page button.orionx-tool:disabled label { color: #5b6470; }
 /* --- optional tools: the live installer log (#199) --- */
 textview.orionx-log, textview.orionx-log text { background-color: #07090c; color: #9fb0c0; }
+/* --- tiles: the one whose details are shown, and keyboard focus (DEC-PHASE13-084) --- */
+.orionx-page box.orionx-tile-selected { background-color: rgba(255,106,19,0.12); box-shadow: inset 3px 0 0 #ff6a13; }
+.orionx-page box.orionx-tile-focus { box-shadow: inset 0 0 0 1px rgba(51,217,255,0.85); }
+.orionx-page box.orionx-tile-selected.orionx-tile-focus { box-shadow: inset 3px 0 0 #ff6a13, inset 0 0 0 1px rgba(51,217,255,0.85); }
+/* --- tables and bars on the dark page: the system theme drew them white (Network neighbours, Mesh nodes) --- */
+.orionx-page treeview.view { background-color: rgba(7,9,12,0.92); color: #c6ccd4; }
+.orionx-page treeview.view:selected { background-color: rgba(255,106,19,0.35); color: #ffffff; }
+.orionx-page treeview.view header button { background: #0f1116; color: #9aa0a6; border-color: rgba(255,106,19,0.25); }
+.orionx-page progressbar text { color: #c6ccd4; }
+/* --- an install popped out of Orion Tools (DEC-PHASE13-085) --- */
+window.orionx-popout { background-color: #0b0d12; }
 /* --- toasts --- */
+box.orionx-toast-holder { background-color: #0f1116; border-top: 1px solid rgba(255,106,19,0.45); }
 .orionx-toast { padding: 8px 12px; border-radius: 5px; font-family: monospace; }
 .orionx-toast.ok    { background-color: rgba(52,255,158,0.16);  color: #34ff9e; box-shadow: 0 0 8px rgba(52,255,158,0.25); }
 .orionx-toast.error { background-color: rgba(255,80,40,0.18);   color: #ff8a5a; box-shadow: 0 0 8px rgba(255,80,40,0.30); }
@@ -234,6 +246,9 @@ class ToastBar(Gtk.Revealer):
         close.connect("clicked", lambda _b: self._hide())
         holder = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         holder.set_border_width(6)
+        # The Cockpit lays this over the bottom of the window (F7d), so it is
+        # opaque: the page under it must not show through the words.
+        holder.get_style_context().add_class("orionx-toast-holder")
         holder.pack_start(self._label, True, True, 0)
         holder.pack_start(close, False, False, 0)
         self.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)

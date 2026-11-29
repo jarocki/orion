@@ -5,6 +5,29 @@ word and colour comes from helpers/optional_view.py; status comes from
 `orionx-optional status --json` in a worker thread while the tab is visible
 (DEC-PHASE12-068); install/uninstall run `pkexec orionx-optional ACTION ID`
 in a worker thread whose output reaches widgets only through GLib.idle_add.
+
+@decision DEC-PHASE13-085
+@title The install panel is a fixed-size window onto a run: Dismiss hides it,
+  Pop out moves it to its own window, and neither touches the run
+@status accepted
+@rationale John (v3.2.0 candidate): "Make it a fixed size while running and
+  add a dismiss and popout button." The panel is a view; the run is the
+  pkexec child and the live state file orionx-optional writes, which the
+  tool's tile and LIVE's TASKS strip read on their own. So:
+    - the panel is Pinned at DETAIL_W x DETAIL_H and always holds the same
+      rows (bar, step, log or "no output yet", outcome, log path, buttons),
+      so no progress line, log line or outcome can resize it
+      (DEC-PHASE13-084 for the mechanism);
+    - Dismiss hides the panel; the run, its log buffer and its outcome stay,
+      and clicking (or Enter on) the tool's tile shows them again;
+    - Pop out opens the same run in its own window, on the SAME text buffer
+      (one log, two views), and hides the panel; closing that window only
+      drops the view;
+    - the outcome of the last run of each tool is kept in full (wrapped,
+      selectable, and in its tooltip) so a failure stays readable after the
+      toast and after Dismiss; the toast is still logged (DEC-PHASE12-074).
+  Nothing is shown until a tool is selected: an empty "Select a tool" frame
+  took 340 px from the groups for nothing (F18).
 """
 from __future__ import annotations
 
@@ -25,9 +48,22 @@ from . import tiles as TL  # noqa: E402  (DEC-PHASE13-074: one tile for every li
 POLL_MS = 15000          # idle refresh while the tab is visible
 POLL_BUSY_MS = 2000      # while an action runs (ours or one started elsewhere)
 LOG_LINES = 400
+DETAIL_W = 340           # px: the detail panel's width, fixed (DEC-PHASE13-085)
+DETAIL_H = 470           # px: its height whenever it is shown
+GROUP_NAT_W = 400        # px: the natural width every group reports (DEC-PHASE13-084)
+LABEL_CHARS = 36         # the widest any one-line label in the panel may ask to be
+NO_OUTPUT = "no output yet"
 
 #: `orionx-cockpit --tab tools --focus ID` (the Workbench's "Manage in Cockpit", #200)
 FOCUS: str | None = None
+
+
+def _one_line(ellipsize=Pango.EllipsizeMode.END, selectable: bool = False) -> Gtk.Label:
+    lab = Gtk.Label(xalign=0)
+    lab.set_ellipsize(ellipsize)
+    lab.set_max_width_chars(LABEL_CHARS)
+    lab.set_selectable(selectable)
+    return lab
 
 
 class OptionalPanel:
@@ -36,9 +72,15 @@ class OptionalPanel:
     def __init__(self) -> None:
         self.status: dict = {}
         self.selected: str | None = FOCUS
+        self.detail_open = FOCUS is not None
         self.running: dict | None = None      # {'id','action','name','result'} for the action this Cockpit started
-        self._log_for: str | None = None      # whose output the log view holds
+        self._log_for: str | None = None      # whose output the log buffer holds
+        self.prog: dict | None = None         # {'tid','frac','text','step'}: the run this Cockpit started last
+        self.outcomes: dict[str, tuple[str, str]] = {}   # tid -> (full outcome text, level), last run here
+        self.popout: dict | None = None       # the Pop out window's widgets and the tool it shows
         self.tiles: dict[str, dict] = {}
+        self._groups: dict[str, Gtk.Box] = {}
+        self._tile_sig: tuple | None = None
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.box.pack_start(style.heading("<b>Optional tools</b>"), False, False, 2)
 
@@ -80,18 +122,21 @@ class OptionalPanel:
     # ---------------------------------------------------------------- detail
     def _build_detail(self) -> Gtk.Widget:
         frame = Gtk.Frame()
-        frame.set_size_request(340, -1)
-        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        v.set_border_width(10)
-        self.d_title = Gtk.Label(xalign=0)
-        self.d_state = Gtk.Label(xalign=0)
+        frame.set_valign(Gtk.Align.START)
+        pad = 10                # GTK adds a border OUTSIDE what Pinned reports
+        v = TL.Pinned(Gtk.Orientation.VERTICAL, spacing=6, width=DETAIL_W - 2 * pad, height=DETAIL_H - 2 * pad)
+        v.set_border_width(pad)
+        self.d_title = _one_line()
+        self.d_state = _one_line()
         self.d_blurb = Gtk.Label(xalign=0)
         self.d_blurb.set_line_wrap(True)
-        self.d_blurb.set_max_width_chars(40)
+        self.d_blurb.set_lines(3)
+        self.d_blurb.set_ellipsize(Pango.EllipsizeMode.END)
+        self.d_blurb.set_max_width_chars(LABEL_CHARS)
         self.d_bar = Gtk.ProgressBar()
         self.d_bar.set_show_text(True)
-        self.d_step = Gtk.Label(xalign=0)
-        self.d_step.set_ellipsize(Pango.EllipsizeMode.END)
+        self.d_bar.set_ellipsize(Pango.EllipsizeMode.END)
+        self.d_step = _one_line()
         self.d_log = Gtk.TextView()
         self.d_log.set_editable(False)
         self.d_log.set_cursor_visible(False)
@@ -99,59 +144,188 @@ class OptionalPanel:
         self.d_log.set_wrap_mode(Gtk.WrapMode.CHAR)
         self.d_log.get_style_context().add_class("orionx-log")
         sw = Gtk.ScrolledWindow()
-        sw.set_size_request(-1, 220)
+        sw.set_size_request(-1, 120)
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.d_log)
-        sw.set_no_show_all(True)       # shown only while there is output to read
         self.d_logwin = sw
-        self.d_logpath = Gtk.Label(xalign=0)
-        self.d_logpath.set_selectable(True)
-        self.d_logpath.set_ellipsize(Pango.EllipsizeMode.START)
+        # The log's place is reserved: before there is output it says so (F7b).
+        self.d_noout = Gtk.Label(label=NO_OUTPUT)
+        self.d_noout.set_line_wrap(True)
+        self.d_noout.set_max_width_chars(LABEL_CHARS)
+        self.d_logstack = Gtk.Stack()
+        self.d_logstack.add_named(sw, "log")
+        self.d_logstack.add_named(self.d_noout, "empty")
+        self.d_outcome = Gtk.Label(xalign=0)
+        self.d_outcome.set_line_wrap(True)
+        self.d_outcome.set_lines(2)
+        self.d_outcome.set_ellipsize(Pango.EllipsizeMode.END)
+        self.d_outcome.set_max_width_chars(LABEL_CHARS)
+        self.d_outcome.set_selectable(True)
+        self.d_logpath = _one_line(Pango.EllipsizeMode.START, selectable=True)
         self.d_button = Gtk.Button(label="")
-        self.d_button.get_style_context().add_class("orionx-tool")
         self.d_button.connect("clicked", lambda _w: self._on_button(self.selected))
-        for w in (self.d_title, self.d_state, self.d_blurb, self.d_bar, self.d_step, sw, self.d_logpath, self.d_button):
-            v.pack_start(w, w is sw, w is sw, 0)
+        self.d_popout = Gtk.Button(label="Pop out")
+        self.d_popout.set_tooltip_text("Show this run in its own window; closing it does not stop the run")
+        self.d_popout.connect("clicked", lambda _w: self.pop_out())
+        self.d_dismiss = Gtk.Button(label="Dismiss")
+        self.d_dismiss.set_tooltip_text("Hide this panel; a running action keeps running and its tile shows it")
+        self.d_dismiss.connect("clicked", lambda _w: self.dismiss())
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for b in (self.d_button, self.d_popout, self.d_dismiss):
+            b.get_style_context().add_class("orionx-tool")
+        row.pack_start(self.d_button, True, True, 0)
+        row.pack_end(self.d_dismiss, False, False, 0)
+        row.pack_end(self.d_popout, False, False, 0)
+        for w in (self.d_title, self.d_state, self.d_blurb, self.d_bar, self.d_step, self.d_logstack,
+                  self.d_outcome, self.d_logpath, row):
+            v.pack_start(w, w is self.d_logstack, w is self.d_logstack, 0)
         frame.add(v)
+        # Hidden until a tool is selected (F18); show_all() on the tab skips it.
+        frame.set_no_show_all(True)
+        v.show_all()
         self._detail_frame = frame
         return frame
 
-    def _show_detail(self) -> None:
-        t = self._tool(self.selected) if self.selected else None
-        if t is None:
-            self.d_title.set_markup("<b>Select a tool</b>")
-            for w in (self.d_state, self.d_blurb, self.d_step, self.d_logpath):
-                w.set_text("")
-            self.d_bar.set_visible(False)
-            self.d_button.set_visible(False)
-            return
+    def _progress(self, tid: str, t: dict) -> tuple[float, str, str]:
+        """(fraction, bar text, step line) for tool `tid`, from whichever source knows."""
+        if self.prog and self.prog["tid"] == tid:
+            return self.prog["frac"], self.prog["text"], self.prog["step"]
+        p = t.get("progress") or {}
+        if t.get("state") == "working":
+            frac = min(1.0, (p.get("n") or 0) / p["m"]) if p.get("m") else 0.0
+            verb = "installing" if p.get("action") == "install" else "removing"
+            return frac, f"{verb} {p.get('n', '?')}/{p.get('m', '?')} {p.get('step', '')}", p.get("line") or ""
+        return 0.0, "no action running", ""
+
+    def _paint(self, view: dict, tid: str) -> None:
+        """Fill one view (the panel or the Pop out window) for tool `tid`."""
+        t = self._tool(tid) or {"id": tid, "name": tid, "state": ""}
         look = V.tile(t)
-        self.d_title.set_markup(f"<b>{_esc(t.get('name', t['id']))}</b>")
-        self.d_state.set_markup(f'<span foreground="{look["color"]}"><b>{_esc(look["word"])}</b></span>'
-                                + (f"  {_esc(t.get('version'))}" if t.get("version") else ""))
-        self.d_blurb.set_text((t.get("blurb") or "") + (f"\nSize: {t['size']}" if t.get("size") else ""))
-        mine = self.running and self.running["id"] == t["id"]
-        prog = t.get("progress") or {}
-        if mine or t.get("state") == "working":
-            self.d_bar.set_visible(True)
-            if not mine and prog.get("m"):
-                self.d_bar.set_fraction(min(1.0, (prog.get("n") or 0) / prog["m"]))
-                self.d_bar.set_text(f"{prog.get('n')}/{prog.get('m')} {prog.get('step', '')}")
-                self.d_step.set_text(prog.get("line") or "")
+        view["title"].set_markup(f"<b>{_esc(t.get('name', tid))}</b>")
+        view["state"].set_markup(f'<span foreground="{look["color"]}"><b>{_esc(look["word"])}</b></span>'
+                                 + (f"  {_esc(t.get('version'))}" if t.get("version") else ""))
+        frac, text, step = self._progress(tid, t)
+        view["bar"].set_fraction(frac)
+        view["bar"].set_text(text)
+        if not step and t.get("state") != "working":
+            # The reason, when there is one; never the version a second time (F18).
+            step = t.get("reason") or ("" if t.get("state") in ("installed", "active") else t.get("install_reason") or "")
+        view["step"].set_text(step)
+        view["step"].set_tooltip_text(step or None)
+        mine = self._log_for == tid and self.d_log.get_buffer().get_char_count() > 0
+        view["stack"].set_visible_child_name("log" if mine else "empty")
+        if not mine:
+            prog = t.get("progress") or {}
+            view["noout"].set_text(NO_OUTPUT if (self.running and self.running["id"] == tid) else
+                                   f"running elsewhere; its log is {prog.get('log')}" if prog.get("log") else
+                                   "no output from this Cockpit for this tool")
+        out = self.outcomes.get(tid)
+        if out:
+            col = {"ok": V.GREEN, "error": V.RED}.get(out[1], V.CYAN)
+            view["outcome"].set_markup(f'<span foreground="{col}">{_esc(out[0])}</span>')
+            view["outcome"].set_tooltip_text(out[0])
         else:
-            self.d_bar.set_visible(False)
-            self.d_step.set_text(look["line"])
-        buf = self.d_log.get_buffer()
-        has_log = bool(mine) or buf.get_char_count() > 0 and self._log_for == t["id"]
-        self.d_logwin.set_visible(has_log)
-        if has_log:
-            self.d_log.show()
+            view["outcome"].set_text("")
+            view["outcome"].set_tooltip_text(None)
         last = t.get("last") or {}
-        logp = (prog.get("log") if t.get("state") == "working" else last.get("log")) or ""
-        self.d_logpath.set_text(f"log: {logp}" if logp else "")
+        logp = ((t.get("progress") or {}).get("log") if t.get("state") == "working" else last.get("log")) or ""
+        view["logpath"].set_text(f"log: {logp}" if logp else "")
+
+    def _views(self) -> dict:
+        return {"title": self.d_title, "state": self.d_state, "bar": self.d_bar, "step": self.d_step,
+                "stack": self.d_logstack, "noout": self.d_noout, "outcome": self.d_outcome,
+                "logpath": self.d_logpath}
+
+    def _show_detail(self) -> None:
+        self._paint_popout()
+        t = self._tool(self.selected) if self.selected else None
+        for tid, w in self.tiles.items():
+            TL.set_selected(w, tid == self.selected and self.detail_open)
+        if t is None or not self.detail_open:
+            self._detail_frame.hide()
+            return
+        self._paint(self._views(), t["id"])
+        look = V.tile(t)
+        blurb = t.get("blurb") or ""
+        if t.get("size") and t.get("state") in ("not_installed", "failed"):
+            blurb += f"\nSize: {t['size']}"          # F18: not for a tool that is already here
+        self.d_blurb.set_text(blurb)
+        self.d_blurb.set_tooltip_text(blurb or None)
         self.d_button.set_visible(bool(look["button"]))
         self.d_button.set_label(look["button"])
         self.d_button.set_sensitive(look["enabled"] and not (self.running and look["action"]))
         self.d_button.set_tooltip_text(look["tip"] or None)
+        self._detail_frame.show()
+
+    def dismiss(self) -> None:
+        """Hide the panel. A run keeps running; its tile and LIVE's TASKS strip still show it."""
+        self.detail_open = False
+        self._show_detail()
+
+    # ---------------------------------------------------------------- pop out
+    def pop_out(self) -> None:
+        """The selected tool's run in its own window; closing it never stops the run."""
+        tid = self.selected
+        if tid is None:
+            return
+        if self.popout is not None:
+            self.popout["tid"] = tid
+            self._paint_popout()
+            self.popout["win"].present()
+            self.dismiss()
+            return
+        t = self._tool(tid) or {}
+        win = Gtk.Window(title=f"{t.get('name', tid)} — Orion Tools")
+        win.set_default_size(720, 460)
+        top = self.box.get_toplevel()
+        if isinstance(top, Gtk.Window) and top.is_toplevel():
+            win.set_transient_for(top)
+        win.get_style_context().add_class("orionx-popout")
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        v.set_border_width(12)
+        v.get_style_context().add_class(style.PAGE)
+        view = {"win": win, "tid": tid, "title": Gtk.Label(xalign=0), "state": Gtk.Label(xalign=0),
+                "bar": Gtk.ProgressBar(), "step": Gtk.Label(xalign=0), "noout": Gtk.Label(label=NO_OUTPUT),
+                "outcome": Gtk.Label(xalign=0), "logpath": Gtk.Label(xalign=0), "stack": Gtk.Stack()}
+        view["bar"].set_show_text(True)
+        view["bar"].set_ellipsize(Pango.EllipsizeMode.END)
+        view["step"].set_ellipsize(Pango.EllipsizeMode.END)
+        view["outcome"].set_line_wrap(True)
+        view["outcome"].set_selectable(True)
+        view["logpath"].set_selectable(True)
+        view["logpath"].set_ellipsize(Pango.EllipsizeMode.START)
+        log = Gtk.TextView(buffer=self.d_log.get_buffer())     # one log, two views
+        log.set_editable(False)
+        log.set_cursor_visible(False)
+        log.set_monospace(True)
+        log.set_wrap_mode(Gtk.WrapMode.CHAR)
+        log.get_style_context().add_class("orionx-log")
+        sw = Gtk.ScrolledWindow()
+        sw.add(log)
+        view["log"] = log
+        view["stack"].add_named(sw, "log")
+        view["stack"].add_named(view["noout"], "empty")
+        note = Gtk.Label(xalign=0)
+        note.set_line_wrap(True)
+        note.set_markup(f'<span foreground="{V.DIM}" size="small">Closing this window does not stop the '
+                        "action. Its state stays on the tool's tile and in LIVE's TASKS strip.</span>")
+        for w in (view["title"], view["state"], view["bar"], view["step"], view["stack"], view["outcome"],
+                  view["logpath"], note):
+            v.pack_start(w, w is view["stack"], w is view["stack"], 0)
+        win.add(v)
+        win.connect("destroy", lambda *_a: self._popout_closed(win))
+        self.popout = view
+        win.show_all()
+        self._paint_popout()
+        self.dismiss()           # the run moved out; the tiles get the panel's room
+
+    def _popout_closed(self, win) -> None:
+        if self.popout is not None and self.popout["win"] is win:
+            self.popout = None
+
+    def _paint_popout(self) -> None:
+        if self.popout is not None:
+            self._paint(self.popout, self.popout["tid"])
 
     # ---------------------------------------------------------------- tiles
     def _tool(self, tid: str | None) -> dict | None:
@@ -162,37 +336,59 @@ class OptionalPanel:
             self.error.set_markup(f'<span foreground="{V.RED}">optional tools: {_esc(str(err or (d or {}).get("error", "no reply")))}</span>')
             return
         self.error.set_text("")
+        text, color = V.network_line(d)        # from every tool, listed or not
+        d = V.listed_status(d)
         self.status = d
-        text, color = V.network_line(d)
         self.net.set_markup(f'<span foreground="{color}">● {_esc(text)}</span>')
         self.summary.set_text(V.summary_line(d))
-        for ch in self.groups.get_children():
-            self.groups.remove(ch)
-        self.tiles = {}
-        for g, tools in V.grouped(d):
+        groups = V.grouped(d)
+        sig = tuple((g["id"], tuple(t["id"] for t in tools)) for g, tools in groups)
+        if sig != self._tile_sig:
+            # The set of tools changed: build once. Otherwise update in place (F7c).
+            for ch in self.groups.get_children():
+                self.groups.remove(ch)
+            self.tiles, self._groups = {}, {}
+            for g, tools in groups:
+                frame, gb = TL.group(g["name"], "")
+                for t in tools:
+                    gb.pack_start(self._tile(t), False, False, 0)
+                pin = TL.Pinned(nat_width=GROUP_NAT_W)
+                pin.pack_start(frame, True, True, 0)
+                self.groups.add(pin)
+                self._groups[g["id"]] = gb
+            self._tile_sig = sig
+            self.groups.show_all()
+        for g, tools in groups:
             ready = sum(1 for t in tools if t.get("state") in ("installed", "active"))
-            frame, gb = TL.group(g["name"], f"{ready} of {len(tools)} ready")
+            TL.set_group_count(self._groups[g["id"]], g["name"], f"{ready} of {len(tools)} ready")
             for t in tools:
-                gb.pack_start(self._tile(t), False, False, 0)
-            self.groups.add(frame)
-        self.groups.show_all()
+                self._update_tile(t)
         if self.selected is None and FOCUS:
-            self.selected = FOCUS
+            self.selected, self.detail_open = FOCUS, True
         self._show_detail()
+
+    def _buttons(self, look: dict, tid: str) -> list:
+        return [(look["button"], lambda i=tid: self._on_button(i),
+                 look["enabled"] and not (self.running and look["action"]), look["tip"])]
 
     def _tile(self, t: dict) -> Gtk.Widget:
         look = V.tile(t)
         tid = t["id"]
-        row, w = TL.tile(t.get("name", tid), look["word"], look["color"], look["line"],
-                         [(look["button"], lambda i=tid: self._on_button(i),
-                           look["enabled"] and not (self.running and look["action"]), look["tip"])],
-                         on_select=lambda i=tid: self._select(i))   # click the tile body to select it
-        self.tiles[tid] = {"led": w["led"], "button": w["buttons"][0], "look": look,
-                           "name": w["name"], "line": w["line"]}
+        row, w = TL.tile(t.get("name", tid), look["word"], look["color"], look["line"], self._buttons(look, tid),
+                         tooltip=look["line"], on_select=lambda i=tid: self._select(i))
+        self.tiles[tid] = dict(w, button=w["buttons"][0], look=look)
         return row
+
+    def _update_tile(self, t: dict) -> None:
+        w = self.tiles[t["id"]]
+        look = V.tile(t)
+        w["look"] = look
+        TL.update(w, t.get("name", t["id"]), look["word"], look["color"], look["line"],
+                  self._buttons(look, t["id"]), tooltip=look["line"])
 
     def _select(self, tid: str) -> bool:
         self.selected = tid
+        self.detail_open = True
         self._show_detail()
         return True
 
@@ -216,7 +412,7 @@ class OptionalPanel:
         if t is None:
             return
         look = V.tile(t)
-        self.selected = tid
+        self.selected, self.detail_open = tid, True
         if look["action"] is None:          # Details
             self._show_detail()
             return
@@ -241,9 +437,10 @@ class OptionalPanel:
         self.running = {"id": t["id"], "action": action, "name": t.get("name", t["id"]), "result": None}
         self._log_for = t["id"]
         self.d_log.get_buffer().set_text("")
-        self.d_bar.set_fraction(0.0)
-        self.d_bar.set_text(f"{action}: waiting for authentication…")
-        self._show_detail()
+        self.prog = {"tid": t["id"], "frac": 0.0, "text": f"{action}: waiting for authentication…", "step": ""}
+        self.outcomes.pop(t["id"], None)
+        if self.popout is None:
+            self.selected, self.detail_open = t["id"], True     # you watch what you started
         self._refresh_buttons()
         ux.notify(f"{t.get('name', t['id'])}: {action} started (authenticate when asked)", ux.LEVEL_INFO)
         threading.Thread(target=self._worker, args=(argv,), daemon=True, name="orionx-optional").start()
@@ -264,18 +461,19 @@ class OptionalPanel:
         kind = V.parse_line(line)
         if kind[0] == "progress":
             _k, n, m, label = kind
-            self.d_bar.set_fraction(min(1.0, n / m))
-            self.d_bar.set_text(f"{n}/{m} {label}")
+            self.prog.update(frac=min(1.0, n / m), text=f"{n}/{m} {label}")
         elif kind[0] == "result":
             self.running["result"] = kind
         else:
             if kind[1].strip():
-                self.d_step.set_text(kind[1][:160])
+                self.prog["step"] = kind[1][:160]
             buf = self.d_log.get_buffer()
             buf.insert(buf.get_end_iter(), kind[1] + "\n")
             if buf.get_line_count() > LOG_LINES:
                 buf.delete(buf.get_start_iter(), buf.get_iter_at_line(buf.get_line_count() - LOG_LINES))
-            self.d_log.scroll_to_iter(buf.get_end_iter(), 0.0, False, 0, 0)
+            for tv in [self.d_log] + ([self.popout["log"]] if self.popout else []):
+                tv.scroll_to_iter(buf.get_end_iter(), 0.0, False, 0, 0)
+        self._show_detail()
         return False
 
     def _finished(self, rc: int, err: str) -> bool:
@@ -287,7 +485,10 @@ class OptionalPanel:
         if not ran and not err:
             # the helper never ran: nothing changed, so no failure event; one info line for the record
             ux.emit_event("info", "cockpit", "tooling", text)
-        self.d_bar.set_text(text[:80])
+        if self.prog is not None:
+            self.prog["text"] = text[:80]
+        if r.get("id"):
+            self.outcomes[r["id"]] = (text, level)     # kept in full: Dismiss and the toast do not lose it
         self.running = None
         self._refresh_buttons()
         self.poller.kick()

@@ -28,7 +28,9 @@ from pathlib import Path
 from typing import Callable
 
 CATALOGUE = Path("/opt/orionx/osint/links.json")
-PAGE_IDS = ("cyberchef", "pewpew", "godseye")
+# Every page `orionx-osint --page` opens directly. "network" was missing, so
+# the This network tile opened the launcher instead of the page (DEC-PHASE13-086).
+PAGE_IDS = ("cyberchef", "pewpew", "godseye", "network")
 
 
 def load_catalogue(path: Path = CATALOGUE) -> tuple[list[dict], list[dict]]:

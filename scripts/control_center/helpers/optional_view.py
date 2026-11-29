@@ -74,6 +74,34 @@ def collect(run=subprocess.run, helper: str | None = None) -> dict:
     return d if isinstance(d, dict) and "tools" in d else {"error": "orionx-optional status: unexpected reply"}
 
 
+#: Tools Sensors & services already shows with its own switches (ir.py).
+SENSOR_OWNED = ("zeek",)
+
+
+def listed(t: dict) -> bool:
+    """Is this tool listed under Optional tools?
+
+    A sensor that is present and that orionx-optional cannot remove is shown
+    only under Sensors & services: here it was a permanently disabled
+    Uninstall (F18). While it is absent, or was installed by orionx-optional,
+    the Install / Uninstall here is the only one the Cockpit has, so it stays."""
+    if t.get("id") not in SENSOR_OWNED:
+        return True
+    present = t.get("state") in ("installed", "active", "degraded")
+    return not (present and not t.get("can_uninstall"))
+
+
+def listed_status(status: dict) -> dict:
+    """`status` with only the listed tools, and its summary counted from them."""
+    if "tools" not in status:
+        return status
+    tools = [t for t in status.get("tools") or [] if listed(t)]
+    summary: dict[str, int] = {}
+    for t in tools:
+        summary[t.get("state", "")] = summary.get(t.get("state", ""), 0) + 1
+    return dict(status, tools=tools, summary=summary)
+
+
 def grouped(status: dict) -> list[tuple[dict, list[dict]]]:
     """[(group, [tool, ...]), ...] in catalogue order; empty groups dropped."""
     tools = status.get("tools") or []
