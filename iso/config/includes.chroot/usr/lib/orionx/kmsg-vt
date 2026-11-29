@@ -1,0 +1,171 @@
+#!/usr/bin/python3 -I
+# @decision DEC-PHASE13-080
+# @title Kernel console messages are redirected to tty12 while the first-boot
+#   wizard asks its questions; the console loglevel and the cmdline are untouched
+# @status accepted
+# @category BOOT
+# @rationale Owner report on the deck: boot "error and debug messages (from the
+#   firewall, eg) can obscure the prompts (especially the local clock and time
+#   sync questions)". Those lines are kernel printk: the `log prefix
+#   "[ORIONX-DROP] "` rule in /etc/nftables.conf logs at the default level warn
+#   (4), and AppArmor audit lines (kauditd) are notice (5). The kernel console
+#   loglevel is 7 here (no `quiet`), and the kernel's VT console writes to the
+#   visible VT, which during the wizard is tty1.
+#   Every option that lowers the loglevel also silences the serial console,
+#   because the console loglevel is one global value for all consoles:
+#     - `quiet` on the cmdline also turns systemd's boot status into
+#       errors-only, which removes "Reached target Multi-User System", the
+#       first marker scripts/qemu-boot-test.sh waits for on ttyS0;
+#     - `loglevel=N` or `dmesg -n` would hide the ORIONX-PLYMOUTH-DIAG block
+#       (/usr/lib/orionx/plymouth-diag.sh writes it to /dev/kmsg at <6>, info)
+#       from the serial log, and that block exists to debug #141 in CI.
+#   The VT console has its own knob: TIOCLINUX subcode TIOCL_SETKMSGREDIRECT
+#   (11) makes the kernel write its console messages to a chosen VT instead of
+#   the visible one (drivers/tty/vt/vt.c, vt_kmsg_redirect(); the same
+#   mechanism suspend uses for its VT 63, and busybox's setlogcons). It affects
+#   only the VT console: the serial console, the ring buffer (`dmesg`) and the
+#   journal (`journalctl -k`) still get every message, so nothing is lost for
+#   CI or debugging. On tty12 the messages stay readable (Alt+F12).
+#   Scope: held only while the wizard asks questions, restored on exit (also on
+#   error, via the wizard's EXIT trap). A permanent redirect would also move a
+#   kernel panic off a text VT the operator is looking at; that trade is not
+#   needed to fix the prompts, so it is not made.
+#   Other console writers need nothing: systemd's status lines go to
+#   /dev/console, which is ttyS0 when the machine has a serial port (the last
+#   console= wins); where /dev/console resolves to the VT instead, systemd
+#   already stops printing status while a unit that owns that terminal is
+#   running (manager n_on_console), and the wizard's unit owns tty1. journald
+#   does not forward to the console (ForwardToConsole defaults to no and
+#   nothing here sets it). Check on a deck: cat /sys/class/tty/console/active.
+#   Failure is harmless: if the ioctl fails, the wizard runs as before and does
+#   not show the Alt+F12 hint.
+#   Unverified until a real boot: the ioctl numbers come from
+#   include/uapi/linux/tiocl.h (SET 11, GET 17); the unit tests stand in a
+#   fake for the kernel call because no CI host has a VT.
+"""kmsg-vt: keep kernel console messages off the screen the operator is typing on.
+
+Usage:
+  kmsg-vt hold [VT]   send kernel console messages to virtual terminal VT
+                      (default 12) instead of the screen in front of you
+  kmsg-vt release     put back whatever was in effect before `hold`
+  kmsg-vt status      print the current redirect (0 = the visible screen)
+
+The first-boot wizard (scripts/security/first-boot-wizard.sh) holds while it
+asks its questions on tty1 and releases when it exits.
+"""
+
+import fcntl
+import os
+import sys
+import time
+from pathlib import Path
+
+TIOCLINUX = 0x541C
+TIOCL_SETKMSGREDIRECT = 11
+TIOCL_GETKMSGREDIRECT = 17
+
+DEFAULT_VT = 12
+# Overridable for tests only; on the deck these are the real paths.
+DEV_FMT = os.environ.get("ORIONX_KMSG_VT_DEV_FMT", "/dev/tty{n}")
+STATE = Path(os.environ.get("ORIONX_KMSG_VT_STATE", "/run/orionx/kmsg-vt.saved"))
+
+HEADER = (
+    "\033[2J\033[H"
+    "Orion-X: kernel messages (firewall drops, drivers, AppArmor)\r\n"
+    "Moved here at {when} so they do not cover the first-boot questions.\r\n"
+    "Alt+F1 returns to the setup screen. Full log: journalctl -b   Kernel only: journalctl -k -b\r\n"
+    "----------------------------------------------------------------------\r\n"
+)
+FOOTER = (
+    "----------------------------------------------------------------------\r\n"
+    "{when}: setup finished; kernel messages go back to the visible screen.\r\n"
+)
+
+
+def _ioctl(fd: int, sub: int, arg: int = 0) -> int:
+    """TIOCLINUX: byte 0 is the subcode, byte 1 the VT. Returns the ioctl's int."""
+    buf = bytearray([sub, arg])
+    return fcntl.ioctl(fd, TIOCLINUX, buf, True)
+
+
+def _now() -> str:
+    return time.strftime("%H:%M:%S")
+
+
+def _open(vt: int) -> int:
+    # Opening a VT allocates it, and the kernel only redirects to an allocated VT.
+    return os.open(DEV_FMT.format(n=vt), os.O_WRONLY | os.O_NOCTTY)
+
+
+def hold(vt: int) -> int:
+    if not 1 <= vt <= 63:
+        print(f"kmsg-vt: VT must be 1-63, got {vt}", file=sys.stderr)
+        return 2
+    fd = _open(vt)
+    try:
+        previous = _ioctl(fd, TIOCL_GETKMSGREDIRECT)
+        # A second hold must not record our own redirect as "previous".
+        if not STATE.exists():
+            STATE.parent.mkdir(parents=True, exist_ok=True)
+            STATE.write_text(f"{previous} {vt}\n")
+        os.write(fd, HEADER.format(when=_now()).encode())
+        try:
+            _ioctl(fd, TIOCL_SETKMSGREDIRECT, vt)
+        except OSError:
+            STATE.unlink(missing_ok=True)
+            raise
+    finally:
+        os.close(fd)
+    return 0
+
+
+def release() -> int:
+    if not STATE.exists():
+        return 0
+    try:
+        previous, vt = (int(x) for x in STATE.read_text().split()[:2])
+    except ValueError:
+        previous, vt = 0, DEFAULT_VT
+    fd = _open(vt)
+    try:
+        _ioctl(fd, TIOCL_SETKMSGREDIRECT, previous)
+        os.write(fd, FOOTER.format(when=_now()).encode())
+    finally:
+        os.close(fd)
+    STATE.unlink(missing_ok=True)
+    return 0
+
+
+def status() -> int:
+    fd = os.open(DEV_FMT.format(n=0), os.O_WRONLY | os.O_NOCTTY)
+    try:
+        print(_ioctl(fd, TIOCL_GETKMSGREDIRECT))
+    finally:
+        os.close(fd)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if argv else 2
+    cmd, rest = argv[0], argv[1:]
+    try:
+        if cmd == "hold":
+            return hold(int(rest[0]) if rest else DEFAULT_VT)
+        if cmd == "release":
+            return release()
+        if cmd == "status":
+            return status()
+    except ValueError:
+        print(f"kmsg-vt: not a VT number: {rest[0]}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"kmsg-vt: {cmd} failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"kmsg-vt: unknown command: {cmd}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
