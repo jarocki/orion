@@ -52,6 +52,7 @@ need() {
 
 need "$ROOT/index.html"            "the launcher page itself"
 need "$ROOT/app.js"                "the launcher renders nothing without it"
+need "$ROOT/nav.js"                "the way home from every Workbench sub-page"
 need "$ROOT/links.json"            "the resource catalogue"
 need "$ROOT/recipes.json"          "the CyberChef IR recipes"
 need "$ROOT/GEOIP.txt"             "the geolocation explanation the map points at"

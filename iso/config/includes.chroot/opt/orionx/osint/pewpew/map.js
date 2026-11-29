@@ -409,7 +409,7 @@ function renderChrome(){
     Math.round(FEED.window_seconds / 60) + " min · " +
     FEED.counts.events_parsed + " bus records read · " +
     FEED.counts.sources + " sources, " + FEED.unattributed +
-    " unattributable · DEC-PHASE12-043. " +
+    " unattributable. " +
     "Inspired by IPew (hrbrmstr/pewpew, CC BY-SA 4.0); the pew sound is theirs, " +
     "the code is not." +
     (FEED.geoip.available ? "  IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0." : "");

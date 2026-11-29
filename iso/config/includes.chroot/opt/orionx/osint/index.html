@@ -24,7 +24,7 @@
 :root{
   --bg:#0b0d11; --bg2:#0f1116; --panel:#141821; --panel2:#171a21;
   --line:#242a35; --line2:#303848;
-  --fg:#e6e8ec; --dim:#9aa0a6; --faint:#6b7280;
+  --fg:#e6e8ec; --dim:#9aa0a6; --faint:#8b94a3;  /* faint: 5.8:1 on --panel (was #6b7280, 3.67:1) */
   --phoenix:#ff6a13; --phoenix-soft:#ffb15c;
   --go:#34ff9e; --warn:#ffb300; --stop:#ff5f56; --cool:#7ab8ff;
   --radius:10px;
@@ -86,7 +86,15 @@ header.mast{padding:28px 0 14px;border-bottom:1px solid var(--line)}
 .banner.hidden{display:none}
 
 /* ---- controls ---------------------------------------------------------- */
-.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:20px 0 6px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+/* search + section row stay in reach while scrolling a long section */
+.filterbar{
+  position:sticky;top:0;z-index:5;margin:20px -16px 0;padding:10px 16px 8px;
+  background:var(--bg);border-bottom:1px solid var(--line);
+}
+.controls kbd{
+  font-size:.72rem;color:var(--faint);border:1px solid var(--line2);border-radius:4px;padding:1px 5px;
+}
 .controls input[type=search]{
   flex:1 1 260px;min-width:0;background:var(--panel2);color:var(--fg);
   border:1px solid var(--line2);border-radius:8px;padding:9px 12px;
@@ -102,6 +110,22 @@ header.mast{padding:28px 0 14px;border-bottom:1px solid var(--line)}
 .filters button[aria-pressed=true]{
   background:rgba(255,106,19,.14);color:var(--phoenix-soft);border-color:var(--phoenix);
 }
+.filters button:hover{color:var(--fg);border-color:var(--line2)}
+.filters button:focus-visible{outline:2px solid var(--phoenix);outline-offset:2px}
+.filters button .n{margin-left:6px;color:var(--faint)}
+.filters button[aria-pressed=true] .n{color:var(--phoenix-soft)}
+.filters button.zero{opacity:.55}
+/* DEC-PHASE13-088: each chip row says what it filters */
+.filter-row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin:8px 0 0}
+.filterbar .filter-row{margin-top:8px}
+.filter-row .flabel{
+  flex:none;width:11.5em;white-space:nowrap;font-family:var(--mono);font-size:.7rem;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--faint);
+}
+.filter-row .filters{flex:1 1 300px;min-width:0}
+.fstatus{margin:10px 0 0;color:var(--dim);font-size:.84rem;min-height:1.6em}
+.fstatus .btn{padding:3px 10px;font-size:.76rem;margin-left:4px}
+section[hidden]{display:none}
 
 /* ---- sections ---------------------------------------------------------- */
 section{margin:34px 0 0}
@@ -128,7 +152,7 @@ section > p.lede{margin:0 0 14px;color:var(--dim);font-size:.86rem;max-width:78c
 .card .foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:2px}
 
 .badge{
-  font-family:var(--mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;
+  font-family:var(--mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;
   border-radius:4px;padding:2px 6px;border:1px solid currentColor;flex:none;white-space:nowrap;
 }
 .badge.local{color:var(--go)}
@@ -191,17 +215,28 @@ footer a{color:var(--dim)}
 
 <div id="banners"></div>
 
-<div class="controls">
-  <input type="search" id="q" placeholder="filter by name, note, category&hellip;"
-         aria-label="Filter entries">
-  <div class="filters" id="filters"></div>
+<!-- DEC-PHASE13-088: "show" picks the section; topics exist only off-deck. -->
+<div class="filterbar">
+  <div class="controls">
+    <input type="search" id="q" placeholder="search by name, note, category&hellip;"
+           aria-label="Search every section" aria-keyshortcuts="/">
+    <span class="mono" style="color:var(--faint);font-size:.76rem"><kbd>/</kbd> search &middot; <kbd>Esc</kbd> clear</span>
+  </div>
+  <div class="filter-row" role="group" aria-labelledby="lbl-show">
+    <span class="flabel" id="lbl-show">show</span>
+    <div class="filters" id="filters"></div>
+  </div>
 </div>
+<div class="filter-row" role="group" aria-labelledby="lbl-topic">
+  <span class="flabel" id="lbl-topic">off&#8209;deck topic</span>
+  <div class="filters" id="topics"></div>
+</div>
+<p class="fstatus" id="filter-status" aria-live="polite"></p>
 
 <section id="sec-local">
   <h2>On this deck</h2>
   <p class="lede">Installed and runnable right now. Every entry here is checked
-  against the image by <span class="mono">tests/unit/test_osint_surface.sh</span>;
-  if it is listed, it shipped.</p>
+  against the image when it is built: if it is listed, it shipped.</p>
   <div class="grid" id="grid-local"></div>
 </section>
 

@@ -639,6 +639,10 @@ def build_status() -> dict:
     geo = geoip_state(Path(pewpew_feed.GEOIP_COUNTRY_DB),
                       Path(pewpew_feed.GEOIP_ASN_DB))
     bus_present = BUS.is_file()
+    deck = deck_vitals.collect(sample=0.15)
+    # The Workbench strip colours CPU/mem/disk from deck_vitals' own grades
+    # (THRESHOLDS, the table the Cockpit uses), never from lines of its own.
+    deck["levels"] = deck_vitals.resource_levels(deck)
     return {
         "schema": 1,
         "generated": time.time(),
@@ -646,7 +650,7 @@ def build_status() -> dict:
         "route": route,
         "posture": posture,
         "outbound": outbound_verdict(posture, route),
-        "deck": deck_vitals.collect(sample=0.15),
+        "deck": deck,
         "geoip": geo,
         "server": {"pid": os.getpid(), "root": str(WEB_ROOT)},
         # DEC-PHASE13-061 (#200): the helper's own answer, not a second probe
