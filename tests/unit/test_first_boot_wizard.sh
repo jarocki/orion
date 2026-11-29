@@ -807,6 +807,105 @@ fi
 grep -qE '@decision DEC-PHASE13-032' "$WIZARD_SCRIPT" && pass "DEC-PHASE13-032 annotated at the step" || fail "DEC-PHASE13-032 annotated"
 
 # ===========================================================================
+# DEC-PHASE13-080: the questions get a clean screen. Kernel messages are sent
+# to tty12 while they are asked (kmsg-vt, tested in test_kmsg_vt.sh), every
+# step after the first redraws its screen, and no warning is lost to a clear.
+# _on_tty/_on_vt are the wizard's own terminal probes; the tests answer them
+# "yes" by redefining them after sourcing, which is the only stand-in here.
+# ===========================================================================
+section "DEC-PHASE13-080: clean console for the questions"
+
+CC_DIR="$DRY_RUN_DIR/cleanconsole"
+rm -rf "$CC_DIR"; mkdir -p "$CC_DIR/zoneinfo/America"
+touch "$CC_DIR/zoneinfo/America/Denver" "$CC_DIR/zoneinfo/UTC"; printf 'UTC\n' > "$CC_DIR/timezone"
+cat > "$CC_DIR/fake-kmsg-vt" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "${FAKE_LOG:?}"
+[[ "${FAKE_FAIL:-0}" == 1 && "$1" == hold ]] && exit 1
+exit 0
+FAKE
+chmod +x "$CC_DIR/fake-kmsg-vt"
+
+# Full interactive run (dry-run), forced onto a "VT". Answers: hostname,
+# account, timezone (bad -> warning), RTC, NTP.
+set +e
+cc_out="$(printf 'h\n\nMars/Olympus\nn\nn\n' | \
+    ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$CC_DIR/.fb" \
+    ORIONX_ZONEINFO_DIR="$CC_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$CC_DIR/timezone" \
+    ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 ORIONX_CMDLINE_FILE=/dev/null TERM=dumb \
+    bash -c 'source "$1"; _on_tty() { return 0; }; _on_vt() { return 0; }; _has_wired_link() { return 0; }; main' _ "$WIZARD_SCRIPT" 2>&1)"
+cc_rc=$?
+set -e
+[[ $cc_rc -eq 0 ]] && pass "interactive run on a VT exits 0" || fail "interactive run on a VT exits 0" "rc=$cc_rc"
+cc_flat="$(printf '%s' "$cc_out" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g')"
+# Order: hold before the banner and the first prompt, release before the summary.
+cc_hold="$(printf '%s\n' "$cc_flat" | grep -n 'kmsg-vt hold 12' | head -1 | cut -d: -f1 || true)"
+cc_banner="$(printf '%s\n' "$cc_flat" | grep -n 'FIRST-BOOT SETUP' | head -1 | cut -d: -f1 || true)"
+cc_prompt="$(printf '%s\n' "$cc_flat" | grep -n 'Enter hostname' | head -1 | cut -d: -f1 || true)"
+cc_rel="$(printf '%s\n' "$cc_flat" | grep -n 'kmsg-vt release' | head -1 | cut -d: -f1 || true)"
+cc_sum="$(printf '%s\n' "$cc_flat" | grep -n 'First-Boot Setup Complete' | head -1 | cut -d: -f1 || true)"
+if [[ -n "$cc_hold" && -n "$cc_banner" && -n "$cc_prompt" && -n "$cc_rel" && -n "$cc_sum" \
+      && "$cc_hold" -lt "$cc_banner" && "$cc_banner" -lt "$cc_prompt" && "$cc_rel" -lt "$cc_sum" ]]; then
+    pass "kernel messages are held off tty1 before the banner and released before the summary"
+else
+    fail "hold/release order" "hold=$cc_hold banner=$cc_banner prompt=$cc_prompt release=$cc_rel summary=$cc_sum"
+fi
+[[ "$(printf '%s\n' "$cc_flat" | grep -c 'kmsg-vt release')" -eq 1 ]] \
+    && pass "released exactly once (the EXIT trap does not release a second time)" \
+    || fail "released exactly once" "$(printf '%s\n' "$cc_flat" | grep 'kmsg-vt')"
+printf '%s' "$cc_flat" | grep -q 'Alt+F12 shows them' && pass "banner says where the kernel messages went (Alt+F12) and how to come back" \
+    || fail "banner names Alt+F12" "$cc_flat"
+cc_clears="$(printf '%s' "$cc_out" | grep -oF $'\033[2J' | wc -l | tr -d ' ')"
+# Screens: banner (clears), account, clock, summary -> 4 clears; hostname prints under the banner.
+[[ "$cc_clears" -eq 4 ]] && pass "each later step redraws a clean screen (4 clears: banner, account, clock, summary)" \
+    || fail "screen redraws" "clears=$cc_clears"
+for t in "Primary account" "Clock: timezone, hardware clock, network time" "Setup complete"; do
+    printf '%s' "$cc_flat" | grep -qF "ORION-X FIRST-BOOT SETUP  ·  $t" && pass "redrawn header names the step: $t" || fail "redrawn header: $t"
+done
+# The warning raised in the clock step must survive the summary's clear.
+if printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  ·  Setup complete/,$p' | grep -qF "! Unknown timezone 'Mars/Olympus'"; then
+    pass "a warning cleared off the screen is repeated on the next screen and in the summary"
+else
+    fail "warning carried across the clear" "$cc_flat"
+fi
+
+# The real helper path (not dry-run): hold/release call the helper; a failing
+# helper is harmless and the Alt+F12 hint is then NOT shown.
+cc_fn() {  # $1 = FAKE_FAIL
+    ORIONX_WIZARD_SOURCED=1 ORIONX_KMSG_VT_HELPER="$CC_DIR/fake-kmsg-vt" FAKE_LOG="$CC_DIR/log" FAKE_FAIL="$1" \
+        bash -c 'source "$1"; _on_vt() { return 0; }; _on_tty() { return 0; }; trap console_release EXIT
+                 console_hold; echo "held=$KMSG_HELD"; announce_interactive_start; exit 3' _ "$WIZARD_SCRIPT" 2>&1
+}
+rm -f "$CC_DIR/log"; cc_ok="$(cc_fn 0 | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' || true)"
+printf '%s' "$cc_ok" | grep -q 'held=1' && printf '%s' "$cc_ok" | grep -q 'Alt+F12 shows them' \
+    && pass "real helper path: hold succeeds -> KMSG_HELD=1 and the banner shows the Alt+F12 hint" \
+    || fail "real helper path: held + hint" "$cc_ok"
+[[ "$(tr '\n' ' ' < "$CC_DIR/log")" == "hold 12 release " ]] \
+    && pass "helper called: hold 12, then release from the EXIT trap even when the wizard dies (exit 3)" \
+    || fail "helper hold/release on abnormal exit" "log: $(cat "$CC_DIR/log" 2>/dev/null)"
+rm -f "$CC_DIR/log"; cc_bad="$(cc_fn 1 | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' || true)"
+if printf '%s' "$cc_bad" | grep -q 'held=0' && ! printf '%s' "$cc_bad" | grep -q 'Alt+F12' \
+   && [[ "$(tr '\n' ' ' < "$CC_DIR/log")" == "hold 12 " ]]; then
+    pass "helper failure: wizard carries on, no Alt+F12 hint, no release attempted"
+else
+    fail "helper failure handling" "out=$cc_bad log=$(cat "$CC_DIR/log" 2>/dev/null)"
+fi
+# Not on a VT (ssh, terminal emulator) or non-interactive: the helper is never called.
+rm -f "$CC_DIR/log"
+ORIONX_WIZARD_SOURCED=1 ORIONX_KMSG_VT_HELPER="$CC_DIR/fake-kmsg-vt" FAKE_LOG="$CC_DIR/log" \
+    bash -c 'source "$1"; _on_vt() { return 1; }; console_hold; NON_INTERACTIVE=1; _on_vt() { return 0; }; console_hold; console_release' _ "$WIZARD_SCRIPT" >/dev/null 2>&1
+[[ ! -e "$CC_DIR/log" ]] && pass "helper untouched off a VT and in non-interactive mode" || fail "helper called off a VT" "$(cat "$CC_DIR/log")"
+# Captured (non-tty) runs stay free of escape sequences.
+cc_plain="$(printf 'h\n\n\n\n\n' | ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$CC_DIR/.fb2" \
+    ORIONX_ZONEINFO_DIR="$CC_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$CC_DIR/timezone" \
+    ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 bash "$WIZARD_SCRIPT" 2>&1 || true)"
+if ! printf '%s' "$cc_plain" | grep -q $'\033' && ! printf '%s' "$cc_plain" | grep -q 'kmsg-vt'; then
+    pass "captured run: no escape sequences, no console hold"
+else
+    fail "captured run stays plain" "$cc_plain"
+fi
+
+# ===========================================================================
 # Summary
 # ===========================================================================
 echo ""

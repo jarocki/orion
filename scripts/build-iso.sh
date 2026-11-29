@@ -1048,6 +1048,64 @@ generate_bootloader_configs() {
     # Failsafe kernel args (label-specific, orthogonal to --bootappend-live)
     local failsafe_extra="nosplash text noapic noapm nodma nomce nosmp nolapic"
 
+    # -----------------------------------------------------------------------
+    # Persistence boot modes, derived from the one --bootappend-live string.
+    #
+    # @decision DEC-PHASE13-081
+    # @title Boot menu names its persistence modes: default (persistence if set
+    #   up), encrypted persistence, and amnesic; no duplicate "persistent" entry
+    # @status accepted
+    # @category BOOT
+    # @rationale Owner report on the deck: "We need a 'Persistent boot' mode."
+    #   Every entry already carried `persistence`, so live-boot silently used any
+    #   unencrypted partition labelled `persistence` holding a persistence.conf,
+    #   and the menu never said so; an ENCRYPTED volume needed a hand edit of
+    #   the kernel line (persistence-encryption defaults to `none`, so live-boot
+    #   does not even probe LUKS devices). Owner decision 2026-11-29: KEEP
+    #   auto-persistence on the default entry.
+    #   Prior art (from their published docs, not re-checked for this change):
+    #   Kali's menu offers "Live", "Live USB Persistence" and "Live USB
+    #   Encrypted Persistence"; Debian's own live images have no persistence
+    #   entry (it is a kernel-line edit); Tails unlocks its Persistent Storage
+    #   from its Welcome Screen, not the boot menu. Kali needs a separate
+    #   persistent entry because its default is amnesic; ours is not, so a plain "Orion-X Live (persistent)"
+    #   entry would be byte-for-byte the default entry under a second name,
+    #   which is two names for one behaviour and no choice at all. Instead:
+    #     - the default is RELABELLED "Orion-X Live (persistence if set up)"
+    #       with its cmdline unchanged, so the screen says what it does;
+    #     - "(encrypted persistence)" appends persistence-encryption=luks: only
+    #       a LUKS volume is used, and live-boot asks for its passphrase;
+    #     - "(amnesic: no persistence)" drops the `persistence` token: nothing
+    #       is read from or written to a persistence volume even if one is
+    #       plugged in. That is the real alternative to the default: a clean
+    #       session on a hostile network, a borrowed stick, or recovery when a
+    #       persistence volume is what breaks the boot.
+    #   The variants are derived here from $bootappend, never written out, so
+    #   the single cmdline authority (DEC-PHASE11-012) still holds; the
+    #   generator refuses a --bootappend-live without `persistence`, because
+    #   then "amnesic" would duplicate the default and the owner's decision
+    #   would have been reversed by an unrelated edit.
+    #   Creating the persistence partition is still a manual step (User Guide
+    #   section 3, "Persistence Options"); no tool for it ships in this change.
+    # -----------------------------------------------------------------------
+    local -a bootappend_tokens=()
+    local bootappend_amnesic="" tok has_persistence=0
+    read -r -a bootappend_tokens <<< "$bootappend"
+    for tok in "${bootappend_tokens[@]}"; do
+        if [[ "$tok" == "persistence" ]]; then
+            has_persistence=1
+            continue
+        fi
+        bootappend_amnesic="${bootappend_amnesic:+$bootappend_amnesic }$tok"
+    done
+    if [[ "$has_persistence" -ne 1 ]]; then
+        log "ERROR: --bootappend-live has no 'persistence' token"
+        log "       The default entry keeps auto-persistence (DEC-PHASE13-081);"
+        log "       without it the amnesic entry would duplicate the default."
+        exit 1
+    fi
+    local bootappend_encrypted="$bootappend persistence-encryption=luks"
+
     # Output paths
     local isolinux_dir="$ISO_DIR/config/includes.binary/isolinux"
     local grub_dir="$ISO_DIR/config/includes.binary/boot/grub"
@@ -1090,6 +1148,8 @@ generate_bootloader_configs() {
 # Generated from: iso/auto/config::--bootappend-live
 # Active cmdline (live label):
 #   $bootappend
+# Persistence modes (DEC-PHASE13-081): live-encrypted appends
+#   persistence-encryption=luks; live-amnesic drops the persistence token.
 #
 # timeout: units are 1/10th second. timeout 50 = 5.0 seconds before auto-boot,
 #   long enough to see the themed menu. prompt 0: the 'ui' menu still displays;
@@ -1119,10 +1179,22 @@ timeout 50
 prompt 0
 
 label live
-    menu label Orion-X Live
+    menu label Orion-X Live (persistence if set up)
     kernel /live/vmlinuz
     initrd /live/initrd.img
     append $bootappend
+
+label live-encrypted
+    menu label Orion-X Live (encrypted persistence)
+    kernel /live/vmlinuz
+    initrd /live/initrd.img
+    append $bootappend_encrypted
+
+label live-amnesic
+    menu label Orion-X Live (amnesic: no persistence)
+    kernel /live/vmlinuz
+    initrd /live/initrd.img
+    append $bootappend_amnesic
 
 label live-noquestions
     menu label Orion-X Live (no questions)
@@ -1350,8 +1422,12 @@ fi
 #   boot identity. ORIONX_GRUB_GRAPHICS=0 reverts to bare text.
 #
 # Generated from: iso/auto/config::--bootappend-live
-# Active cmdline (Orion-X Live menuentry):
+# Active cmdline (default "Orion-X Live (persistence if set up)" menuentry):
 #   $bootappend
+# Persistence modes (DEC-PHASE13-081): "(encrypted persistence)" appends
+#   persistence-encryption=luks (live-boot then uses only a LUKS volume and
+#   asks for its passphrase); "(amnesic: no persistence)" drops the
+#   persistence token, so no persistence volume is read or written.
 #
 # set timeout=5: show the menu 5s (lets the operator pick failsafe), then
 #   auto-boot the default. set default=0: boot the first menuentry.
@@ -1367,8 +1443,18 @@ terminal_output --append serial
 set timeout=5
 set default=0
 
-menuentry "Orion-X Live" {
+menuentry "Orion-X Live (persistence if set up)" {
     linux /live/vmlinuz $bootappend
+    initrd /live/initrd.img
+}
+
+menuentry "Orion-X Live (encrypted persistence)" {
+    linux /live/vmlinuz $bootappend_encrypted
+    initrd /live/initrd.img
+}
+
+menuentry "Orion-X Live (amnesic: no persistence)" {
+    linux /live/vmlinuz $bootappend_amnesic
     initrd /live/initrd.img
 }
 

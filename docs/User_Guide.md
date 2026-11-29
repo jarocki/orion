@@ -294,8 +294,20 @@ Nothing is installed on the computer — this checks the file you downloaded and
 
 What you see depends on how your firmware boots the USB drive:
 
-- **UEFI**: a plain, readable GRUB menu with three entries — **Orion-X Live**, **Orion-X Live (no questions)** (skips the first-boot wizard's prompts) and **Orion-X Live (failsafe)**. The default entry boots after a 5 s timeout.
-- **Legacy BIOS**: the same two entries on the themed isolinux menu.
+- **UEFI**: a GRUB menu over the Phoenix background.
+- **Legacy BIOS**: the themed isolinux menu.
+
+Both menus list the same five entries:
+
+| Entry | What it does |
+|---|---|
+| **Orion-X Live (persistence if set up)** | The default; boots after a 5 s timeout. Uses an unencrypted persistence volume if the stick has one, otherwise forgets everything at power-off. |
+| **Orion-X Live (encrypted persistence)** | Uses a LUKS-encrypted persistence volume and asks for its passphrase during boot. Unencrypted volumes are ignored. |
+| **Orion-X Live (amnesic: no persistence)** | Never reads or writes a persistence volume, even if one is plugged in. For a clean session, or when a persistence volume is what stops the deck booting. |
+| **Orion-X Live (no questions)** | Like the default, but the first-boot wizard takes every default without asking (`orionx.wizard=0`). |
+| **Orion-X Live (failsafe)** | Minimal drivers and no splash, for hardware that will not boot otherwise. |
+
+None of the persistence entries creates a persistence volume; that is a one-time manual step (*Persistence Options*, below).
 
 After you choose an entry, the Plymouth **"Orion-X Phoenix"** splash is shown while the kernel and live system start. On the very first boot the splash is followed by the first-boot wizard on the console (next section); when it finishes, the desktop opens **already logged in** as the primary account. On later boots (persistence) the system goes straight to the desktop. The login screen appears only if you log out (there is no screen lock).
 
@@ -313,6 +325,8 @@ Before the desktop appears, Orion-X pauses on the text console (tty1) and shows 
 2. **Primary account** — the account name (default `orionx-operator`; if you change it, the live user is renamed) and a password. **Leave the password blank to keep the default password, `live`.** The account can use `sudo` without a password either way (next section).
 3. **Wi-Fi** — network name (SSID) and password, asked **only** when no wired link is detected
 4. **Clock** — three short questions. **Timezone** as `Area/City` (for example `America/Denver`; Enter keeps UTC). **Does this machine also run Windows?** Answer `y` when the laptop dual-boots Windows: its hardware clock then keeps local time, and without this answer the deck reads it as UTC, shows a clock hours off and `apt install` fails with "Release file is not valid yet". The deck re-reads the clock at once and keeps writing it the way Windows expects. **Sync the clock from the internet?** `y` enables `systemd-timesyncd`, which corrects the clock within seconds of a link coming up. It is **off by default** so that the deck never reaches out on its own (§10); turn it on later with `sudo timedatectl set-ntp true`.
+
+While the wizard asks its questions, kernel messages (firewall drops, driver and AppArmor notices) are sent to the twelfth text console instead of the wizard's screen, so they cannot cover a prompt: press **Alt+F12** to read them and **Alt+F1** to return to the wizard. They come back to the visible screen when the wizard ends. Nothing is lost: `journalctl -b` (everything) and `journalctl -k -b` (kernel only) have every line, and the serial console still prints them all. Each question after the first starts on a cleared screen; a warning from the previous question is repeated at the top, and the summary lists every warning.
 
 Every prompt auto-continues with its default after 30 seconds, so an unattended boot still completes: about 3½ minutes at the banner with a network cable plugged in, about 4 without one (the Wi-Fi question is added). To skip the questions entirely, pick **"Orion-X Live (no questions)"** in the boot menu (it adds `orionx.wizard=0` to the kernel command line); the wizard then takes every default.
 
@@ -340,24 +354,24 @@ This is deliberate. Orion-X is a single-operator deck: the operator *is* the adm
 
 ### Persistence Options
 
-Orion-X can operate in two primary modes:
+Orion-X runs in one of two ways, and the boot menu entry you pick decides which:
 
-#### Amnesic Mode (Default)
+- **Amnesic**: the system runs from the read-only image plus RAM. Every change is lost at power-off and nothing is written to the stick or to the computer's disks. A freshly written stick is always amnesic, whichever entry you pick, because it has no persistence volume yet.
+- **Persistent**: changes (settings, collected evidence, installed tools, the first-boot wizard's answers) are kept on a **persistence volume**, a partition on the stick labelled `persistence` that holds a `persistence.conf` file. It can be encrypted with LUKS.
 
-- Runs entirely in RAM
-- Leaves no trace on the host system
-- All changes are lost on reboot
-- Ideal for maximum security and forensic integrity
+| Boot menu entry | No persistence volume | Unencrypted volume | Encrypted (LUKS) volume |
+|---|---|---|---|
+| **Orion-X Live (persistence if set up)** (default) | amnesic | used | ignored, amnesic |
+| **Orion-X Live (encrypted persistence)** | amnesic | ignored, amnesic | used after you type the passphrase |
+| **Orion-X Live (amnesic: no persistence)** | amnesic | ignored, amnesic | ignored, amnesic |
 
-#### Persistent Mode
+The default entry uses an unencrypted volume automatically; that is Debian live-boot's `persistence` option, which the default entry carries. The encrypted entry adds `persistence-encryption=luks`, which tells live-boot to look only for LUKS volumes and ask for the passphrase. The amnesic entry leaves `persistence` off the command line.
 
-- Changes are saved between reboots
-- Configurations, collected evidence, and installed tools are preserved
-- Optional encrypted persistence for sensitive data
+When a boot runs amnesic, the Cockpit's *survives reboot* line and `orionx-tune status` say so (`survives reboot: NO`).
 
 **Advanced — skip this on your first boot.** Forgetting everything at power-off is the safe default, and the steps below repartition the very stick you booted from. Before you start, copy anything you want to keep to a second USB drive (§12).
 
-A USB stick written with `dd` or `orionx-imager` contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition, which you create yourself in the free space after the image. Persistence is **enabled by default**: `persistence` is already on the kernel command line of both boot entries, so Debian live-boot automatically uses any partition labelled `persistence` that contains a `persistence.conf` file. Only an *encrypted* volume needs a boot-menu edit (`persistence-encryption=luks`).
+A USB stick written with `dd` or `orionx-imager` contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition, which you create yourself in the free space after the image. Orion-X does not create it for you.
 
 To set up encrypted persistence:
 
@@ -378,9 +392,9 @@ To set up encrypted persistence:
    sudo umount /mnt
    sudo cryptsetup luksClose orionx_persist
    ```
-4. Reboot; at the boot menu press **e** (GRUB) or **Tab** (isolinux), append `persistence-encryption=luks` to the line that starts with `linux` (GRUB) or `append` (isolinux), then press **Ctrl+X** or **F10** (GRUB) or **Enter** (isolinux) to boot. You will be asked for the passphrase during boot. The menu waits 5 s, so press a key as soon as it appears.
+4. Reboot and pick **Orion-X Live (encrypted persistence)** in the boot menu. The menu waits 5 s, so press an arrow key as soon as it appears. You are asked for the passphrase during boot. The default entry does not look at encrypted volumes, so pick this entry on every boot you want the volume used.
 
-For an **unencrypted** persistence volume, skip the `cryptsetup` lines (`sudo mkfs.ext4 -L persistence /dev/sdX3`, then write `persistence.conf` to it) and reboot — no boot-menu edit is needed.
+For an **unencrypted** persistence volume, skip the `cryptsetup` lines (`sudo mkfs.ext4 -L persistence /dev/sdX3`, then write `persistence.conf` to it) and reboot. The default entry uses it with no further steps.
 
 ## 4. The Desktop
 

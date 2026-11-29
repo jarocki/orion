@@ -1287,11 +1287,68 @@ else
          "regenerate them: they are GENERATED files (DEC-PHASE11-012), not hand-edited ones"
 fi
 
+# T36.p1: persistence boot modes (DEC-PHASE13-081). Asserted on the GENERATED
+# files, per entry, by reading each entry's own kernel line. Token matching is
+# word-exact: "persistence-encryption=luks" must not count as "persistence".
+_t36_has_tok() { [[ " $1 " == *" $2 "* ]]; }
+_t36_grub_line() {  # $1=file $2=menuentry title -> that entry's linux line
+    grep -A1 -F "menuentry \"$2\" {" "$1" | sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p'
+}
+_t36_iso_line() {   # $1=file $2=label -> that label's append line
+    awk -v l="label $2" '$0==l{f=1;next} f&&/^label /{f=0} f&&/^[[:space:]]*append /{sub(/^[[:space:]]*append /,"");print;exit}' "$1"
+}
+_t36_ok=1; _t36_why=""
+_G="$_t36_tmp/default/config/includes.binary/boot/grub/grub.cfg"
+_I="$_t36_tmp/default/config/includes.binary/isolinux/isolinux.cfg"
+for _pair in "Orion-X Live (persistence if set up)|live|default" \
+             "Orion-X Live (encrypted persistence)|live-encrypted|encrypted" \
+             "Orion-X Live (amnesic: no persistence)|live-amnesic|amnesic"; do
+    _title="${_pair%%|*}"; _rest="${_pair#*|}"; _label="${_rest%%|*}"; _kind="${_rest#*|}"
+    for _src in grub iso; do
+        if [[ "$_src" == grub ]]; then _l="$(_t36_grub_line "$_G" "$_title")"; else _l="$(_t36_iso_line "$_I" "$_label")"; fi
+        [[ -n "$_l" ]] || { _t36_ok=0; _t36_why="$_t36_why [$_src:$_kind missing]"; continue; }
+        for _must in boot=live console=ttyS0,115200n8 security=apparmor live-config.username=orionx-operator; do
+            _t36_has_tok "$_l" "$_must" || { _t36_ok=0; _t36_why="$_t36_why [$_src:$_kind lacks $_must]"; }
+        done
+        case "$_kind" in
+            default)   _t36_has_tok "$_l" persistence && ! _t36_has_tok "$_l" persistence-encryption=luks ;;
+            encrypted) _t36_has_tok "$_l" persistence && _t36_has_tok "$_l" persistence-encryption=luks ;;
+            amnesic)   ! _t36_has_tok "$_l" persistence && [[ "$_l" != *persistence* ]] ;;
+        esac || { _t36_ok=0; _t36_why="$_t36_why [$_src:$_kind wrong persistence tokens: $_l]"; }
+    done
+done
+# The default entry is still the first one (set default=0 / default live).
+_first="$(grep -m1 '^menuentry ' "$_G" || true)"
+[[ "$_first" == 'menuentry "Orion-X Live (persistence if set up)" {' ]] || { _t36_ok=0; _t36_why="$_t36_why [grub first entry: $_first]"; }
+grep -qx 'default live' "$_I" || { _t36_ok=0; _t36_why="$_t36_why [isolinux default is not 'live']"; }
+if [[ "$_t36_ok" -eq 1 ]]; then
+    pass "T36.p1: default keeps auto-persistence; encrypted adds persistence-encryption=luks; amnesic drops persistence (GRUB + isolinux, DEC-PHASE13-081)"
+else
+    fail "T36.p1: persistence boot modes wrong:$_t36_why" "see DEC-PHASE13-081 in generate_bootloader_configs()"
+fi
+
+# T36.p2: a --bootappend-live without `persistence` is refused, so an unrelated
+# edit cannot silently turn the default amnesic and the amnesic entry into a
+# duplicate of it.
+mkdir -p "$_t36_tmp/nopersist/auto"
+if ! (
+       mkdir -p "$_t36_tmp/nopersist/config/includes.chroot/usr/share/grub/themes/orionx"
+       grep -- '--bootappend-live' "$REPO_ROOT/iso/auto/config" | grep -v '^[[:space:]]*#' | head -1 \
+           | sed 's/ persistence / /' > "$_t36_tmp/nopersist/auto/config"
+       grep -q ' persistence ' "$_t36_tmp/nopersist/auto/config" && exit 0   # sed failed: make the test fail
+       bash -c 'set -uo pipefail; ISO_DIR="$1"; log() { :; }; . "$2"; generate_bootloader_configs' \
+           _ "$_t36_tmp/nopersist" "$_t36_tmp/fn.sh" >/dev/null 2>&1
+   ); then
+    pass "T36.p2: generator refuses a --bootappend-live without 'persistence' (owner decision encoded, DEC-PHASE13-081)"
+else
+    fail "T36.p2: generator accepted a cmdline without 'persistence'" "the amnesic entry would duplicate the default"
+fi
+
 rm -rf "$_t36_tmp"
 unset _t36_fail
 
 # T36.c: the readable GRUB menu still offers both entries + a visible timeout.
-if grep -qF 'menuentry "Orion-X Live"' "$BUILD_SCRIPT" && \
+if grep -qF 'menuentry "Orion-X Live (persistence if set up)"' "$BUILD_SCRIPT" && \
    grep -qF 'menuentry "Orion-X Live (failsafe)"' "$BUILD_SCRIPT" && \
    grep -qF "set timeout=5" "$BUILD_SCRIPT"; then
     pass "T36.c: GRUB menu has Live + failsafe entries and a 5s timeout (readable menu)"
