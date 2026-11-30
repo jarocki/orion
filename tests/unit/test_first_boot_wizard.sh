@@ -798,7 +798,7 @@ if echo "$clk_inter$clk_blank" | grep -qi 'bad substitution'; then
 else
     pass "clock prompts run under bash 3.2 as well (no \${var,,})"
 fi
-grep -qF 'timezone  ·  hardware-clock convention  ·  network time sync' "$WIZARD_SCRIPT" && pass "banner announces the clock prompts" || fail "banner announces the clock prompts"
+grep -qF 'timezone, hardware-clock convention, network time sync' "$WIZARD_SCRIPT" && pass "banner announces the clock prompts" || fail "banner announces the clock prompts"
 if [[ "$(grep -E '^    step_(setup_wifi|set_clock|set_matrix_creds)$' "$WIZARD_SCRIPT" | tr -d ' ' | tr '\n' ' ')" == "step_setup_wifi step_set_clock step_set_matrix_creds " ]]; then
     pass "step_set_clock runs in main after Wi-Fi and before Matrix"
 else
@@ -932,17 +932,22 @@ cc_rc=$?
 set -e
 [[ $cc_rc -eq 0 ]] && pass "interactive run on a VT exits 0" || fail "interactive run on a VT exits 0" "rc=$cc_rc"
 cc_flat="$(printf '%s' "$cc_out" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g')"
-# Order: hold before the banner and the first prompt, release before the summary.
+# Order: hold before the banner and the first prompt; the summary and its
+# "Press Enter" pause come BEFORE the release (DEC-PHASE13-105: released
+# first, kernel/firewall lines buried the summary within a second, QA
+# raw/b2-sum3/4/6.png).
 cc_hold="$(printf '%s\n' "$cc_flat" | grep -n 'kmsg-vt hold 12' | head -1 | cut -d: -f1 || true)"
 cc_banner="$(printf '%s\n' "$cc_flat" | grep -n 'FIRST-BOOT SETUP' | head -1 | cut -d: -f1 || true)"
 cc_prompt="$(printf '%s\n' "$cc_flat" | grep -n 'Enter hostname' | head -1 | cut -d: -f1 || true)"
 cc_rel="$(printf '%s\n' "$cc_flat" | grep -n 'kmsg-vt release' | head -1 | cut -d: -f1 || true)"
 cc_sum="$(printf '%s\n' "$cc_flat" | grep -n 'First-Boot Setup Complete' | head -1 | cut -d: -f1 || true)"
-if [[ -n "$cc_hold" && -n "$cc_banner" && -n "$cc_prompt" && -n "$cc_rel" && -n "$cc_sum" \
-      && "$cc_hold" -lt "$cc_banner" && "$cc_banner" -lt "$cc_prompt" && "$cc_rel" -lt "$cc_sum" ]]; then
-    pass "kernel messages are held off tty1 before the banner and released before the summary"
+cc_pause="$(printf '%s\n' "$cc_flat" | grep -n 'Press Enter to continue (continues in 2 s)' | head -1 | cut -d: -f1 || true)"
+if [[ -n "$cc_hold" && -n "$cc_banner" && -n "$cc_prompt" && -n "$cc_rel" && -n "$cc_sum" && -n "$cc_pause" \
+      && "$cc_hold" -lt "$cc_banner" && "$cc_banner" -lt "$cc_prompt" \
+      && "$cc_sum" -lt "$cc_pause" && "$cc_pause" -le "$cc_rel" ]]; then
+    pass "kernel messages are held from before the banner until after the summary and its Enter pause"
 else
-    fail "hold/release order" "hold=$cc_hold banner=$cc_banner prompt=$cc_prompt release=$cc_rel summary=$cc_sum"
+    fail "hold/release order" "hold=$cc_hold banner=$cc_banner prompt=$cc_prompt summary=$cc_sum pause=$cc_pause release=$cc_rel"
 fi
 [[ "$(printf '%s\n' "$cc_flat" | grep -c 'kmsg-vt release')" -eq 1 ]] \
     && pass "released exactly once (the EXIT trap does not release a second time)" \
@@ -954,10 +959,10 @@ cc_clears="$(printf '%s' "$cc_out" | grep -oF $'\033[2J' | wc -l | tr -d ' ')"
 [[ "$cc_clears" -eq 4 ]] && pass "each later step redraws a clean screen (4 clears: banner, account, clock, summary)" \
     || fail "screen redraws" "clears=$cc_clears"
 for t in "Primary account" "Clock: timezone, hardware clock, network time" "Setup complete"; do
-    printf '%s' "$cc_flat" | grep -qF "ORION-X FIRST-BOOT SETUP  ·  $t" && pass "redrawn header names the step: $t" || fail "redrawn header: $t"
+    printf '%s' "$cc_flat" | grep -qF "ORION-X FIRST-BOOT SETUP  -  $t" && pass "redrawn header names the step: $t" || fail "redrawn header: $t"
 done
 # The warning raised in the clock step must survive the summary's clear.
-if printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  ·  Setup complete/,$p' | grep -qF "! Unknown timezone 'Mars/Olympus'"; then
+if printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  -  Setup complete/,$p' | grep -qF "! Unknown timezone 'Mars/Olympus'"; then
     pass "a warning cleared off the screen is repeated on the next screen and in the summary"
 else
     fail "warning carried across the clear" "$cc_flat"
@@ -998,6 +1003,122 @@ if ! printf '%s' "$cc_plain" | grep -q $'\033' && ! printf '%s' "$cc_plain" | gr
 else
     fail "captured run stays plain" "$cc_plain"
 fi
+
+# DEC-PHASE13-105: the summary screen drops the default-answer hint; the
+# question screens keep it.
+cc_final="$(printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  -  Setup complete/{n;p;}')"
+cc_q="$(printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  -  Primary account/{n;p;}')"
+if [[ "$cc_q" == *"Blank answer = default"* && -n "$cc_final" && "$cc_final" != *"Blank answer"* ]]; then
+    pass "question screens say 'Blank answer = default'; the Setup complete screen does not"
+else
+    fail "default-answer hint placement" "question: '$cc_q' / final: '$cc_final'"
+fi
+
+# orionx.wizard=0 (non-interactive): no pause, nothing waits for a key.
+printf 'BOOT_IMAGE=/live/vmlinuz boot=live orionx.wizard=0\n' > "$CC_DIR/cmdline-nq"
+cc_nq="$(ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$CC_DIR/.fbnq" \
+    ORIONX_ZONEINFO_DIR="$CC_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$CC_DIR/timezone" \
+    ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=5 ORIONX_CMDLINE_FILE="$CC_DIR/cmdline-nq" TERM=dumb \
+    bash -c 'source "$1"; _on_tty() { return 0; }; _on_vt() { return 0; }; _has_wired_link() { return 0; }; main' _ "$WIZARD_SCRIPT" 2>&1 </dev/null)"
+if printf '%s' "$cc_nq" | grep -q 'First-Boot Setup Complete' && ! printf '%s' "$cc_nq" | grep -q 'Press Enter'; then
+    pass "orionx.wizard=0: summary printed, no Enter pause"
+else
+    fail "non-interactive pause" "$(printf '%s' "$cc_nq" | grep -E 'Press Enter|Complete')"
+fi
+
+# ===========================================================================
+# DEC-PHASE13-105: console text the tty font can draw, and prompt lines that
+# end when they time out.
+# ===========================================================================
+section "DEC-PHASE13-105: ASCII console text, newline after a timed-out prompt"
+
+# The Linux VT font drew the banner's em dash as a block (QA raw/b2-banner).
+# Every line the wizard prints must be ASCII; comments may say what they like.
+_nonascii="$(LC_ALL=C grep -n '[^ -~	]' "$WIZARD_SCRIPT" | grep -v '^[0-9]*:[[:space:]]*#' || true)"
+[[ -z "$_nonascii" ]] && pass "no non-ASCII character outside comments in the wizard" \
+    || fail "non-ASCII console text" "$_nonascii"
+# Same property on what a full interactive run actually printed.
+if ! printf '%s' "$cc_out" | LC_ALL=C grep -q '[^ -~	[:cntrl:]]'; then
+    pass "an interactive run prints ASCII only (escape sequences aside)"
+else
+    fail "interactive run printed non-ASCII" "$(printf '%s' "$cc_out" | LC_ALL=C grep -n '[^ -~	[:cntrl:]]' | head -3)"
+fi
+
+# A prompt that times out must end its own line: the next [INFO] starts a new
+# one (QA raw/w0-check.png had "[Etc/UTC]: [INFO]  Timezone unchanged").
+_to="$( (sleep 4) | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=1 \
+    bash -c 'source "$1"; printf "Question [d]: "; read_answer a; log_info "after a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+if [[ "$_to" == $'Question [d]: \n[INFO]  after a=[]' ]]; then
+    pass "a timed-out prompt ends its line; the answer is blank"
+else
+    fail "timed-out prompt line" "$(printf '%q' "$_to")"
+fi
+# An answered prompt: the terminal echoes the Enter, so no extra newline.
+_ans="$(printf 'x\n' | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 \
+    bash -c 'source "$1"; printf "Q: "; read_answer a; log_info "a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+[[ "$_ans" == $'Q: [INFO]  a=[x]' ]] && pass "an answered prompt adds no newline of its own (the tty echoes Enter)" \
+    || fail "answered prompt" "$(printf '%q' "$_ans")"
+# A silent (password) read never echoes Enter: exactly one newline, answered or not.
+_sil="$(printf 'pw\n' | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 \
+    bash -c 'source "$1"; printf "P: "; read_answer a -s; log_info "a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+_silto="$( (sleep 4) | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=1 \
+    bash -c 'source "$1"; printf "P: "; read_answer a -s; log_info "a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+if [[ "$_sil" == $'P: \n[INFO]  a=[pw]' && "$_silto" == $'P: \n[INFO]  a=[]' ]]; then
+    pass "a silent read ends its line exactly once, answered or timed out"
+else
+    fail "silent read newline" "answered=$(printf '%q' "$_sil") timedout=$(printf '%q' "$_silto")"
+fi
+# No prompt is read any other way (one helper owns the timeout + newline rule).
+_raw="$(grep -nE 'read -r( -s)? -t "\$PROMPT_TIMEOUT"' "$WIZARD_SCRIPT" | grep -v 'read -r -t "\$PROMPT_TIMEOUT" "\$@" "\$__var"' || true)"
+[[ -z "$_raw" ]] && pass "every prompt goes through read_answer" || fail "a prompt bypasses read_answer" "$_raw"
+
+# ===========================================================================
+# DEC-PHASE13-104: encrypted persistence asked for, not delivered -> say so.
+# ===========================================================================
+section "DEC-PHASE13-104: encrypted persistence requested but not active"
+
+EP_DIR="$DRY_RUN_DIR/encpersist"
+rm -rf "$EP_DIR"; mkdir -p "$EP_DIR/zoneinfo" "$EP_DIR/persist-empty" "$EP_DIR/persist-on/vda1"
+touch "$EP_DIR/zoneinfo/UTC" "$EP_DIR/persist-on/vda1/persistence.conf"; printf 'UTC\n' > "$EP_DIR/timezone"
+printf 'BOOT_IMAGE=/live/vmlinuz boot=live persistence splash persistence-encryption=luks quiet\n' > "$EP_DIR/cmdline-luks"
+printf 'BOOT_IMAGE=/live/vmlinuz boot=live persistence splash\n' > "$EP_DIR/cmdline-plain"
+ep_run() {  # $1=cmdline file $2=persistence root $3=awareness dir
+    printf 'h\n\n\n\n\n\n' | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$EP_DIR/.fb$RANDOM" \
+        ORIONX_ZONEINFO_DIR="$EP_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$EP_DIR/timezone" \
+        ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 ORIONX_CMDLINE_FILE="$1" ORIONX_PERSISTENCE_ROOT="$2" \
+        ORIONX_AWARENESS_DIR="$3" TERM=dumb \
+        bash -c 'source "$1"; _on_tty() { return 0; }; _on_vt() { return 1; }; _has_wired_link() { return 0; }; main' _ "$WIZARD_SCRIPT" 2>&1 \
+        | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'
+}
+AW="$REPO_ROOT/scripts/awareness"
+ep_fail="$(ep_run "$EP_DIR/cmdline-luks" "$EP_DIR/persist-empty" "$AW")"
+ep_banner_warn="$(printf '%s\n' "$ep_fail" | grep -n '!! Encrypted persistence was requested' | head -1 | cut -d: -f1 || true)"
+ep_banner="$(printf '%s\n' "$ep_fail" | grep -n 'FIRST-BOOT SETUP' | head -1 | cut -d: -f1 || true)"
+ep_q1="$(printf '%s\n' "$ep_fail" | grep -n 'Enter hostname' | head -1 | cut -d: -f1 || true)"
+if [[ -n "$ep_banner_warn" && -n "$ep_banner" && -n "$ep_q1" && "$ep_banner" -lt "$ep_banner_warn" && "$ep_banner_warn" -lt "$ep_q1" ]]; then
+    pass "luks requested + nothing mounted: the banner warns AMNESIC above the first question"
+else
+    fail "encrypted-persistence warning on the banner" "banner=$ep_banner warn=$ep_banner_warn q1=$ep_q1"
+fi
+printf '%s' "$ep_fail" | grep -q 'This session is AMNESIC' && \
+printf '%s' "$ep_fail" | sed -n '/Warnings during setup/,$p' | grep -qF '! Encrypted persistence was requested (persistence-encryption=luks)' \
+    && pass "the warning is repeated in the summary's warning list" \
+    || fail "warning in summary" "$(printf '%s' "$ep_fail" | tail -15)"
+printf '%s' "$ep_fail" | grep -qF '[DRY]   logger -t orionx-first-boot -p user.warning' \
+    && pass "the warning goes to the journal (logger; dry-run shows the call)" || fail "journal logger call" "$ep_fail"
+ep_ok="$(ep_run "$EP_DIR/cmdline-luks" "$EP_DIR/persist-on" "$AW")"
+! printf '%s' "$ep_ok" | grep -q 'Encrypted persistence was requested' \
+    && pass "luks requested + a persistence volume mounted: no warning (tuning_lib.persistence_present)" \
+    || fail "false warning with persistence active" "$ep_ok"
+ep_plain="$(ep_run "$EP_DIR/cmdline-plain" "$EP_DIR/persist-empty" "$AW")"
+! printf '%s' "$ep_plain" | grep -q 'Encrypted persistence' \
+    && pass "no persistence-encryption on the cmdline: no warning (plain amnesic boots are normal)" \
+    || fail "warning without an encryption request" "$ep_plain"
+ep_unk="$(ep_run "$EP_DIR/cmdline-luks" "$EP_DIR/persist-empty" "$EP_DIR/no-such-dir")"
+printf '%s' "$ep_unk" | grep -q 'could not be checked' && ! printf '%s' "$ep_unk" | grep -q 'This session is AMNESIC' \
+    && pass "persistence check unavailable: says it could not check, does not claim AMNESIC" \
+    || fail "unknown persistence state" "$ep_unk"
+rm -rf "$EP_DIR"
 
 # ===========================================================================
 # Summary

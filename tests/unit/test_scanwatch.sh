@@ -125,6 +125,49 @@ if [[ "$(grep -c 'orionx-scanwatch.service' "$H615")" -ge 2 ]]; then pass "unit 
 if grep -q 'orionx-scanwatch' "$REPO_ROOT/iso/config/hooks/live/0700-orionx-setup.hook.chroot"; then pass "PATH symlink registered in 0700 hook"; else fail "PATH symlink registered in 0700 hook"; fi
 if grep -q 'ORIONX-DROP' "$CHROOT/etc/nftables.conf"; then pass "firewall still logs drops with the expected prefix"; else fail "firewall drop-log prefix missing" "detector has no input"; fi
 
+section "DEC-PHASE13-107: the drop log is budgeted, the drop is not"
+NFT="$CHROOT/etc/nftables.conf"
+# The input chain's verdict lines, comments stripped.
+NFT_RULES="$(sed -n '/chain input {/,/^    }/p' "$NFT" | grep -v '^[[:space:]]*#' | sed '/^[[:space:]]*$/d')"
+NFT_LOG="$(printf '%s\n' "$NFT_RULES" | grep 'ORIONX-DROP' || true)"
+if [[ "$(printf '%s\n' "$NFT_LOG" | grep -c .)" -eq 2 ]] \
+   && ! printf '%s\n' "$NFT_LOG" | grep -qE '(^|[[:space:]])(drop|accept|reject)([[:space:]]|$)'; then
+    pass "two log rules (v4, v6) carry no verdict: logging never decides a packet's fate"
+else
+    fail "log rules" "$NFT_LOG"
+fi
+NFT_LAST="$(printf '%s\n' "$NFT_RULES" | grep -v '^[[:space:]]*}' | tail -1 | xargs)"
+[[ "$NFT_LAST" == "counter drop" ]] && pass "the chain ends in an unconditional 'counter drop' (no limit on the drop)" \
+    || fail "final drop rule" "last rule: '$NFT_LAST'"
+if printf '%s\n' "$NFT_LOG" | grep -q 'update @drop_log_v4 { ip saddr limit rate' \
+   && printf '%s\n' "$NFT_LOG" | grep -q 'update @drop_log_v6 { ip6 saddr limit rate' \
+   && [[ "$(printf '%s\n' "$NFT_LOG" | grep -c 'level debug')" -eq 2 ]]; then
+    pass "each log rule has a per-source budget first and logs at level debug (off the console)"
+else
+    fail "per-source budget / level debug" "$NFT_LOG"
+fi
+# The per-source budget must sit above the nmap rate band, or a clipped fast
+# scan is measured inside the band and misattributed to nmap.
+if python3 - "$NFT" "$REPO_ROOT/scripts/rain" <<'PY'
+import re, sys
+sys.path.insert(0, sys.argv[2])
+import tool_fingerprint as tf
+txt = open(sys.argv[1]).read()
+rates = {int(r) for r in re.findall(r"saddr limit rate (\d+)/second", txt)}
+hi = tf.NMAP_RATE_BAND[1]
+print(f"  per-source log rates {sorted(rates)} vs NMAP_RATE_BAND upper {hi}")
+sys.exit(0 if rates and min(rates) > hi else 1)
+PY
+then pass "per-source log rate is above tool_fingerprint.NMAP_RATE_BAND"; else fail "per-source log rate vs nmap band"; fi
+# A rate-limited fast scan (first 50 probes from the burst) still reaches critical.
+BURST="$(grep -oE 'saddr limit rate [0-9]+/second burst [0-9]+ packets' "$NFT" | head -1 | awk '{print $6}')"
+E2E_B="$(printf '[ORIONX-DROP] SRC=192.168.4.78 DST=192.168.4.42 PROTO=TCP DPT=%s SYN\n' $(seq 1000 $((1000 + BURST - 1))) | python3 "$SW" --stdin --dry-run 2>&1)"
+if [[ -n "$BURST" && "$BURST" -ge 50 ]] && echo "$E2E_B" | grep -q 'critical'; then
+    pass "the per-source burst ($BURST packets) alone reaches critical"
+else
+    fail "burst reaches critical" "burst=$BURST out=$E2E_B"
+fi
+
 printf "\n===========================================\n"
 printf "  Results: ${GREEN}%s passed${NC}, ${RED}%s failed${NC}\n" "$PASS" "$FAIL"
 printf "===========================================\n"

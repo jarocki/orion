@@ -1,0 +1,30 @@
+#!/bin/sh
+# live-medium-sibling <kernel name>: print UDISKS_IGNORE=1 when the block
+# device is a partition of the disk the live image was booted from
+# (the disk holding /run/live/medium). Called by udev
+# (80-orionx-hide-persistence.rules) for crypto_LUKS partitions only.
+# @decision DEC-PHASE13-108
+# Prints nothing (and exits 0) in every other case, including a CD boot,
+# where the medium has no partitions. ORIONX_MOUNTS / ORIONX_SYSFS exist for
+# the unit test only.
+mounts="${ORIONX_MOUNTS:-/proc/mounts}"
+sysfs="${ORIONX_SYSFS:-/sys}"
+dev="${1:-}"
+[ -n "$dev" ] || exit 0
+
+# The disk a block device lives on: its parent if it is a partition.
+disk_of() {
+    p="$(readlink -f "$sysfs/class/block/$1" 2>/dev/null)" || return 1
+    [ -n "$p" ] || return 1
+    if [ -e "$p/partition" ]; then p="${p%/*}"; fi
+    printf '%s\n' "${p##*/}"
+}
+
+src="$(awk '$2 == "/run/live/medium" { print $1; exit }' "$mounts" 2>/dev/null)"
+case "$src" in /dev/*) ;; *) exit 0 ;; esac
+medium_disk="$(disk_of "${src#/dev/}")" || exit 0
+dev_disk="$(disk_of "$dev")" || exit 0
+if [ -n "$medium_disk" ] && [ "$medium_disk" = "$dev_disk" ] && [ "$dev" != "${src#/dev/}" ]; then
+    echo "UDISKS_IGNORE=1"
+fi
+exit 0

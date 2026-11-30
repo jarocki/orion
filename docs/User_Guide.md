@@ -326,9 +326,11 @@ Before the desktop appears, Orion-X pauses on the text console (tty1) and shows 
 3. **Wi-Fi** — network name (SSID) and password, asked **only** when no wired link is detected
 4. **Clock** — three short questions. **Timezone** as `Area/City` (for example `America/Denver`; Enter keeps UTC). **Does this machine also run Windows?** Answer `y` when the laptop dual-boots Windows: its hardware clock then keeps local time, and without this answer the deck reads it as UTC, shows a clock hours off and `apt install` fails with "Release file is not valid yet". The deck re-reads the clock at once and keeps writing it the way Windows expects. **Sync the clock from the internet?** `y` enables `systemd-timesyncd`, which corrects the clock within seconds of a link coming up. It is **off by default** so that the deck never reaches out on its own (§10); turn it on later with `sudo timedatectl set-ntp true`.
 
-While the wizard asks its questions, kernel messages (firewall drops, driver and AppArmor notices) are sent to the twelfth text console instead of the wizard's screen, so they cannot cover a prompt: press **Alt+F12** to read them and **Alt+F1** to return to the wizard. They come back to the visible screen when the wizard ends. Nothing is lost: `journalctl -b` (everything) and `journalctl -k -b` (kernel only) have every line, and the serial console still prints them all. Each question after the first starts on a cleared screen; a warning from the previous question is repeated at the top, and the summary lists every warning.
+While the wizard asks its questions and while its summary is on screen, kernel messages (driver and AppArmor notices) are sent to the twelfth text console instead of the wizard's screen, so they cannot cover a prompt: press **Alt+F12** to read them and **Alt+F1** to return to the wizard. They come back to the visible screen when the wizard ends. Nothing is lost: `journalctl -b` (everything) and `journalctl -k -b` (kernel only) have every line, and the serial console still prints them. Firewall drops are not printed on any console at all; they go to the journal only (*Firewall and Remote Access*, §5). Each question after the first starts on a cleared screen; a warning from the previous question is repeated at the top, and the summary lists every warning. The summary stays on screen until you press **Enter** (or for 30 seconds); then the desktop starts.
 
-Every prompt auto-continues with its default after 30 seconds, so an unattended boot still completes: about 3½ minutes at the banner with a network cable plugged in, about 4 without one (the Wi-Fi question is added). To skip the questions entirely, pick **"Orion-X Live (no questions)"** in the boot menu (it adds `orionx.wizard=0` to the kernel command line); the wizard then takes every default.
+If you booted **Orion-X Live (encrypted persistence)** and no encrypted volume was unlocked (none found, a wrong passphrase, or you declined the retry), the wizard's first screen says so in red, above the first question: the session is **amnesic** and nothing will be kept. The warning is repeated in the summary and written to the journal (`journalctl -t orionx-first-boot`). Reboot and pick the encrypted entry again to retry.
+
+Every prompt auto-continues with its default after 30 seconds, and so does the summary, so an unattended boot still completes: about 4 minutes at the banner with a network cable plugged in, about 4½ without one (the Wi-Fi question is added). To skip the questions entirely, pick **"Orion-X Live (no questions)"** in the boot menu (it adds `orionx.wizard=0` to the kernel command line); the wizard then takes every default.
 
 The wizard does **not** create mesh keys or any SSH credential. Mesh keys are made by `sudo orionx-mesh join` (§5), and SSH is off at boot (§5, *Remote access*). Matrix registration is skipped on the image (the Synapse server is not installed until you run `setup-matrix.sh --mode server`, §6).
 
@@ -392,9 +394,11 @@ To set up encrypted persistence:
    sudo umount /mnt
    sudo cryptsetup luksClose orionx_persist
    ```
-4. Reboot and pick **Orion-X Live (encrypted persistence)** in the boot menu. The menu waits 5 s, so press an arrow key as soon as it appears. You are asked for the passphrase during boot. The default entry does not look at encrypted volumes, so pick this entry on every boot you want the volume used.
+4. Reboot and pick **Orion-X Live (encrypted persistence)** in the boot menu. The menu waits 5 s, so press an arrow key as soon as it appears. You are asked for the passphrase during boot ("Please unlock disk /dev/sdX3"): on the boot splash, or as a text line on the screen when the machine has a serial port (the text then also appears on the serial console, and you can type it on either). The characters you type are not shown in clear. After a wrong passphrase live-boot asks "Retry? [Y/n]"; answering `n` boots without the volume, and the first-boot wizard then warns that the session is amnesic. The default entry does not look at encrypted volumes, so pick this entry on every boot you want the volume used. Note that this entry asks for the passphrase of **every** LUKS partition it finds, including one on the computer's own disk; answer `n` at its retry question to skip one that is not your persistence volume.
 
 For an **unencrypted** persistence volume, skip the `cryptsetup` lines (`sudo mkfs.ext4 -L persistence /dev/sdX3`, then write `persistence.conf` to it) and reboot. The default entry uses it with no further steps.
+
+The persistence partition does not appear as a desktop icon or in the file manager, encrypted or not, used or not: mounting it by hand behind live-boot's back, or unmounting it while it holds the running system's changes, would damage it. `lsblk`, `blkid` and `cryptsetup` still see it, so the steps above keep working. (An encrypted partition is hidden when it is on the stick the deck booted from; one on the computer's own disk is shown as usual.)
 
 ## 4. The Desktop
 
@@ -582,7 +586,7 @@ sudo orionx-mesh psk remove                          # back to public-key-only
 
 ### Firewall and Remote Access
 
-The firewall (`nftables`, table `orionx_firewall`, applied by `orionx-firewall.service`) drops inbound traffic by default and logs the drops; `orionx-scanwatch` reads that log to detect port sweeps. What it admits:
+The firewall (`nftables`, table `orionx_firewall`, applied by `orionx-firewall.service`) drops inbound traffic by default and logs the drops; `orionx-scanwatch` reads that log to detect port sweeps. The log goes to the journal only (`journalctl -k -b | grep ORIONX-DROP`; it is never printed on the screen or the serial console) and is rate-limited: each sending address may log 25 drops per second (50 at once), all of them together 100 per second. Every packet is still dropped; `sudo nft list chain inet orionx_firewall input` shows how many on the last rule's counter. What it admits:
 
 | Interface | Allowed in |
 |---|---|
