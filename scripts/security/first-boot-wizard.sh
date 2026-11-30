@@ -93,6 +93,13 @@ OPERATOR_UID=1000
 NEBULA_MCP_DROPIN="${ORIONX_NEBULA_MCP_DROPIN:-/etc/systemd/system/nebula-mcp.service.d/10-operator-analysis.conf}"
 MATRIX_CONF="${ORIONX_MATRIX_CONF:-/etc/matrix-synapse/conf.d/orionx.yaml}"
 
+# Persistence (DEC-PHASE13-104). live-boot mounts each persistence volume
+# under this directory; tuning_lib.persistence_present() is the one test of
+# "is persistence active" and lives beside this script on the image
+# (/opt/orionx/scripts/awareness). Overridable for tests.
+PERSISTENCE_ROOT="${ORIONX_PERSISTENCE_ROOT:-/run/live/persistence}"
+AWARENESS_DIR="${ORIONX_AWARENESS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../awareness" 2>/dev/null && pwd)}"
+
 # Kernel console messages go to this VT while the questions are asked
 # (DEC-PHASE13-080, /usr/lib/orionx/kmsg-vt). Overridable for tests.
 KMSG_VT_HELPER="${ORIONX_KMSG_VT_HELPER:-/usr/lib/orionx/kmsg-vt}"
@@ -121,7 +128,30 @@ log_step() {
 }
 
 log_dry() {
-    printf "[DRY]   %s (skipped — dry-run mode)\n" "$*"
+    printf "[DRY]   %s (skipped - dry-run mode)\n" "$*"
+}
+
+# read_answer VAR [read options]: one answer with the prompt timeout.
+# DEC-PHASE13-105: when the timeout fires, the operator never pressed Enter,
+# so the cursor is still at the end of the question; end that line, or the
+# next [INFO] line is printed beside the question (QA raw/w0-check.png).
+# Any failed read (timeout, or EOF: bash 3.2 returns 1 for both, bash 4+
+# returns >128 on timeout) means no Enter was echoed. A silent read (-s)
+# never echoes the Enter either, so it always ends the line. An answer cut
+# off by EOF or the timeout counts as blank, as before.
+read_answer() {
+    local __var="$1" __rc=0 __silent=0 __opt
+    shift
+    for __opt in "$@"; do [[ "$__opt" == "-s" ]] && __silent=1; done
+    # shellcheck disable=SC2229  # reads into the variable NAMED by $__var
+    read -r -t "$PROMPT_TIMEOUT" "$@" "$__var" || __rc=$?
+    if [[ "$__silent" -eq 1 || "$__rc" -ne 0 ]]; then
+        printf '\n'
+    fi
+    if [[ "$__rc" -ne 0 ]]; then
+        printf -v "$__var" '%s' ""
+    fi
+    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -260,7 +290,7 @@ step_set_hostname() {
         else
             wizard_screen "Hostname"
             printf "Enter hostname for this node [orionx-node]: "
-            read -r -t "$PROMPT_TIMEOUT" hostname || hostname=""
+            read_answer hostname
             hostname="${hostname:-orionx-node}"
         fi
     fi
@@ -286,7 +316,7 @@ step_set_hostname() {
                 printf '127.0.1.1\t%s\n' "$hostname" >> /etc/hosts
             fi
         else
-            log_warn "/etc/hosts not writable — hostname will not resolve locally (sudo will warn)"
+            log_warn "/etc/hosts not writable - hostname will not resolve locally (sudo will warn)"
         fi
     fi
 }
@@ -312,11 +342,11 @@ step_set_user_credentials() {
 
     local newuser=""
     printf "Username for the primary account [%s]: " "$PRIMARY_USER"
-    read -r -t "$PROMPT_TIMEOUT" newuser || newuser=""
+    read_answer newuser
     newuser="${newuser:-$PRIMARY_USER}"
     # Sanitize: allow only a valid Linux username; otherwise keep the default.
     if ! printf '%s' "$newuser" | grep -qE '^[a-z_][a-z0-9_-]*$'; then
-        log_warn "Invalid username '$newuser' — keeping '$PRIMARY_USER'"
+        log_warn "Invalid username '$newuser' - keeping '$PRIMARY_USER'"
         newuser="$PRIMARY_USER"
     fi
 
@@ -338,7 +368,7 @@ step_set_user_credentials() {
             PRIMARY_USER="$newuser"
             log_info "Primary account renamed to '$newuser'"
         else
-            log_warn "Could not rename account to '$newuser' — keeping '$PRIMARY_USER'"
+            log_warn "Could not rename account to '$newuser' - keeping '$PRIMARY_USER'"
         fi
     fi
 
@@ -347,12 +377,10 @@ step_set_user_credentials() {
     # the live user's password to "live" (0030-user-setup); say so truthfully.
     local p1="" p2=""
     printf "Set a password for '%s' (blank = keep the current password): " "$PRIMARY_USER"
-    read -r -s -t "$PROMPT_TIMEOUT" p1 || p1=""
-    printf "\n"
+    read_answer p1 -s
     if [[ -n "$p1" ]]; then
         printf "Confirm password: "
-        read -r -s -t "$PROMPT_TIMEOUT" p2 || p2=""
-        printf "\n"
+        read_answer p2 -s
         if [[ "$p1" == "$p2" ]]; then
             if printf '%s:%s\n' "$PRIMARY_USER" "$p1" | chpasswd 2>/dev/null; then
                 log_info "Password set for '$PRIMARY_USER'"
@@ -360,7 +388,7 @@ step_set_user_credentials() {
                 log_warn "Could not set password for '$PRIMARY_USER'"
             fi
         else
-            log_warn "Passwords did not match — '$PRIMARY_USER' keeps its current password"
+            log_warn "Passwords did not match - '$PRIMARY_USER' keeps its current password"
         fi
     else
         log_info "Keeping the current password for '$PRIMARY_USER' (on a fresh live boot that is: live)"
@@ -394,7 +422,7 @@ _repoint_privileges() {
         chmod 0440 "$tmp"
         if command -v visudo >/dev/null 2>&1 && ! visudo -cf "$tmp" >/dev/null 2>&1; then
             rm -f "$tmp"
-            log_warn "sudoers rewrite for '$new' failed validation — left $SUDOERS_LIVE unchanged; 'sudo' will ask '$new' for a password"
+            log_warn "sudoers rewrite for '$new' failed validation - left $SUDOERS_LIVE unchanged; 'sudo' will ask '$new' for a password"
         else
             mv -f "$tmp" "$SUDOERS_LIVE"
             log_info "sudo grant moved from '$old' to '$new' ($SUDOERS_LIVE)"
@@ -549,32 +577,31 @@ step_setup_wifi() {
     fi
 
     if _has_wired_link; then
-        log_step "Wired network detected — skipping Wi-Fi setup"
+        log_step "Wired network detected - skipping Wi-Fi setup"
         return 0
     fi
 
-    log_step "No wired network — Wi-Fi setup"
+    log_step "No wired network - Wi-Fi setup"
 
     if ! command -v nmcli >/dev/null 2>&1; then
-        log_warn "nmcli not available — skipping Wi-Fi setup"
+        log_warn "nmcli not available - skipping Wi-Fi setup"
         return 0
     fi
 
     wizard_screen "Wi-Fi (no wired network found)"
     local ssid="" psk=""
     printf "Wi-Fi network name (SSID) [blank = skip]: "
-    read -r -t "$PROMPT_TIMEOUT" ssid || ssid=""
+    read_answer ssid
     if [[ -z "$ssid" ]]; then
-        log_info "No SSID entered — skipping Wi-Fi"
+        log_info "No SSID entered - skipping Wi-Fi"
         return 0
     fi
     if [[ "$ssid" == *$'\n'* || "$ssid" == *$'\r'* ]]; then
-        log_warn "SSID contains a line break — skipping Wi-Fi"
+        log_warn "SSID contains a line break - skipping Wi-Fi"
         return 0
     fi
     printf "Wi-Fi password for '%s' (blank = open network): " "$ssid"
-    read -r -s -t "$PROMPT_TIMEOUT" psk || psk=""
-    printf "\n"
+    read_answer psk -s
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
         log_dry "write $WIFI_KEYFILE_DIR/orionx-wifi.nmconnection (0600) for '$ssid'; nmcli connection up orionx-wifi"
@@ -588,7 +615,7 @@ step_setup_wifi() {
     if nmcli connection up orionx-wifi 2>/dev/null; then
         log_info "Connected to Wi-Fi '$ssid'"
     else
-        log_warn "Could not connect to '$ssid' (check name/password/coverage) — you can retry later from the panel"
+        log_warn "Could not connect to '$ssid' (check name/password/coverage) - you can retry later from the panel"
     fi
 }
 
@@ -690,14 +717,14 @@ step_set_clock() {
 
     if [[ "$NON_INTERACTIVE" -eq 0 && -z "$tz" ]]; then
         printf "Timezone (Area/City, e.g. America/Denver) [%s]: " "$current"
-        read -r -t "$PROMPT_TIMEOUT" tz || tz=""
+        read_answer tz
         tz="${tz:-$current}"
     fi
     if [[ -n "$tz" && "$tz" != "$current" ]]; then
         if _valid_timezone "$tz"; then
             _apply_timezone "$tz"
         else
-            log_warn "Unknown timezone '$tz' (not in $ZONEINFO_DIR) — keeping $current"
+            log_warn "Unknown timezone '$tz' (not in $ZONEINFO_DIR) - keeping $current"
             tz="$current"
         fi
     else
@@ -709,7 +736,7 @@ step_set_clock() {
     if [[ "$NON_INTERACTIVE" -eq 0 && "$rtc_local" -eq 0 ]]; then
         local answer=""
         printf "Does this machine also run Windows, i.e. its hardware clock keeps LOCAL time? [y/N]: "
-        read -r -t "$PROMPT_TIMEOUT" answer || answer=""
+        read_answer answer
         [[ "$answer" == [yY] ]] && rtc_local=1   # not ${answer,,}: tests run under bash 3.2 too
     fi
     if [[ "$rtc_local" -eq 1 ]]; then
@@ -729,7 +756,7 @@ step_set_clock() {
     if [[ "$NON_INTERACTIVE" -eq 0 && "$ntp" -eq 0 ]]; then
         local answer=""
         printf "Sync the clock from the internet once online (systemd-timesyncd)? [y/N]: "
-        read -r -t "$PROMPT_TIMEOUT" answer || answer=""
+        read_answer answer
         [[ "$answer" == [yY] ]] && ntp=1
     fi
     if [[ "$ntp" -eq 1 ]]; then
@@ -779,7 +806,7 @@ step_set_matrix_creds() {
     fi
 
     if ! command -v register_new_matrix_user >/dev/null 2>&1 || [[ ! -f "$MATRIX_CONF" ]]; then
-        log_info "Synapse is not set up on this deck — nothing to register (Cockpit > Comms > Set up as server)"
+        log_info "Synapse is not set up on this deck - nothing to register (Cockpit > Comms > Set up as server)"
         return 0
     fi
 
@@ -791,7 +818,7 @@ step_set_matrix_creds() {
         printf "Register Matrix admin user now? [y/N]: "
         # UX-14 / shell P3-5: this was the one prompt with no timeout — at EOF
         # under set -e it aborted the wizard before the completion flag.
-        read -r -t "$PROMPT_TIMEOUT" confirm || confirm=""
+        read_answer confirm
         if [[ "${confirm,,}" == "y" ]]; then
             register_new_matrix_user -c "$MATRIX_CONF" -a "http://127.0.0.1:8008" || \
                 log_warn "Matrix user registration failed"
@@ -844,7 +871,7 @@ write_flag_file() {
 
 print_summary() {
     local hostname_display="${APPLIED_HOSTNAME:-${CUSTOM_HOSTNAME:-<not set>}}"
-    wizard_screen "Setup complete"
+    wizard_screen "Setup complete" final
     cat <<SUMMARY_EOF
 
 === Orion-X First-Boot Setup Complete ===
@@ -867,6 +894,42 @@ SUMMARY_EOF
         for w in "${WIZARD_WARNINGS[@]}"; do printf '  ! %s\n' "$w"; done
         printf '\n'
     fi
+}
+
+# ---------------------------------------------------------------------------
+# Keep the summary on screen
+#
+# @decision DEC-PHASE13-105
+# @title The wizard's summary stays on screen until Enter (or 30 s) with
+#   kernel messages still held off tty1; console text is ASCII; a prompt that
+#   times out ends its own line
+# @status accepted
+# @category BOOT
+# @rationale QA of CI ISO 46328362422 on tty1:
+#   - raw/b2-sum3/4/6.png: print_summary ran AFTER console_release, so within
+#     about a second kernel and firewall lines covered the summary, and the
+#     unit's exit (TTYReset/TTYVHangup) plus the display manager wiped it. The
+#     redirect is now held through the summary and a "Press Enter to continue
+#     (continues in 30 s)" pause, then released. 30 s is the same budget every
+#     question has (DEC-PHASE12-106), so an unattended boot is 30 s longer.
+#   - raw/w0-check.png: `read -t` that times out echoes no newline, so the
+#     next [INFO] line was printed on the question's own line. read_answer()
+#     ends the line whenever the read fails (bash 3.2 returns 1 for a timeout,
+#     bash 4+ >128, so the code does not distinguish) and after every silent
+#     read; every prompt goes through it (a unit test enforces that).
+#   - The banner's em dash rendered as a filled block on the VT font. All text
+#     the wizard prints is ASCII now (a unit test checks the source and a full
+#     run's output), which also survives a console-setup font change.
+#   - The "Setup complete" screen still said "Blank answer = default (after
+#     30s)"; wizard_screen's `final` kind drops that hint.
+# ---------------------------------------------------------------------------
+
+summary_pause() {
+    [[ "$NON_INTERACTIVE" -eq 1 ]] && return 0
+    _on_tty || return 0
+    local _ack=""
+    printf 'Press Enter to continue (continues in %s s): ' "$PROMPT_TIMEOUT"
+    read_answer _ack
 }
 
 # ---------------------------------------------------------------------------
@@ -893,16 +956,16 @@ announce_interactive_start() {
     local DIM=$'\033[2m'
     local RST=$'\033[0m'
     local rule
-    rule="$(printf '%0.s─' {1..64})"
+    rule="$(printf '%0.s=' {1..64})"
 
     _clear_screen
     printf '\n%s%s%s\n' "$RED" "$rule" "$RST"
-    printf '%s        ORION-X  PHOENIX  ·  FIRST-BOOT SETUP%s\n' "$RED$BOLD" "$RST"
+    printf '%s        ORION-X  PHOENIX  -  FIRST-BOOT SETUP%s\n' "$RED$BOLD" "$RST"
     printf '%s%s%s\n\n' "$RED" "$rule" "$RST"
-    printf '  %s>>>  The boot has PAUSED — this system needs your input.  <<<%s\n\n' "$BOLD" "$RST"
+    printf '  %s>>>  The boot has PAUSED - this system needs your input.  <<<%s\n\n' "$BOLD" "$RST"
     printf '  Answer the prompts below to configure this node:\n'
-    printf '    hostname  ·  primary account + password  ·  Wi-Fi (if no cable)\n'
-    printf '    timezone  ·  hardware-clock convention  ·  network time sync\n\n'
+    printf '    hostname, primary account + password, Wi-Fi (if no cable),\n'
+    printf '    timezone, hardware-clock convention, network time sync\n\n'
     printf '  %sEach prompt auto-continues with its default after %ss if left blank.%s\n' \
         "$DIM" "$PROMPT_TIMEOUT" "$RST"
     printf '  %sTo boot without these questions: add orionx.wizard=0 to the kernel command line.%s\n' \
@@ -912,6 +975,15 @@ announce_interactive_start() {
         printf '  %sAlt+F1 comes back here. Full boot log: journalctl -b%s\n' "$DIM" "$RST"
     fi
     printf '\n'
+    # Warnings raised before the banner (encrypted persistence not active,
+    # DEC-PHASE13-104) were cleared off the screen with it: show them here,
+    # above the first question. They are repeated in the summary.
+    local w
+    for w in "${WIZARD_PENDING[@]+"${WIZARD_PENDING[@]}"}"; do
+        printf '  %s!! %s%s\n' "$RED$BOLD" "$w" "$RST"
+    done
+    [[ ${#WIZARD_PENDING[@]} -gt 0 ]] && printf '\n'
+    WIZARD_PENDING=()
     WIZARD_SCREENS=0   # the first step prints under the banner; later ones redraw
 }
 
@@ -942,14 +1014,17 @@ _on_vt() { [[ -t 0 ]] && [[ "$(tty 2>/dev/null)" =~ ^/dev/tty[0-9]+$ ]]; }
 wizard_screen() {
     [[ "$NON_INTERACTIVE" -eq 1 ]] && return 0
     _on_tty || return 0
-    local title="$1" w
+    local title="$1" kind="${2:-question}" w
     local RED=$'\033[1;38;5;202m' BOLD=$'\033[1m' DIM=$'\033[2m' RST=$'\033[0m'
     WIZARD_SCREENS=$((WIZARD_SCREENS + 1))
     if [[ "$WIZARD_SCREENS" -gt 1 ]]; then
         _clear_screen
-        printf '\n%sORION-X FIRST-BOOT SETUP%s  ·  %s\n' "$RED$BOLD" "$RST" "$title"
-        printf '%sBlank answer = default (after %ss).' "$DIM" "$PROMPT_TIMEOUT"
-        [[ "$KMSG_HELD" -eq 1 ]] && printf '  Boot messages: Alt+F12, back: Alt+F1.'
+        printf '\n%sORION-X FIRST-BOOT SETUP%s  -  %s\n' "$RED$BOLD" "$RST" "$title"
+        # The default-answer hint belongs to question screens only, not to the
+        # summary (DEC-PHASE13-105).
+        printf '%s' "$DIM"
+        [[ "$kind" != "final" ]] && printf 'Blank answer = default (after %ss).  ' "$PROMPT_TIMEOUT"
+        [[ "$KMSG_HELD" -eq 1 ]] && printf 'Boot messages: Alt+F12, back: Alt+F1.'
         printf '%s\n\n' "$RST"
         for w in "${WIZARD_PENDING[@]+"${WIZARD_PENDING[@]}"}"; do
             printf '  ! %s\n' "$w"
@@ -1001,6 +1076,62 @@ cmdline_disables_prompts() {
 }
 
 # ---------------------------------------------------------------------------
+# Encrypted persistence that was asked for but is not there (DEC-PHASE13-104)
+#
+# The "(encrypted persistence)" boot entry adds persistence-encryption=luks.
+# When live-boot cannot open the volume (none found, wrong passphrase, the
+# retry declined, or no cryptsetup in the initramfs, as in the QA'd image) it
+# carries on AMNESIC and says nothing on screen. Nothing persisted means this
+# wizard runs on that boot, so it is the place to say it, before the first
+# question: the operator may rather reboot than configure a session that will
+# be forgotten. The warning is repeated in the summary and sent to the
+# journal. "Is persistence active" is tuning_lib.persistence_present(), the
+# same test as the Cockpit's "survives reboot" line.
+# ---------------------------------------------------------------------------
+
+_cmdline_value() {  # _cmdline_value KEY -> value of the last KEY=... token
+    local tok val=""
+    local -a toks=()
+    [[ -r "$CMDLINE_FILE" ]] || return 1
+    read -r -a toks < "$CMDLINE_FILE" || true
+    for tok in "${toks[@]+"${toks[@]}"}"; do
+        [[ "$tok" == "$1="* ]] && val="${tok#*=}"
+    done
+    [[ -n "$val" ]] || return 1
+    printf '%s\n' "$val"
+}
+
+_persistence_active() {  # exit 0 active, 1 not active, 2 cannot tell
+    python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+try:
+    import tuning_lib
+except Exception:
+    sys.exit(2)
+sys.exit(0 if tuning_lib.persistence_present(sys.argv[2])[0] else 1)
+' "$AWARENESS_DIR" "$PERSISTENCE_ROOT" 2>/dev/null
+}
+
+check_requested_persistence() {
+    local enc rc=0 msg
+    enc="$(_cmdline_value persistence-encryption)" || return 0
+    case ",$enc," in *,luks,*|*,lukslabel,*) ;; *) return 0 ;; esac
+    _persistence_active || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        1) msg="Encrypted persistence was requested (persistence-encryption=$enc) but no encrypted volume was unlocked. This session is AMNESIC: nothing you do will be kept. To use the volume, reboot, pick 'Orion-X Live (encrypted persistence)' and type its passphrase." ;;
+        *) msg="Encrypted persistence was requested (persistence-encryption=$enc) but whether a volume is in use could not be checked ($AWARENESS_DIR/tuning_lib.py did not run). Check before relying on it: ls /run/live/persistence" ;;
+    esac
+    log_warn "$msg"
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "logger -t orionx-first-boot -p user.warning <the warning above>"
+    else
+        logger -t orionx-first-boot -p user.warning "$msg" 2>/dev/null || true
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -1016,11 +1147,14 @@ main() {
 
     if [[ "$NON_INTERACTIVE" -eq 0 ]] && cmdline_disables_prompts; then
         NON_INTERACTIVE=1
-        log_info "orionx.wizard=0 on the kernel command line — running without prompts"
+        log_info "orionx.wizard=0 on the kernel command line - running without prompts"
     fi
 
     log_info "Starting first-boot configuration..."
-    [[ "$DRY_RUN" -eq 1 ]] && log_info "Dry-run mode active — no system changes will be made"
+    [[ "$DRY_RUN" -eq 1 ]] && log_info "Dry-run mode active - no system changes will be made"
+
+    # Asked for encrypted persistence and did not get it? Say so first.
+    check_requested_persistence
 
     # Kernel messages off tty1 while questions are asked; restored on any exit.
     trap console_release EXIT
@@ -1037,8 +1171,11 @@ main() {
     step_set_matrix_creds
     step_disable_ssh
     write_flag_file
-    console_release
+    # Summary first, while kernel messages are still held off tty1; release
+    # only after the operator has had the chance to read it (DEC-PHASE13-105).
     print_summary
+    summary_pause
+    console_release
 }
 
 # Tests source this file for its functions (ORIONX_WIZARD_SOURCED=1).
