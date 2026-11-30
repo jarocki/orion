@@ -293,7 +293,11 @@ function renderOptional(tools){
 function consentCard(cls){
   var c = el("div", "card engine");
   var top = el("div", "top");
-  top.appendChild(el("h3", null, cls.id));
+  // F17: the class in plain words, as the Cockpit shows it; the engine id
+  // (what `orionx-heal autonomy` takes) on hover.
+  var h = el("h3", null, cls.label || cls.id);
+  h.title = "class: " + cls.id;
+  top.appendChild(h);
   top.appendChild(el("span", "badge " + (cls.level === "autonomous" ? "caution" : "install"),
                      cls.level + (cls.set ? "" : " (not set)")));
   c.appendChild(top);
@@ -435,7 +439,7 @@ function hits(){
   };
   if (e) {
     (e.autonomy.classes || []).forEach(function(cls){
-      if (matches(cls.id + " " + cls.summary + " " + cls.level + " autonomy consent healing"))
+      if (matches(cls.id + " " + (cls.label || "") + " " + cls.summary + " " + cls.level + " autonomy consent healing"))
         h.engine.push({cls: cls});
     });
     if (matches("nebula warm-up warmup model " + e.warmup.now)) h.engine.push({warmup: e.warmup});

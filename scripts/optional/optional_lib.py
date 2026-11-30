@@ -217,7 +217,7 @@ def tool_status(t: dict, *, record: dict | None, live: dict | None, net: str,
     """
     tid = t["id"]
     out = {"id": tid, "name": t.get("name", tid), "group": t.get("group"), "blurb": t.get("blurb", ""),
-           "size": t.get("size", ""), "state": "not_installed", "reason": "", "version": "",
+           "size": t.get("size", ""), "host": t.get("needs_host", ""), "state": "not_installed", "reason": "", "version": "",
            "evidence": "", "managed": record is not None, "can_install": False, "can_uninstall": False,
            "uninstall_reason": "", "install_reason": "", "progress": None, "last": None,
            "record": ({k: len(record.get(k) or []) for k in ("apt", "pip", "paths")}

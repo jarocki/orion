@@ -141,7 +141,8 @@ def set_group_count(gb: Gtk.Box, title: str, count: str) -> None:
 
 
 def _name_markup(name: str, word: str, color: str) -> str:
-    return f'<b>{_esc(name)}</b>  <span foreground="{color}" size="small"><b>{_esc(word)}</b></span>'
+    # The light may be unlit (OFF); the word beside it is always readable (F12).
+    return f'<b>{_esc(name)}</b>  <span foreground="{V.word_color(color)}" size="small"><b>{_esc(word)}</b></span>'
 
 
 def _line_markup(line: str) -> str:

@@ -126,6 +126,42 @@ class Actions(unittest.TestCase):
         self.assertIn("refused if it would take anything else", txt)
 
 
+class OffDeckCaution(unittest.TestCase):
+    """DEC-PHASE13-098 (UI/UX review F6): at a tier whose Workbench links are off, installs say so."""
+
+    def test_tier2_line_is_amber_and_names_the_consequence(self):
+        st = {"tools": [tool()], "offdeck": "Tier 2 · Deception"}
+        text, colour = V.network_line(st)
+        self.assertEqual(colour, V.AMBER)
+        self.assertTrue(text.startswith("Tier 2: installs contact deb.debian.org"), text)
+        self.assertNotIn("allowed", text)
+
+    def test_no_caution_keeps_the_green_line(self):
+        self.assertEqual(V.network_line({"tools": [tool()], "offdeck": ""}),
+                         ("network online: installs allowed", V.GREEN))
+
+    def test_offline_still_wins(self):
+        st = {"tools": [tool(can_install=False, install_reason="needs network: no network route (air-gapped)")],
+              "offdeck": "Tier 2 · Deception"}
+        self.assertEqual(V.network_line(st)[1], V.RED)
+
+    def test_confirm_names_the_host_and_does_not_forbid(self):
+        txt = V.offdeck_confirm_text(tool(name="Duckdb", host="github.com"), "Tier 2 · Deception")
+        self.assertIn("Install Duckdb at Tier 2 · Deception?", txt)
+        self.assertIn("github.com", txt)
+        self.assertIn("deb.debian.org", txt)
+        self.assertIn("installing is still allowed", txt)
+        self.assertNotIn("(apt may also", V.offdeck_confirm_text(tool(host="deb.debian.org"), "Tier 2 · Deception"))
+
+
+class WordColour(unittest.TestCase):
+    def test_unlit_light_keeps_a_readable_word(self):
+        # F12: OFF (#3a4552) is 1.99:1 on the panel; the word uses DIM, the light stays OFF.
+        self.assertEqual(V.LOOK["not_installed"][1], V.OFF)
+        self.assertEqual(V.word_color(V.OFF), V.DIM)
+        self.assertEqual(V.word_color(V.GREEN), V.GREEN)
+
+
 class Collect(unittest.TestCase):
     def test_collect_reads_json_and_reports_errors(self):
         good = {"groups": [], "tools": [], "summary": {}}

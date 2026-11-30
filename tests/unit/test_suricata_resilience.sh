@@ -55,6 +55,11 @@ if grep -qE '^ExecStart=$' "$DROPIN"; then pass "drop-in resets ExecStart before
 # One authority for restarts. systemd's own Restart=on-failure fighting
 # orionx-postured's bounded recovery is what produced the observed storm.
 if grep -qE '^Restart=no$' "$DROPIN"; then pass "systemd restart disabled; postured is the single restart authority"; else fail "Restart=no missing" "two components will restart one service"; fi
+# DEC-PHASE13-100: before the engine opens its command socket, suricatasc
+# exits 1; without '-' that made a stop during start-up a FAILED unit.
+if grep -qE '^ExecStop=$' "$DROPIN" && grep -qE '^ExecStop=-/usr/bin/suricatasc -c shutdown /var/lib/suricata/orionx-command.socket$' "$DROPIN"; then
+  pass "ExecStop tolerates a missing command socket (stop during start-up ends inactive, not failed)"
+else fail "ExecStop '-' prefix" "$(grep -n '^ExecStop' "$DROPIN")"; fi
 
 section "Interface selection from kernel counters"
 if python3 - "$MOD" <<'PY'

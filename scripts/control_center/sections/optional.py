@@ -28,6 +28,24 @@ in a worker thread whose output reaches widgets only through GLib.idle_add.
       toast and after Dismiss; the toast is still logged (DEC-PHASE12-074).
   Nothing is shown until a tool is selected: an empty "Select a tool" frame
   took 340 px from the groups for nothing (F18).
+
+@decision DEC-PHASE13-101
+@title The run panel's buttons are at its top and the panel scrolls into view
+  when it opens; the step line never repeats the log
+@status accepted
+@date 2026-11-29
+@category UX
+@rationale UI/UX review F18 (remainder), measured in the GTK checks: at
+  1366x701 the panel started 473 px down the tab and its buttons sat at its
+  foot, below the fold, and at 1280 px Sensors and Services stacked (their
+  groups asked for their longest line) and pushed it lower still; Dismiss
+  was at y=695 under the 40 px toast. Now Install / Pop out / Dismiss sit
+  under the title, Sensors and Services report the optional groups' fixed
+  natural width so they stay side by side (Dismiss at y=544 at 1280x720),
+  and opening the panel from a tile further down scrolls the tab just
+  enough to show its top. The step line was the log's last line drawn a
+  second time ("preflight ok" twice): while the log is shown it is blank.
+  DEC-PHASE13-085's fixed size is unchanged; only the order inside it moved.
 """
 from __future__ import annotations
 
@@ -41,6 +59,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango  # type: ignore[import]  # noqa: E402
 
 from ..helpers import optional_view as V  # noqa: E402
+from ..helpers import posture_data as PD  # noqa: E402  (DEC-PHASE13-098: the Workbench's posture gate)
 from ..helpers import style, ux  # noqa: E402
 from ..helpers.background import Poller  # noqa: E402
 from . import tiles as TL  # noqa: E402  (DEC-PHASE13-074: one tile for every list on the tab)
@@ -53,9 +72,19 @@ DETAIL_H = 470           # px: its height whenever it is shown
 GROUP_NAT_W = 400        # px: the natural width every group reports (DEC-PHASE13-084)
 LABEL_CHARS = 36         # the widest any one-line label in the panel may ask to be
 NO_OUTPUT = "no output yet"
+TOP_ROOM = 60            # px kept below the panel's buttons when it is scrolled into view (the toast sits there)
 
 #: `orionx-cockpit --tab tools --focus ID` (the Workbench's "Manage in Cockpit", #200)
 FOCUS: str | None = None
+
+
+def collect(_visible: bool = True) -> dict:
+    """Worker thread: `orionx-optional status --json`, plus whether the posture
+    has off-deck contact off (status['offdeck'], DEC-PHASE13-098)."""
+    d = V.collect()
+    if "error" in d:
+        return d
+    return dict(d, offdeck=PD.offdeck_caution(PD.read_offdeck_posture()))
 
 
 def _one_line(ellipsize=Pango.EllipsizeMode.END, selectable: bool = False) -> Gtk.Label:
@@ -75,6 +104,7 @@ class OptionalPanel:
         self.detail_open = FOCUS is not None
         self.running: dict | None = None      # {'id','action','name','result'} for the action this Cockpit started
         self._log_for: str | None = None      # whose output the log buffer holds
+        self._shown_for: str | None = None    # whose details the panel last opened on
         self.prog: dict | None = None         # {'tid','frac','text','step'}: the run this Cockpit started last
         self.outcomes: dict[str, tuple[str, str]] = {}   # tid -> (full outcome text, level), last run here
         self.popout: dict | None = None       # the Pop out window's widgets and the tool it shows
@@ -99,9 +129,10 @@ class OptionalPanel:
         note = Gtk.Label(xalign=0)
         note.set_line_wrap(True)
         # Measured on the v3.2.0 image: live-config's polkit rule approves every
-        # action for the live account, so no password is asked (DEC-PHASE13-058, #203).
+        # action for the live account, so no password is asked (DEC-PHASE13-058;
+        # issue #203 tracks whether it should). The issue number is not for the screen (F17).
         note.set_markup(f'<span foreground="{V.DIM}" size="small">runs as root through polkit; '
-                        'the live account is approved without a password (see #203)</span>')
+                        'the live account is approved without a password</span>')
         self.box.pack_start(note, False, False, 0)
 
         body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -114,10 +145,10 @@ class OptionalPanel:
         self.error.set_line_wrap(True)
         self.box.pack_start(self.error, False, False, 0)
 
-        self.poller = Poller(self.box, POLL_MS, lambda _vis: V.collect(), self._apply)
+        self._pulse_on = True
+        self.poller = Poller(self.box, POLL_MS, collect, self._apply)
         GLib.timeout_add(POLL_BUSY_MS, self._busy_tick)
         GLib.timeout_add(600, self._pulse_tick)
-        self._pulse_on = True
 
     # ---------------------------------------------------------------- detail
     def _build_detail(self) -> Gtk.Widget:
@@ -176,8 +207,11 @@ class OptionalPanel:
         row.pack_start(self.d_button, True, True, 0)
         row.pack_end(self.d_dismiss, False, False, 0)
         row.pack_end(self.d_popout, False, False, 0)
-        for w in (self.d_title, self.d_state, self.d_blurb, self.d_bar, self.d_step, self.d_logstack,
-                  self.d_outcome, self.d_logpath, row):
+        # The buttons sit under the title, not at the foot: at 1280x720 the
+        # panel's lower half is below the fold, and Dismiss / Pop out must be
+        # reachable without scrolling the page (F18).
+        for w in (self.d_title, self.d_state, row, self.d_blurb, self.d_bar, self.d_step, self.d_logstack,
+                  self.d_outcome, self.d_logpath):
             v.pack_start(w, w is self.d_logstack, w is self.d_logstack, 0)
         frame.add(v)
         # Hidden until a tool is selected (F18); show_all() on the tab skips it.
@@ -202,7 +236,7 @@ class OptionalPanel:
         t = self._tool(tid) or {"id": tid, "name": tid, "state": ""}
         look = V.tile(t)
         view["title"].set_markup(f"<b>{_esc(t.get('name', tid))}</b>")
-        view["state"].set_markup(f'<span foreground="{look["color"]}"><b>{_esc(look["word"])}</b></span>'
+        view["state"].set_markup(f'<span foreground="{V.word_color(look["color"])}"><b>{_esc(look["word"])}</b></span>'
                                  + (f"  {_esc(t.get('version'))}" if t.get("version") else ""))
         frac, text, step = self._progress(tid, t)
         view["bar"].set_fraction(frac)
@@ -210,9 +244,13 @@ class OptionalPanel:
         if not step and t.get("state") != "working":
             # The reason, when there is one; never the version a second time (F18).
             step = t.get("reason") or ("" if t.get("state") in ("installed", "active") else t.get("install_reason") or "")
+        mine = self._log_for == tid and self.d_log.get_buffer().get_char_count() > 0
+        if mine and self.prog and self.prog["tid"] == tid and step == self.prog["step"]:
+            # The step line is the log's last line, and the log is right below it:
+            # one copy is enough (F18: "preflight ok" was shown twice).
+            step = ""
         view["step"].set_text(step)
         view["step"].set_tooltip_text(step or None)
-        mine = self._log_for == tid and self.d_log.get_buffer().get_char_count() > 0
         view["stack"].set_visible_child_name("log" if mine else "empty")
         if not mine:
             prog = t.get("progress") or {}
@@ -255,7 +293,34 @@ class OptionalPanel:
         self.d_button.set_label(look["button"])
         self.d_button.set_sensitive(look["enabled"] and not (self.running and look["action"]))
         self.d_button.set_tooltip_text(look["tip"] or None)
+        opening = not self._detail_frame.get_visible() or self._shown_for != t["id"]
+        self._shown_for = t["id"]
         self._detail_frame.show()
+        if opening:
+            GLib.idle_add(self._into_view)
+
+    def _into_view(self) -> bool:
+        """Scroll the tab just enough that the panel's top (title, state and
+        its buttons) is on screen: it sits at the top of the optional tools,
+        so a tile clicked lower down could open it out of sight (F18)."""
+        sw = self.box.get_ancestor(Gtk.ScrolledWindow)
+        if sw is None or not self._detail_frame.get_mapped():
+            return False
+        content = sw.get_child()
+        if isinstance(content, Gtk.Viewport):
+            content = content.get_child()    # coordinates in the scrolled content, not the visible area
+        pos = self._detail_frame.translate_coordinates(content, 0, 0) if content is not None else None
+        if pos is None:
+            return False
+        adj = sw.get_vadjustment()
+        top = pos[1]
+        need = self.d_button.get_parent().translate_coordinates(self._detail_frame, 0, 0)
+        bottom = top + (need[1] if need else 0) + self.d_button.get_allocated_height() + TOP_ROOM
+        if top < adj.get_value():
+            adj.set_value(max(adj.get_lower(), top - 8))
+        elif bottom > adj.get_value() + adj.get_page_size():
+            adj.set_value(min(adj.get_upper() - adj.get_page_size(), bottom - adj.get_page_size()))
+        return False
 
     def dismiss(self) -> None:
         """Hide the panel. A run keeps running; its tile and LIVE's TASKS strip still show it."""
@@ -340,6 +405,7 @@ class OptionalPanel:
         d = V.listed_status(d)
         self.status = d
         self.net.set_markup(f'<span foreground="{color}">● {_esc(text)}</span>')
+        self.net.set_tooltip_text(text)       # the whole line, when the row ellipsizes it
         self.summary.set_text(V.summary_line(d))
         groups = V.grouped(d)
         sig = tuple((g["id"], tuple(t["id"] for t in tools)) for g, tools in groups)
@@ -385,6 +451,10 @@ class OptionalPanel:
         w["look"] = look
         TL.update(w, t.get("name", t["id"]), look["word"], look["color"], look["line"],
                   self._buttons(look, t["id"]), tooltip=look["line"])
+        if look["pulse"] and not self._pulse_on:
+            # Keep a pulsing light in its phase: a poll landing in the dark
+            # half lit it, so it skipped a beat (and the next tick did nothing).
+            w["led"].set_markup(f'<span foreground="{V.OFF}" size="large">●</span>')
 
     def _select(self, tid: str) -> bool:
         self.selected = tid
@@ -420,6 +490,11 @@ class OptionalPanel:
             ux.notify(f"wait: {self.running['id']} {self.running['action']} is still running", ux.LEVEL_INFO)
             return
         if look["action"] == "uninstall" and not self._confirm(V.confirm_text(t)):
+            return
+        caution = str(self.status.get("offdeck") or "")
+        if look["action"] == "install" and caution and not self._confirm(V.offdeck_confirm_text(t, caution)):
+            # DEC-PHASE13-098: asked, not blocked. A "no" changes nothing.
+            ux.notify(f"{t.get('name', tid)}: install not started ({caution})", ux.LEVEL_INFO)
             return
         self.start(t, look["action"])
 

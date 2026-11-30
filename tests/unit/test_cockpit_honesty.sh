@@ -49,10 +49,10 @@ def ck(c, m):
 T = 5000.0   # request time
 good = {"ts": T + 2, "tier": "1", "ids_expected": True, "ids_active": True, "rules_usable": True}
 v = P.verdict("1", {}, T, T + 1)
-ck(v["state"] == "pending" and v["text"].startswith("requested Tier 1") and "waiting for orionx-postured" in v["text"], v["text"])
+ck(v["state"] == "pending" and v["text"].startswith("requested Tier 1") and "waiting for the deck to confirm" in v["text"], v["text"])
 ck("set" not in v["text"].lower().split() and "armed" not in v["text"], "the request is never called 'set' or 'armed'")
 v = P.verdict("1", good, T, T + 3)
-ck(v["state"] == "enforced" and v["level"] == "ok" and "enforced by orionx-postured" in v["text"], v["text"])
+ck(v["state"] == "enforced" and v["level"] == "ok" and v["text"].endswith("Tier 1 · Active Monitoring enforced") and "orionx-postured" not in v["text"], v["text"])
 v = P.verdict("1", dict(good, rules_usable=False), T, T + 3)
 ck(v["state"] == "degraded" and "NO IDS RULES" in v["text"], v["text"])
 v = P.verdict("1", dict(good, ids_active=False), T, T + 3)

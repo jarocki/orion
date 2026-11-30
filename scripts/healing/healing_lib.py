@@ -335,11 +335,15 @@ class Playbook:
     #: restores containment but cannot recreate what was destroyed; stated so
     #: the operator is never told a lie about reversibility.
     fully_reversible: bool = True
+    #: The class in plain words, for screens (UI/UX review F17); `name` is the
+    #: id the engine, autonomy.json and `orionx-heal autonomy` use.
+    label: str = ""
 
 
 REGISTRY: tuple[Playbook, ...] = (
     Playbook(
         name="block_ip",
+        label="Block an attacking address",
         summary="Drop traffic from a hostile source via the nftables "
                 "'inet orionx_healing' blocked set.",
         undo_summary="Delete the address from the set; traffic flows again.",
@@ -348,6 +352,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="kill_process",
+        label="Stop a process",
         summary="Stop a malicious or runaway process; if it belongs to a "
                 "systemd unit, stop the unit so it cannot respawn.",
         undo_summary="Restart the systemd unit. A bare PID cannot be "
@@ -358,6 +363,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="quarantine_file",
+        label="Quarantine a file",
         summary="Move a suspicious file into the sealed vault (mode 0000) and "
                 "record its hash, owner and mode.",
         undo_summary="Move it back to its original path and restore mode/owner.",
@@ -366,6 +372,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="isolate_node",
+        label="Cut this deck off the network",
         summary="Cut this host off the network with a drop-policy nftables "
                 "table, keeping loopback and the operator's live sessions.",
         undo_summary="Delete the isolation table; connectivity returns.",
@@ -376,6 +383,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="rotate_mesh_keys",
+        label="Replace the mesh key",
         summary="Back up the WireGuard mesh private key and install a freshly "
                 "generated one on the live interface.",
         undo_summary="Restore the backed-up key and re-apply it to the "
@@ -387,6 +395,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="revoke_matrix_session",
+        label="Revoke a Matrix login",
         summary="Delete the compromised Matrix device (invalidating its access "
                 "token) and lock the account via the Synapse admin API.",
         undo_summary="Unlock the account. The deleted device is not recreated "

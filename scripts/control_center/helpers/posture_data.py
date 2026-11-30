@@ -102,7 +102,7 @@ def verdict(requested: str, status: dict[str, Any], requested_at: float, now: fl
                 extra = " — deception armed" if status.get("deception_armed") else " — deception NOT armed (check: journalctl -u orionx-postured)"
                 if not status.get("deception_armed"):
                     return {"state": "degraded", "level": "error", "text": f"⚠ {want} enforced{extra}"}
-            return {"state": "enforced", "level": "ok", "text": f"✓ {want} enforced by orionx-postured{extra}"}
+            return {"state": "enforced", "level": "ok", "text": f"✓ {want} enforced{extra}"}
         why = label.split("⚠", 1)[-1].strip()
         return {"state": "degraded", "level": "error",
                 "text": f"⚠ {want} selected but {why} — journalctl -u orionx-postured"}
@@ -113,7 +113,7 @@ def verdict(requested: str, status: dict[str, Any], requested_at: float, now: fl
                 "text": f"✗ {want} NOT enforced: {elsewhere}"}
     if waited < CONFIRM_WITHIN:
         return {"state": "pending", "level": "info",
-                "text": f"requested {want} — waiting for orionx-postured to confirm…"}
+                "text": f"requested {want} — waiting for the deck to confirm…"}
     if not fresh:
         why = "not running" if not status else f"not publishing (status {now - ts:.0f} s old)"
         return {"state": "not-enforced", "level": "error",
@@ -121,6 +121,105 @@ def verdict(requested: str, status: dict[str, Any], requested_at: float, now: fl
     return {"state": "not-enforced", "level": "error",
             "text": f"✗ {want} NOT enforced: orionx-postured still reports "
                     f"{TIER_LABEL.get(have, 'Tier ' + have)} after {waited:.0f} s — journalctl -u orionx-postured"}
+
+
+# @decision DEC-PHASE13-097
+# @title Leaving Tier 1 asks first, and says what the deck stops or starts doing
+# @status accepted
+# @date 2026-11-29
+# @category UX
+# @rationale UI/UX review F5 (P1): the threat posture was one radio click, or
+#   one arrow key, with immediate effect. Tier 2 opens decoy listeners on a
+#   network that may be hostile and turns the Workbench's off-deck links off;
+#   Tier 0 stops Suricata and Zeek, so nothing detects intrusions. Both now
+#   ask first, in one sentence each, naming the interfaces the decoys would
+#   answer on (the decoy firewall rule has no interface match, so every
+#   interface that is up). Tier 1 is the default working posture and asks
+#   nothing. The question is asked whatever moved the radio (mouse, arrow
+#   keys, Space), and a cancel puts the radio back through the drawer's
+#   existing revert path, so nothing is written. The words live here, beside
+#   TIER_LABEL, so they are unit-tested; the Tier 2 sentence claims the
+#   Workbench links turn off only because osint_server.OUTBOUND_BLOCKED_TIERS
+#   says so, and a test holds the two together.
+TIER_CONFIRM = {
+    "0": ("Suricata and Zeek stop; nothing detects intrusions until you raise the tier again."),
+    "2": ("Decoys will answer anyone on {ifaces}; Workbench off-deck links turn off."),
+}
+
+
+def up_ifaces(root: Path = Path("/sys/class/net")) -> list[str]:
+    """Interfaces that are up (or a tunnel reporting 'unknown'), loopback excluded."""
+    out = []
+    try:
+        names = sorted(p.name for p in Path(root).iterdir())
+    except OSError:
+        return out
+    for name in names:
+        if name == "lo":
+            continue
+        try:
+            state = (Path(root) / name / "operstate").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if state in ("up", "unknown"):
+            out.append(name)
+    return out
+
+
+def tier_confirm(tier: str, ifaces: list[str] | None = None) -> str:
+    """The question to ask before requesting `tier`, or '' when none is needed. Pure."""
+    text = TIER_CONFIRM.get(tier)
+    if not text:
+        return ""
+    names = list(ifaces or [])
+    where = (" and ".join(names) if len(names) <= 2 else ", ".join(names[:-1]) + " and " + names[-1]) \
+        if names else "every network this deck joins"
+    return f"Switch to {TIER_LABEL[tier]}?\n\n" + text.format(ifaces=where)
+
+
+# @decision DEC-PHASE13-098
+# @title At a tier whose Workbench links are off, the Cockpit's downloads say
+#   so and ask first, through the Workbench's own posture gate
+# @status accepted
+# @date 2026-11-29
+# @category UX
+# @rationale UI/UX review F6 (P2): at Tier 2 the Workbench disabled its
+#   off-deck links ("announces this deck to that network") while the Cockpit
+#   said "network online: installs allowed" in green, installed from
+#   deb.debian.org and showed Download Samples READY. One deck, two answers.
+#   The Cockpit now asks the same gate (osint_server.read_posture and
+#   OUTBOUND_BLOCKED_TIERS over posture-status.json, what the daemon
+#   enforces): when that gate has links off for a known tier, the install
+#   line turns amber and names the consequence, and Install, Retry and
+#   Download Samples ask before they reach out. Owner decision: warn and
+#   ask, never block. Installing is sometimes exactly what a responder on a
+#   hostile network needs, and the operator is the one who decides. An
+#   unknown posture is not a warning here (the Workbench fails closed on it;
+#   an install is an explicit act the operator just asked for).
+def offdeck_caution(posture: dict[str, Any]) -> str:
+    """The tier label whose posture has off-deck contact off, or ''. Pure.
+
+    `posture` is osint_server.read_posture() output (the Workbench gate)."""
+    if posture.get("known") and not posture.get("outbound_allowed"):
+        tier = str(posture.get("tier"))
+        return TIER_LABEL.get(tier, f"Tier {tier}")
+    return ""
+
+
+def read_offdeck_posture(path: Path = STATUS_FILE) -> dict[str, Any]:
+    """osint_server.read_posture over the status file; {} when that gate cannot be loaded."""
+    osint = Path(__file__).resolve().parents[2] / "osint"
+    if str(osint) not in sys.path:
+        sys.path.insert(0, str(osint))
+    try:
+        import osint_server  # noqa: PLC0415  (the Workbench's gate; imported only when asked)
+    except Exception:  # noqa: BLE001 - Orion Tools reports the import failure itself (ir.py)
+        return {}
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        text = None
+    return osint_server.read_posture(text)
 
 
 def load_request(path: Path = REQUEST_FILE) -> str:
@@ -243,11 +342,11 @@ SENSOR_PHASES: dict[str, tuple[str, str, str]] = {
     "unknown":         ("UNKNOWN", "warn", "orionx-postured is not reporting — journalctl -u orionx-postured"),
     "refused":         ("REFUSED", "error", "your {what} request was refused by orionx-postured: {refused}; {now}"),
     "elsewhere":       ("NOT APPLIED", "error", "your {what} request is not applied: {elsewhere}; {now}"),
-    "asked-start":     ("STARTING…", "warn", "start requested {ago} — waiting for orionx-postured; {now}"),
-    "asked-stop":      ("STOPPING…", "warn", "stop requested {ago} — waiting for orionx-postured; {now}"),
-    "asked-follow":    ("PENDING", "warn", "return to {tier} requested {ago} — waiting for orionx-postured; {now}"),
-    "tier-start":      ("STARTING…", "warn", "{what} requested {ago} — waiting for orionx-postured; {now}"),
-    "tier-stop":       ("STOPPING…", "warn", "{what} requested {ago} — waiting for orionx-postured; {now}"),
+    "asked-start":     ("STARTING…", "warn", "start requested {ago} — waiting for the deck to apply it; {now}"),
+    "asked-stop":      ("STOPPING…", "warn", "stop requested {ago} — waiting for the deck to apply it; {now}"),
+    "asked-follow":    ("PENDING", "warn", "return to {tier} requested {ago} — waiting for the deck to apply it; {now}"),
+    "tier-start":      ("STARTING…", "warn", "{what} requested {ago} — waiting for the deck to apply it; {now}"),
+    "tier-stop":       ("STOPPING…", "warn", "{what} requested {ago} — waiting for the deck to apply it; {now}"),
     "tier-elsewhere":  ("NOT APPLIED", "error", "your {what} request is not applied: {elsewhere}; {now}"),
     "tier-unapplied":  ("NOT APPLIED", "error", "{what} requested {ago}, orionx-postured has not applied it; {now} "
                                                 "— journalctl -u orionx-postured"),
