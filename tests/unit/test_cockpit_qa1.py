@@ -59,6 +59,9 @@ def test_the_qa_ages_were_a_lie_about_the_daemon_and_now_cannot_occur():
 
 
 def test_postured_publishes_its_status_every_poll(tmp_path, monkeypatch):
+    # Keep the run off the host's real operator home (on CI, uid 1000 is the
+    # runner's account and its ~/.config may not be searchable).
+    monkeypatch.setenv("ORIONX_SENSORS_FILE", str(tmp_path / "sensors"))
     args = POSTURED.build_parser().parse_args(
         ["--dry-run", "--no-nebula", "--posture-file", str(tmp_path / "tier"), "--eve", str(tmp_path / "eve.json"),
          "--canary-dir", str(tmp_path / "c")])

@@ -410,8 +410,13 @@ def sensors_path(home: Path | None = None, env: dict | None = None) -> Path | No
 
 
 def read_sensor_overrides(path: Path | None) -> tuple[dict[str, bool], str | None]:
-    """(overrides, refusal). A missing file is no overrides and no refusal."""
-    if path is None or not Path(path).exists():
+    """(overrides, refusal). A missing file is no overrides and no refusal.
+
+    No exists() pre-check: Path.exists() raises PermissionError when a
+    directory on the way cannot be searched, which would take the poll loop
+    down. read_trusted() already answers absent as (None, None) and any other
+    open error as a refusal, so an unreadable file means "follow the tier"."""
+    if path is None:
         return {}, None
     text, refusal = tuning_lib.read_trusted(path)
     return (parse_sensor_overrides(text) if refusal is None else {}), refusal
