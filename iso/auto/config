@@ -119,7 +119,7 @@
 #   reads cleanly and the art is still visible below the entries.
 #   The failsafe and GRUB-colour parts live in generate_bootloader_configs()
 #   (scripts/build-iso.sh), which derives every entry from this string.
-#
+
 # This script configures the live-build system for Orion-X.
 
 set -e
