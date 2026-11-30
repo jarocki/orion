@@ -91,10 +91,11 @@ if str(_HEAL_DIR) not in sys.path:
 import engine_view as EV  # noqa: E402  (#201: engine state + the commands that change it)
 
 WIDTH = 380            # px; fits beside LIVE's panels on the 1366 px reference deck
-_GREEN = "#34ff9e"
-_AMBER = "#ffb300"
-_RED = "#ff6a4a"
-_DIM = "#9aa0a6"
+# DEC-PHASE13-094: the one palette (posture_data put scripts/cockpit on sys.path).
+_GREEN = P.cockpit_lib.HEX["green"]
+_AMBER = P.cockpit_lib.HEX["amber"]
+_RED = P.cockpit_lib.HEX["red"]
+_DIM = P.cockpit_lib.HEX["dim"]
 _LEVEL_COLOR = {"ok": _GREEN, "info": _AMBER, "error": _RED}
 
 # Tier id -> (label, description). Ids are what get persisted.

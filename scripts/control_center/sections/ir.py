@@ -272,13 +272,13 @@ def service_tile(kind: str, d: dict) -> dict:
                     "busy": act, "pulse": True, "start": True, "stop": True,
                     "line": f"nebula {act} requested {waited:.0f} s ago"
                             + (" — the first start checks the model (minutes)" if act == "start" else "")}
-        return {"word": "RUNNING" if on else "STOPPED", "level": "ok" if on else "info",
+        return {"word": "RUNNING" if on else "STOPPED", "level": "ok" if on else "off",
                 "line": ("local model server on 127.0.0.1 · nebula stop frees its memory" if on
                          else "model server stopped · Start, or nebula start"),
                 "start": not on, "stop": on, "busy": "", "pulse": False}
     wb = d.get("workbench") or {}
     on = bool(wb.get("running"))
-    return {"word": "RUNNING" if on else "STOPPED", "level": "ok" if on else "info",
+    return {"word": "RUNNING" if on else "STOPPED", "level": "ok" if on else "off",
             "line": str(wb.get("note", "unknown")), "start": True, "stop": on, "busy": "", "pulse": False}
 
 

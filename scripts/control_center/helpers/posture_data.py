@@ -358,7 +358,7 @@ SENSOR_PHASES: dict[str, tuple[str, str, str]] = {
     "failed":          ("FAILED", "error", "{who}, but not running ({state}) — journalctl -u {unit}"),
     "stopping":        ("STOPPING…", "warn", "{who}; stopping ({ago})"),
     "still-running":   ("STILL RUNNING", "error", "{who}, but still running on {ifaces} — journalctl -u orionx-postured"),
-    "stopped":         ("STOPPED", "info", "{who}"),
+    "stopped":         ("STOPPED", "off", "{who}"),       # off on purpose: grey word, OFF light (DEC-PHASE13-094)
 }
 # The phases whose LED pulses: something was asked and is still under way.
 PULSING = frozenset({"asked-start", "asked-stop", "asked-follow", "tier-start", "tier-stop", "starting", "stopping"})

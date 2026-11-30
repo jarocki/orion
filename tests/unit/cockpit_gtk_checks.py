@@ -403,18 +403,20 @@ _req_rb = cw.settings._radios[cw.settings._requested]
 ck(_hy is not None and 0 <= _hy[1] <= 80 and _req_rb.has_focus(),
    f"focus_posture() scrolls Threat posture to the top of the drawer and focuses the requested tier (y={_hy})")
 shot(cw, "cockpit-settings-posture")
-# F19: Esc closes the open drawer. The key handler is orionx-cockpit's
-# (another change set); until it closes the drawer this prints PENDING, not PASS.
+# F19: Esc closes the open drawer, on any tab; the scrim is up while it is out.
+ck(cw.scrim.get_visible(), "the scrim is shown under the open drawer (F19)")
 cw.select_tab("mesh")
 cw._on_key(None, type("K", (), {"keyval": Gdk.keyval_from_name("Escape"), "state": Gdk.ModifierType(0)})())
 pump(0.3)
-if cw.settings_btn.get_active():
-    print("  PENDING: Esc does not close the drawer yet (orionx-cockpit's _on_key must close it before the fullscreen branch)")
-    cw.show_settings(True)
-else:
-    ck(not cw.drawer_rev.get_reveal_child(), "Esc closes the open drawer (F19)")
-    cw.show_settings(True)
-    pump(0.3)
+ck(not cw.drawer_rev.get_reveal_child() and not cw.settings_btn.get_active() and not cw.scrim.get_visible(),
+   "Esc closes the open drawer, and the scrim goes with it (F19)")
+cw.show_settings(True)
+pump(0.3)
+cw.scrim.emit("button-press-event", Gdk.Event.new(Gdk.EventType.BUTTON_PRESS))
+pump(0.3)
+ck(not cw.settings_btn.get_active(), "a click on the scrim closes the drawer (F19)")
+cw.show_settings(True)
+pump(0.3)
 aw_box = cw.nb.get_nth_page(cw._pages["awareness"]).get_child().get_child()
 aw_radios = [w for w in walk(aw_box) if isinstance(w, Gtk.RadioButton)]
 tools_box = cw.nb.get_nth_page(cw._pages["tools"]).get_child().get_child()
@@ -945,8 +947,11 @@ pump(0.3)
 tx_, ty_, tw_, th_ = hits["tier"]
 cw._header_click(None, SimpleNamespace(x=tx_ + tw_ / 2, y=ty_ + th_ / 2))
 wait_for(lambda: cw.drawer_rev.get_child_revealed(), 3.0)
-adj = cw._drawer_scroll.get_vadjustment()
-ck(cw.drawer_rev.get_reveal_child() and adj.get_value() == adj.get_lower(), "a click on the tier opens Settings at Threat posture")
+pump(0.8)
+_hy = cw.settings._posture_heading.translate_coordinates(cw.settings.scroller, 0, 0)
+ck(cw.drawer_rev.get_reveal_child() and _hy is not None and 0 <= _hy[1] <= 80
+   and cw.settings._radios[cw.settings._requested].has_focus(),
+   f"a click on the tier opens Settings at Threat posture, the requested tier focused (y={_hy})")
 shot(cw, "f11-header-1280-drawer")
 cw.show_settings(False)
 pump(0.3)

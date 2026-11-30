@@ -152,7 +152,6 @@ class Cockpit(Gtk.Window):
         # means leaving what the deck shows. An overlay, not a column: LIVE
         # keeps its measured layout whether the drawer is out or not.
         self.drawer_rev, self.settings, drawer_scroll = SD.build_drawer()
-        self._drawer_scroll = drawer_scroll
         self.drawer_rev.set_halign(Gtk.Align.END)
         self.drawer_rev.set_valign(Gtk.Align.FILL)
         self._skin_page(drawer_scroll)
@@ -162,6 +161,9 @@ class Cockpit(Gtk.Window):
         self.settings_btn.set_valign(Gtk.Align.CENTER)
         self.settings_btn.set_margin_end(12)
         self.settings_btn.connect("toggled", lambda b: self.drawer_rev.set_reveal_child(b.get_active()))
+        # F19: a scrim under the open drawer dims the tab and closes the drawer on a click.
+        self.scrim = SD.build_scrim(lambda: self.show_settings(False))
+        self.settings_btn.connect("toggled", lambda b: self.scrim.set_visible(b.get_active()))
         strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         strip.get_style_context().add_class("orionx-strip")     # F11: compact buttons, more room for the header
         strip.pack_start(self.header, True, True, 0)
@@ -183,6 +185,7 @@ class Cockpit(Gtk.Window):
             strip.pack_end(b, False, False, 0)
         body = Gtk.Overlay()
         body.add(self.nb)
+        body.add_overlay(self.scrim)          # under the drawer, over the tab
         body.add_overlay(self.drawer_rev)
         # F7d (DEC-PHASE13-084): the toast is laid OVER the bottom edge. Packed
         # below the notebook it took its height from every tab each time a
@@ -267,15 +270,9 @@ class Cockpit(Gtk.Window):
         self.settings_btn.set_active(show)
 
     def open_posture(self) -> None:
-        """The tier pill's click (F11): the drawer, scrolled to Threat posture.
-
-        Threat posture is the drawer's first group, so the top of the drawer
-        is the group; SettingsDrawer has no public "focus this group" method.
-        """
+        """The tier pill's click (F11): the drawer, at Threat posture, the requested tier focused."""
         self.show_settings(True)
-        adj = self._drawer_scroll.get_vadjustment()
-        if adj is not None:
-            adj.set_value(adj.get_lower())
+        self.settings.focus_posture()
 
     def open_attack_map(self) -> None:
         ok, msg = L.open_attack_map()
@@ -446,6 +443,9 @@ class Cockpit(Gtk.Window):
         # Function keys work on every tab: none of them types into a field.
         if name == "F2":
             self.show_settings(not self.settings_btn.get_active())
+            return True
+        if name == "Escape" and self.settings_btn.get_active():
+            self.show_settings(False)          # F19: Esc closes the drawer first, on any tab
             return True
         if name == "F3":
             self.open_attack_map()

@@ -574,7 +574,7 @@ def shortcuts(n_tabs: int) -> list[tuple[str, str]]:
     """Every Cockpit key, in the order the `?` overlay lists them (F20)."""
     return [
         ("?  or  F1", "this list"),
-        ("F2", "Settings drawer (threat posture, R.A.I.N., engine)"),
+        ("F2", "Settings drawer (threat posture, R.A.I.N., engine); Esc closes it"),
         ("F3", "Attack Map (browser)"),
         ("F4", "Workbench (browser)"),
         ("F11", "fullscreen on / off"),
