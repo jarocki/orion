@@ -66,6 +66,8 @@ exit 0
 EOF
 printf '#!/bin/bash\ncat "$S/virt" 2>/dev/null || echo none\n' > "$B/systemd-detect-virt"
 printf '#!/bin/bash\necho 1000\n' > "$B/id"
+# getent passwd <uid>: $S/passwd.<uid> when the account exists (DEC-PHASE13-076).
+printf '#!/bin/bash\n[[ "$1" == passwd && -f "$S/passwd.$2" ]] && cat "$S/passwd.$2" && exit 0\nexit 2\n' > "$B/getent"
 printf '#!/bin/bash\nshift; exec "$@"\n' > "$B/timeout"          # the guest has coreutils timeout
 printf '#!/bin/bash\necho "3: wg0: <POINTOPOINT,NOARP,UP> mtu 1420 state UNKNOWN"\n' > "$B/ip"
 chmod +x "$B"/*
@@ -121,6 +123,11 @@ reset_state; echo "boot=live live-config.username=alice quiet" > "$T/cmdline"; O
 check "the session is looked for under live-config.username" "$OUT" "desktop_session=FAIL (no xfce4-session for alice"
 touch "$S/session.alice"; OUT="$(verify)"
 check "... and found there" "$OUT" "desktop_session=PASS (xfce4-session running for alice)"
+
+# DEC-PHASE13-099: after a wizard rename the autologin desktop belongs to
+# uid 1000's new name, not to live-config.username.
+reset_state; echo "john:x:1000:1000::/home/john:/bin/bash" > "$S/passwd.1000"; touch "$S/session.john"; OUT="$(verify)"
+check "a renamed operator (uid 1000) is the account whose desktop is looked for" "$OUT" "desktop_session=PASS (xfce4-session running for john)"
 
 echo "[perf-measure.sh]"
 perf() {

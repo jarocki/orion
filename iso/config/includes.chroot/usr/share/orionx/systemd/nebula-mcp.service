@@ -104,6 +104,11 @@ ProtectSystem=strict
 # tmpfs, not yes: /home is replaced with an empty tmpfs, so the operator's
 # keys, Matrix sessions and chat history are not merely unwritable, they are
 # not there. The one directory the tools legitimately read is bound back in.
+# This line is the live account's default home. A unit cannot look a path up
+# by uid, so when the first-boot wizard renames the account it adds the
+# renamed operator's (uid 1000's) folder in
+# /etc/systemd/system/nebula-mcp.service.d/10-operator-analysis.conf and
+# restarts this unit (DEC-PHASE13-099); '-' makes this one harmless then.
 ProtectHome=tmpfs
 BindReadOnlyPaths=-/home/orionx-operator/Analysis
 BindReadOnlyPaths=-/opt/orionx/data

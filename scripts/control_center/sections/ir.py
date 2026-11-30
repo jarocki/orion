@@ -134,9 +134,30 @@ def _run_lynis(_parent: Gtk.Widget) -> None:
                           friendly="Lynis Security Audit", title="Lynis Security Audit")
 
 
-def _run_samples(_parent: Gtk.Widget) -> None:
-    route, _posture = network_state()
+def _confirm(parent: Gtk.Widget, text: str) -> bool:
+    top = parent.get_toplevel()
+    dlg = Gtk.MessageDialog(transient_for=top if isinstance(top, Gtk.Window) else None, modal=True,
+                            message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.OK_CANCEL, text=text)
+    resp = dlg.run()
+    dlg.destroy()
+    return resp == Gtk.ResponseType.OK
+
+
+def samples_confirm_text(caution: str) -> str:
+    """The question before Download Samples reaches out at a tier whose off-deck links are off."""
+    return (f"Download the practice set at {caution}?\n\nThe download contacts its source sites from this "
+            "network, which tells that network this deck is here. The Workbench keeps its off-deck links "
+            "off at this tier; downloading is still allowed.")
+
+
+def _run_samples(parent: Gtk.Widget) -> None:
+    route, posture = network_state()
     has = bool(route.get("default_route"))
+    caution = PD.offdeck_caution(posture)
+    if has and caution and not _confirm(parent, samples_confirm_text(caution)):
+        # DEC-PHASE13-098: asked, not blocked.
+        ux.notify(f"Download Samples not started ({caution})", ux.LEVEL_INFO)
+        return
     ux.launch_in_terminal(T.samples_argv(_SAMPLES_DIR, has), needs="download-samples.sh",
                           friendly="Download Samples", title="Download Samples",
                           done_note=(f"downloading into {_SAMPLES_DIR}" if has else
@@ -212,10 +233,17 @@ def deck_tile(e: dict) -> dict:
             "tip": blurb + (f"\n\ne.g. {act['example']}" if act.get("example") else "")}
 
 
-def guided_tile(needs: str, which=shutil.which, online: bool | None = None, name: str = "") -> dict:
-    """{'word','level','line'} for one guided action. Pure but for `which`."""
+def guided_tile(needs: str, which=shutil.which, online: bool | None = None, name: str = "",
+                caution: str = "") -> dict:
+    """{'word','level','line'} for one guided action. Pure but for `which`.
+
+    `caution` is posture_data.offdeck_caution(): the tier label when the
+    Workbench's off-deck links are off (DEC-PHASE13-098)."""
     if not which(needs):
         return {"word": "MISSING", "level": "error", "line": f"{needs} is not on PATH"}
+    if name == "Download Samples" and online and caution:
+        return {"word": "ASKS FIRST", "level": "warn",
+                "line": f"{caution.split(' · ')[0]}: downloading tells this network the deck is here"}
     if name == "Download Samples" and online is not None:
         return {"word": "READY", "level": "ok",
                 "line": "online: downloads the practice set" if online else "offline: generates synthetic practice data"}
@@ -258,9 +286,11 @@ def service_tile(kind: str, d: dict) -> dict:
 def collect_tools(_visible: bool = True) -> dict:
     """Worker thread: catalogue, presence, the sensors' and services' state."""
     local, installable = T.load_catalogue()
-    route, _posture = network_state()
+    route, posture = network_state()
+    caution = PD.offdeck_caution(posture)
     return {"deck": deck_groups(local, os.path.exists),
-            "guided": [(name, tip, handler, guided_tile(needs, online=bool(route.get("default_route")), name=name))
+            "guided": [(name, tip, handler, guided_tile(needs, online=bool(route.get("default_route")), name=name,
+                                                        caution=caution))
                        for name, tip, handler, needs in _IR_TOOLS],
             "status": PD.read_status(),
             "overrides": PD.load_sensor_overrides(),
@@ -290,6 +320,17 @@ def _run_bg(argv: list[str], friendly: str, done, ok_text: str, timeout: float =
 
 
 # ---------------------------------------------------------------- the tab
+def _pinned(frame: Gtk.Widget) -> Gtk.Widget:
+    """A group with the optional groups' fixed natural width (DEC-PHASE13-084).
+
+    Unpinned, Sensors and Services asked for their longest line, so at
+    1280 px they no longer fitted side by side, stacked, and pushed the
+    optional tools' run panel below a 720 px screen (F18)."""
+    pin = TL.Pinned(nat_width=OPT.GROUP_NAT_W)
+    pin.pack_start(frame, True, True, 0)
+    return pin
+
+
 def build_section() -> Gtk.Widget:
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     box.set_border_width(12)
@@ -337,7 +378,7 @@ def build_section() -> Gtk.Widget:
         ok, why = PD.request_sensor(name, state)
         label = "Suricata" if name == "suricata" else "Zeek"
         what = "start" if state is True else "stop" if state is False else "follow the tier"
-        ux.notify(f"{label}: {what} requested — orionx-postured applies it within a few seconds" if ok
+        ux.notify(f"{label}: {what} requested — the deck applies it within a few seconds" if ok
                   else f"✗ {label}: could not save the request: {why}", ux.LEVEL_INFO if ok else ux.LEVEL_ERROR)
         _kick()              # redraw now: the tile shows the request as under way
 
@@ -402,7 +443,7 @@ def build_section() -> Gtk.Widget:
             if v["pulse"]:
                 pulse["leds"].append((w["led"], colour))
             gb.pack_start(row, False, False, 0)
-        svc_flow.add(frame)
+        svc_flow.add(_pinned(frame))
         frame, gb = TL.group("Services", "")
         for kind, label in (("nebula", "Nebula AI runtime"), ("workbench", "Workbench server")):
             v = service_tile(kind, dict(d, pending=dict(pending), now=now))
@@ -417,16 +458,16 @@ def build_section() -> Gtk.Widget:
             if v["pulse"]:
                 pulse["leds"].append((w["led"], colour))
             gb.pack_start(row, False, False, 0)
-        svc_flow.add(frame)
+        svc_flow.add(_pinned(frame))
         svc_flow.show_all()
 
         # Guided actions
         _clear(guided_flow)
-        ready = sum(1 for g in d["guided"] if g[3]["word"] == "READY")
+        ready = sum(1 for g in d["guided"] if g[3]["word"] in ("READY", "ASKS FIRST"))
         frame, gb = TL.group("Guided actions", f"{ready} of {len(d['guided'])} ready")
         for name, tip, handler, v in d["guided"]:
             row, w = TL.tile(name, v["word"], TL.LEVEL_COLOR[v["level"]], v["line"],
-                             [("Run", None, v["word"] == "READY", tip)], tooltip=tip)
+                             [("Run", None, v["word"] in ("READY", "ASKS FIRST"), tip)], tooltip=tip)
             w["buttons"][0].connect("clicked", lambda b, h=handler: h(b))
             gb.pack_start(row, False, False, 0)
         guided_flow.add(frame)

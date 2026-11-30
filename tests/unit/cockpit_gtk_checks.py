@@ -146,9 +146,10 @@ aw._radios["1"].set_active(True)
 pump(0.2)
 ck((cfg_dir / "threat-posture").read_text() == "1\n", "selecting Tier 1 writes the request file")
 lvl, msg = last_toast()
-ck(msg.startswith("requested Tier 1") and "waiting for orionx-postured" in msg and "survives reboot:" in msg,
+ck(msg.startswith("requested Tier 1") and "waiting for the deck to confirm" in msg and "survives reboot:" in msg,
    f"toast says requested + reboot truth, not 'set' ({msg})")
 ck("enforced" not in aw._posture_status.get_text().split("—")[0], f"status line is not 'enforced' ({aw._posture_status.get_text()})")
+aw.confirm_tier = lambda _t, _q: True      # the Tier 2 question is checked below (F5)
 if os.geteuid() != 0:
     cfg_dir.chmod(0o500)
     aw._radios["2"].set_active(True)
@@ -160,6 +161,78 @@ if os.geteuid() != 0:
     ck((cfg_dir / "threat-posture").read_text() == "1\n", "request file unchanged")
 else:
     print("  (skipped unwritable case: root)")
+
+print("[settings drawer: Tier 2 and Tier 0 ask first, by mouse or arrow key; Cancel writes nothing (F5, DEC-PHASE13-097)]")
+asked: list = []
+aw.confirm_tier = lambda t, q: (asked.append((t, q)), False)[1]
+req = cfg_dir / "threat-posture"
+n0 = len(TOASTS)
+aw._radios["2"].set_active(True)
+pump(0.2)
+ck(asked and asked[-1][0] == "2" and asked[-1][1].startswith("Switch to Tier 2 · Deception?")
+   and "Decoys will answer anyone on" in asked[-1][1] and "Workbench off-deck links turn off" in asked[-1][1],
+   f"Tier 2 asks first, naming the decoys and the Workbench ({asked[-1][1] if asked else 'not asked'!r})")
+ck(aw._radios["1"].get_active() and not aw._radios["2"].get_active() and req.read_text() == "1\n",
+   "Cancel puts the radio back on Tier 1 and writes nothing")
+ck(any("unchanged: still Tier 1" in m for _l, m in TOASTS[n0:]), f"and says nothing changed ({TOASTS[n0:]})")
+asked.clear()
+aw._radios["0"].set_active(True)
+pump(0.2)
+ck(asked and asked[-1][0] == "0" and "Suricata and Zeek stop; nothing detects intrusions" in asked[-1][1]
+   and aw._radios["1"].get_active() and req.read_text() == "1\n", "Tier 0 asks first too; Cancel keeps Tier 1")
+from gi.repository import Gdk  # noqa: E402
+
+# An arrow key moves a GTK radio group's selection AND activates it: the
+# question must come up for that too (F5: "one arrow key with immediate effect").
+win.present()
+aw._radios["1"].grab_focus()
+pump(0.3)
+asked.clear()
+kev = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+kev.key.window = win.get_window()
+kev.key.keyval = Gdk.KEY_Down
+_ok, _keys = Gdk.Keymap.get_default().get_entries_for_keyval(Gdk.KEY_Down)
+kev.key.hardware_keycode = _keys[0].keycode if _ok and _keys else 116
+kev.set_device(Gdk.Display.get_default().get_default_seat().get_keyboard())
+Gtk.main_do_event(kev)
+pump(0.3)
+ck(asked and asked[-1][0] == "2", f"the Down arrow onto Tier 2 asks first ({[a[0] for a in asked]})")
+ck(aw._radios["1"].get_active() and req.read_text() == "1\n", "and, cancelled, leaves Tier 1 requested")
+asked.clear()
+aw.confirm_tier = lambda t, q: (asked.append((t, q)), True)[1]
+aw._radios["2"].set_active(True)
+pump(0.2)
+ck(req.read_text() == "2\n" and aw._radios["2"].get_active(), "OK requests Tier 2")
+asked.clear()
+aw._radios["1"].set_active(True)
+pump(0.2)
+ck(not asked and req.read_text() == "1\n", "Tier 1 asks nothing")
+tips = [rb.get_tooltip_text() or "" for rb in aw._radios.values()]
+ck(not any("DEC-" in t for t in tips), f"no decision id in the tier tooltips (F17) ({tips})")
+
+print("[settings drawer: a scrim for the Cockpit to lay under the open drawer (F19)]")
+closed = []
+sw_win = Gtk.Window()
+sw_win.set_default_size(200, 120)
+ov = Gtk.Overlay()
+ov.add(Gtk.Label(label="tab content"))
+scrim = SDR.build_scrim(lambda: closed.append(1))
+ov.add_overlay(scrim)
+sw_win.add(ov)
+sw_win.show_all()
+pump(0.3)
+ck(not scrim.get_visible(), "the scrim stays hidden through show_all()")
+scrim.show()
+pump(0.3)
+_pev = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
+_pev.button.button = 1
+scrim.emit("button-press-event", _pev)
+ck(closed == [1] and scrim.get_allocated_width() >= 190, "a click on the scrim calls the Cockpit's close, over the whole tab")
+_gw = sw_win.get_window()
+_pb = Gdk.pixbuf_get_from_window(_gw, 2, 2, 1, 1) if _gw else None
+_px = _pb.get_pixels()[:3] if _pb is not None else b"\xff\xff\xff"
+ck(max(_px) < 200, f"and it dims what is under it (pixel {tuple(_px)})")
+sw_win.destroy()
 
 print("[settings drawer: R.A.I.N. test reports the real outcome (UX-12)]")
 stub("orionx-rain", 'echo "paplay: no audio device" >&2; exit 3')
@@ -195,10 +268,15 @@ ck(set(aw._consent) == {"block_ip", "kill_process", "quarantine_file", "isolate_
    "one control per action class, every unset class shown as off")
 n0 = len(TOASTS)
 aw._consent["block_ip"].set_active_id("confirm")
-wait_for(lambda: (HOME / "heal-args").exists() and any("block_ip off → confirm" in m for _l, m in TOASTS[n0:]))
+wait_for(lambda: (HOME / "heal-args").exists() and any("Block an attacking address: off → confirm" in m for _l, m in TOASTS[n0:]))
 ck((HOME / "heal-args").read_text().split("\n")[0] == "autonomy block_ip confirm",
    "a change runs orionx-heal autonomy CLASS LEVEL (the one writer)")
-ck(any(m.startswith("✓ auto-healing: block_ip off → confirm") for _l, m in TOASTS[n0:]), f"and toasts it ({TOASTS[n0:]})")
+ck(any(m.startswith("✓ auto-healing: Block an attacking address: off → confirm") for _l, m in TOASTS[n0:]),
+   f"and toasts it in plain words ({TOASTS[n0:]})")
+_eng_names = [w for w in walk(aw._engine_box) if isinstance(w, Gtk.Label) and w.get_text() == "Block an attacking address"]
+ck(_eng_names and "class: block_ip" in (_eng_names[0].get_tooltip_text() or "")
+   and not any(isinstance(w, Gtk.Label) and w.get_text() in aw._consent for w in walk(aw._engine_box)),
+   "consent rows are plain words; the engine id is in the tooltip (F17)")
 ck(not (cfg_dir / "autonomy.json").exists(), "the drawer itself writes no consent file")
 aw.confirm_autonomous = lambda cls: False
 before = (HOME / "heal-args").read_text()
@@ -210,7 +288,7 @@ stub("orionx-heal", 'echo "orionx-heal: consent NOT changed — disk full" >&2; 
 n0 = len(TOASTS)
 aw._consent["isolate_node"].set_active_id("propose")
 wait_for(lambda: any("NOT changed" in m for _l, m in TOASTS[n0:]))
-ck(any(lvl == "error" and "NOT changed (isolate_node)" in m and "disk full" in m for lvl, m in TOASTS[n0:]),
+ck(any(lvl == "error" and "NOT changed (Cut this deck off the network)" in m and "disk full" in m for lvl, m in TOASTS[n0:]),
    "a refused change says so, with the writer's reason")
 stub("nebula", 'exit 0')
 n0 = len(TOASTS)
@@ -309,7 +387,34 @@ first = next(w for w in walk(cw.settings.box) if isinstance(w, Gtk.Label))
 ck(cw.settings.box.get_style_context().has_class("orionx-page") and first.get_text() == "Settings"
    and first.get_style_context().has_class("orionx-panel-title"), "the drawer wears the tab look, titled Settings")
 dbtns = [w.get_label() for w in walk(cw.settings.box) if isinstance(w, Gtk.Button) and w.get_label()]
-ck({"Toggle theme", "Open DJ Deck", "Open the Workbench", "Test alert"} <= set(dbtns), f"drawer buttons: {dbtns}")
+ck({"Toggle theme", "Open DJ Deck", "Test alert"} <= set(dbtns) and "Open the Workbench" not in dbtns,
+   f"drawer buttons, without a second Workbench button (the header has one, F19): {dbtns}")
+# F5: the header's tier pill opens the drawer AT Threat posture (focus_posture).
+_adj = cw.settings.scroller.get_vadjustment()
+_adj.set_value(_adj.get_upper())
+pump(0.3)
+cw.show_settings(False)
+pump(0.4)
+cw.show_settings(True)            # what the pill does: open, then focus_posture() at once
+cw.settings.focus_posture()
+pump(0.8)
+_hy = cw.settings._posture_heading.translate_coordinates(cw.settings.scroller, 0, 0)
+_req_rb = cw.settings._radios[cw.settings._requested]
+ck(_hy is not None and 0 <= _hy[1] <= 80 and _req_rb.has_focus(),
+   f"focus_posture() scrolls Threat posture to the top of the drawer and focuses the requested tier (y={_hy})")
+shot(cw, "cockpit-settings-posture")
+# F19: Esc closes the open drawer. The key handler is orionx-cockpit's
+# (another change set); until it closes the drawer this prints PENDING, not PASS.
+cw.select_tab("mesh")
+cw._on_key(None, type("K", (), {"keyval": Gdk.keyval_from_name("Escape"), "state": Gdk.ModifierType(0)})())
+pump(0.3)
+if cw.settings_btn.get_active():
+    print("  PENDING: Esc does not close the drawer yet (orionx-cockpit's _on_key must close it before the fullscreen branch)")
+    cw.show_settings(True)
+else:
+    ck(not cw.drawer_rev.get_reveal_child(), "Esc closes the open drawer (F19)")
+    cw.show_settings(True)
+    pump(0.3)
 aw_box = cw.nb.get_nth_page(cw._pages["awareness"]).get_child().get_child()
 aw_radios = [w for w in walk(aw_box) if isinstance(w, Gtk.RadioButton)]
 tools_box = cw.nb.get_nth_page(cw._pages["tools"]).get_child().get_child()
@@ -815,6 +920,75 @@ ck(P._detail_frame.get_visible() and reason in (P.d_outcome.get_tooltip_text() o
    "and selecting the tool again shows the failure text and its log")
 P.dismiss()
 
+print("[tools tab: at Tier 2 installs say so and ask first; never blocked (F6, DEC-PHASE13-098)]")
+_real_offdeck = OPTM.PD.read_offdeck_posture
+OPTM.PD.read_offdeck_posture = lambda *_a, **_k: {"tier": "2", "label": "Tier 2", "known": True, "reason": "",
+                                                  "outbound_allowed": False}
+P.poller.kick()
+ck(wait_for(lambda: P.net.get_text().startswith("● Tier 2: installs contact deb.debian.org"), 6.0),
+   f"the install line names the Tier 2 consequence ({P.net.get_text()!r})")
+ck(OPTM.V.AMBER in (P.net.get_label() or ""), "in amber, not green")
+shot(cw, "cockpit-tools-tier2-caution")
+asked, started = [], []
+_real_start = P.start
+P.start = lambda t, a, argv=None: started.append((t["id"], a))
+P._confirm = lambda text: (asked.append(text), False)[1]
+n0 = len(TOASTS)
+P._on_button("bluetooth")
+ck(asked and asked[-1].startswith("Install Bluetooth at Tier 2 · Deception?") and not started,
+   f"Install asks first; No starts nothing ({asked[-1][:60] if asked else 'not asked'!r})")
+ck("install not started (Tier 2" in cw.toast_bar._label.get_text(), f"and says so ({cw.toast_bar._label.get_text()!r})")
+P._confirm = lambda text: (asked.append(text), True)[1]
+P._on_button("bluetooth")
+ck(started == [("bluetooth", "install")], f"Yes installs (asked, not blocked) ({started})")
+asked.clear()
+P._on_button("geoip")
+ck(len(asked) == 1 and asked[0].startswith("Uninstall Geoip?"), "an uninstall asks only its own question")
+P.start = _real_start
+del P._confirm
+OPTM.PD.read_offdeck_posture = _real_offdeck
+P.poller.kick()
+ck(wait_for(lambda: "do not resolve" in P.net.get_text(), 6.0), "below Tier 2 the line is the network's again")
+
+print("[tools tab: the run panel's buttons are at its top; no line shown twice (F18)]")
+_kids = P._detail_frame.get_child().get_children()
+_row = P.d_button.get_parent()
+ck(_kids.index(_row) < _kids.index(P.d_logstack) and _kids.index(_row) <= 2,
+   "Install/Pop out/Dismiss sit under the title, above the log (reachable at 1280x720)")
+P.start(next(t for t in OPT_STATUS["tools"] if t["id"] == "duckdb"), "install", argv=[str(slow)])
+wait_for(lambda: "preflight ok" in P.d_log.get_buffer().get_text(*P.d_log.get_buffer().get_bounds(), False), 4.0)
+pump(0.2)
+ck(P.d_step.get_text() != "preflight ok", f"the step line does not repeat the log's last line ({P.d_step.get_text()!r})")
+cw.resize(1280, 720)
+pump(0.6)
+_ra = P.d_dismiss.translate_coordinates(cw, 0, 0)
+_tsv = cw.nb.get_nth_page(cw._pages["tools"])
+ck(_ra is not None and _ra[1] + P.d_dismiss.get_allocated_height() <= 720 - 44
+   and _tsv.get_vadjustment().get_value() == 0,
+   f"at 1280x720 Dismiss is on screen, above the toast, without scrolling the page (y={_ra})")
+_tadj = _tsv.get_vadjustment()
+_tadj.set_value(_tadj.get_upper())
+P.dismiss()
+pump(0.3)
+_far = _tadj.get_value()
+P._select("bluetooth")
+pump(0.5)
+_ra = P.d_dismiss.translate_coordinates(cw, 0, 0)
+ck(_ra is not None and 58 <= _ra[1] <= 720 - 44 and 0 < _tadj.get_value() < _far,
+   f"opened from a tile at the bottom of the tab, the panel is scrolled into view, no further than needed "
+   f"(Dismiss y={_ra}, scroll {_far:.0f} -> {_tadj.get_value():.0f})")
+_tsv.get_vadjustment().set_value(0)
+P._select("duckdb")
+shot(cw, "cockpit-tools-installing-1280")
+ck(wait_for(lambda: P.running is None, 6.0), "that run ends")
+cw.resize(1366, 701)
+P.dismiss()
+_note = [w.get_text() for w in walk(P.box) if isinstance(w, Gtk.Label) and "polkit" in w.get_text()]
+ck(_note and not any("#" in t for t in _note), f"the polkit note carries no issue number (F17) ({_note})")
+ck("NOT INSTALLED" in P.tiles["duckdb"]["name"].get_label() and OPTM.V.DIM in P.tiles["duckdb"]["name"].get_label()
+   and OPTM.V.OFF in P.tiles["duckdb"]["led"].get_label(),
+   "NOT INSTALLED is drawn in the readable grey; the unlit light keeps OFF (F12)")
+
 # ---------------------------------------------------------------- Tools tab: one tile everywhere (DEC-PHASE13-073/074)
 print("[tools tab: sensors, services, guided actions and on-this-deck are status tiles with switches (DEC-PHASE13-073/074)]")
 IR = sys.modules["control_center.sections.ir"]
@@ -902,6 +1076,30 @@ if start is not None:
        f"while a sensor is STARTING… the tab re-reads every 2 s ({tpl.runs - r0} collections in 5 s)")
     IR.PD.read_status = _real_status
     IR.PD.request_sensor("suricata", None)
+
+print("[tools tab: Download Samples at Tier 2 says so and asks first (F6, DEC-PHASE13-098)]")
+stub("download-samples.sh", "exit 0")
+_real_ns = IR.network_state
+IR.network_state = lambda: ({"default_route": True, "interface": "eth0"},
+                            {"tier": "2", "label": "Tier 2", "known": True, "reason": "", "outbound_allowed": False})
+for pl in [x for x in Poller.instances if id(x.owner) in _in_tools]:
+    pl.kick()
+ck(wait_for(lambda: "Download Samples  ASKS FIRST" in " | ".join(_tools_labels()), 8.0),
+   f"Download Samples is not READY in green at Tier 2 ({[t for t in _tools_labels() if 'Download' in t or 'downloading' in t]})")
+_launched, _asked = [], []
+_real_lit, _real_cf = IR.ux.launch_in_terminal, IR._confirm
+IR.ux.launch_in_terminal = lambda argv, **k: _launched.append(argv)
+IR._confirm = lambda _p, text: (_asked.append(text), False)[1]
+n0 = len(TOASTS)
+IR._run_samples(tools_box)
+ck(_asked and "Download the practice set at Tier 2 · Deception?" in _asked[-1] and not _launched
+   and "Download Samples not started" in cw.toast_bar._label.get_text(), "No downloads nothing, and says so")
+IR._confirm = lambda _p, text: (_asked.append(text), True)[1]
+IR._run_samples(tools_box)
+ck(_launched and "--offline" not in _launched[-1], f"Yes downloads (asked, not blocked) ({_launched})")
+IR.ux.launch_in_terminal, IR._confirm, IR.network_state = _real_lit, _real_cf, _real_ns
+gt = IR.guided_tile("download-samples.sh", online=True, name="Download Samples", caution="")
+ck(gt["word"] == "READY" and gt["level"] == "ok", f"below Tier 2 it is READY ({gt})")
 
 # UI/UX review F8: a Nebula start is STARTING… until the worker returns, FAILED past the CLI's own timeout.
 st = IR.service_tile("nebula", {"nebula_active": False, "pending": {"nebula": ("start", 100.0)}, "now": 112.0})

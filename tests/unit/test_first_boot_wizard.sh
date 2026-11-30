@@ -807,6 +807,100 @@ fi
 grep -qE '@decision DEC-PHASE13-032' "$WIZARD_SCRIPT" && pass "DEC-PHASE13-032 annotated at the step" || fail "DEC-PHASE13-032 annotated"
 
 # ===========================================================================
+# DEC-PHASE13-099: a rename repoints EVERY autologin line and nebula-mcp's
+# Analysis bind; the summary reports the hostname actually applied.
+# ===========================================================================
+section "DEC-PHASE13-099: rename keeps autologin and the MCP Analysis bind"
+R="$(mktemp -d)"
+mkdir -p "$R/lightdm.conf.d"
+# live-config 0085-lightdm writes the live user into the MAIN file (read last, so it wins).
+printf '[Seat:*]\n#autologin-user=\nautologin-user=orionx-operator\nautologin-user-timeout=0\n' > "$R/lightdm.conf"
+printf '[Seat:*]\nautologin-user=orionx-operator\nautologin-user-timeout=0\n' > "$R/lightdm.conf.d/10-orionx-autologin.conf"
+printf '[Seat:*]\nautologin-user=someone-else\n' > "$R/lightdm.conf.d/50-other.conf"
+printf '[Seat:*]\ngreeter-hide-users=false\n' > "$R/lightdm.conf.d/20-unrelated.conf"
+chmod 0644 "$R/lightdm.conf"
+al_out="$(ORIONX_WIZARD_SOURCED=1 ORIONX_LIGHTDM_CONF="$R/lightdm.conf" ORIONX_LIGHTDM_CONF_DIR="$R/lightdm.conf.d" \
+    bash -c 'source "$1"; _repoint_autologin orionx-operator john' _ "$WIZARD_SCRIPT" 2>&1)"
+if grep -qx 'autologin-user=john' "$R/lightdm.conf" && grep -qx 'autologin-user=john' "$R/lightdm.conf.d/10-orionx-autologin.conf"; then
+    pass "autologin moves to the new name in lightdm.conf AND lightdm.conf.d (the main file wins in LightDM)"
+else
+    fail "autologin repointed everywhere" "$(cat "$R/lightdm.conf" "$R/lightdm.conf.d/10-orionx-autologin.conf")"
+fi
+if ! grep -rqE '^[[:space:]]*autologin-user=orionx-operator' "$R"; then pass "no active line still names the old account"; else fail "old name left" "$(grep -rn orionx-operator "$R")"; fi
+grep -qx '#autologin-user=' "$R/lightdm.conf" && pass "commented lines are left as they were" || fail "comment untouched" "$(cat "$R/lightdm.conf")"
+grep -qx 'autologin-user=someone-else' "$R/lightdm.conf.d/50-other.conf" && pass "a line naming another account is not rewritten" || fail "foreign line kept"
+grep -qx 'autologin-user-timeout=0' "$R/lightdm.conf" && pass "the rest of the file is kept" || fail "rest of file kept"
+AL_MODE="$(stat -c '%a' "$R/lightdm.conf" 2>/dev/null || stat -f '%Lp' "$R/lightdm.conf")"
+[[ "$AL_MODE" == "644" ]] && pass "lightdm.conf keeps mode 0644" || fail "lightdm.conf mode" "$AL_MODE"
+[[ "$(printf '%s' "$al_out" | grep -c 'LightDM autologin moved')" -eq 2 ]] && pass "each file moved is reported" || fail "moves reported" "$al_out"
+# A file the wizard cannot rewrite is reported, not passed over in silence.
+printf 'autologin-user=orionx-operator\n' > "$R/lightdm.conf"
+al_bad="$(ORIONX_WIZARD_SOURCED=1 ORIONX_LIGHTDM_CONF="$R/lightdm.conf" ORIONX_LIGHTDM_CONF_DIR="$R/none" \
+    bash -c 'source "$1"; mktemp() { return 1; }; _repoint_autologin orionx-operator john; echo "rc=$?"' _ "$WIZARD_SCRIPT" 2>&1 || true)"
+if printf '%s' "$al_bad" | grep -q "still logs in 'orionx-operator'" && printf '%s' "$al_bad" | grep -q 'rc=0'; then
+    pass "a line left naming the old account is a warning (deck would stop at the greeter), and the wizard carries on"
+else
+    fail "stale autologin warned" "$al_bad"
+fi
+# The rename path calls it (and the MCP drop-in) where it used to rewrite one file.
+if grep -qE '^ +_repoint_autologin "\$PRIMARY_USER" "\$newuser"$' "$WIZARD_SCRIPT" && grep -qE '^ +_repoint_operator_units$' "$WIZARD_SCRIPT" \
+   && ! grep -q 'sed -i -E "s/^autologin-user=' "$WIZARD_SCRIPT"; then
+    pass "the rename step uses the repoint helpers (the one-file sed is gone)"
+else
+    fail "rename step wiring" "$(grep -n '_repoint\|autologin-user' "$WIZARD_SCRIPT")"
+fi
+
+# nebula-mcp: the drop-in binds uid 1000's home (passwd), not the typed name.
+# A logging systemctl stands in for the real one (never touch the host's systemd).
+mkdir -p "$R/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n' "$R" > "$R/bin/systemctl"; chmod +x "$R/bin/systemctl"
+mc_out="$(ORIONX_WIZARD_SOURCED=1 ORIONX_NEBULA_MCP_DROPIN="$R/nebula-mcp.service.d/10-operator-analysis.conf" PATH="$R/bin:$PATH" \
+    bash -c 'source "$1"; _operator_home() { echo /home/john; }; _repoint_operator_units' _ "$WIZARD_SCRIPT" 2>&1 || true)"
+if grep -qx 'BindReadOnlyPaths=-/home/john/Analysis' "$R/nebula-mcp.service.d/10-operator-analysis.conf" \
+   && grep -qx '\[Service\]' "$R/nebula-mcp.service.d/10-operator-analysis.conf"; then
+    pass "nebula-mcp drop-in binds the renamed operator's Analysis folder"
+else
+    fail "nebula-mcp drop-in" "$(cat "$R/nebula-mcp.service.d/10-operator-analysis.conf" 2>&1) / $mc_out"
+fi
+# systemd is asked to reload and to restart the unit only if it is running.
+rm -f "$R/systemctl.log"
+ORIONX_WIZARD_SOURCED=1 ORIONX_NEBULA_MCP_DROPIN="$R/d2/x.conf" PATH="$R/bin:$PATH" \
+    bash -c 'source "$1"; _operator_home() { echo /home/john; }; _repoint_operator_units' _ "$WIZARD_SCRIPT" >/dev/null 2>&1 || true
+[[ "$(tr '\n' '|' < "$R/systemctl.log")" == "daemon-reload|try-restart nebula-mcp.service|" ]] \
+    && pass "then systemctl daemon-reload and try-restart nebula-mcp (the bind applies now, not at next boot)" \
+    || fail "systemctl calls" "$(cat "$R/systemctl.log" 2>&1)"
+mc_bad="$(ORIONX_WIZARD_SOURCED=1 ORIONX_NEBULA_MCP_DROPIN="$R/d3/x.conf" PATH="$R/bin:$PATH" \
+    bash -c 'source "$1"; _operator_home() { echo "/home/bad name"; }; _repoint_operator_units; echo "rc=$?"' _ "$WIZARD_SCRIPT" 2>&1 || true)"
+if [[ ! -e "$R/d3/x.conf" ]] && printf '%s' "$mc_bad" | grep -q "No usable home for uid 1000" && printf '%s' "$mc_bad" | grep -q 'rc=0'; then
+    pass "an unusable home writes no drop-in and says so"
+else
+    fail "unusable home" "$mc_bad"
+fi
+grep -q "getent passwd \"\$OPERATOR_UID\"" "$WIZARD_SCRIPT" && grep -qE '^OPERATOR_UID=1000$' "$WIZARD_SCRIPT" \
+    && pass "the home comes from passwd by uid 1000 (DEC-PHASE13-076), not from the typed name" \
+    || fail "operator home lookup by uid"
+rm -rf "$R"
+
+# Summary: the hostname typed at the prompt is the one reported.
+R="$(mktemp -d)"
+hn_out="$(printf 'deck-7\n\n\n\n\n' | ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$R/.fb" \
+    ORIONX_ZONEINFO_DIR="$R" ORIONX_TIMEZONE_FILE="$R/timezone" ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 \
+    ORIONX_CMDLINE_FILE=/dev/null bash "$WIZARD_SCRIPT" 2>&1 || true)"
+if printf '%s' "$hn_out" | grep -qE 'Hostname: +deck-7$' && ! printf '%s' "$hn_out" | grep -q 'auto-generated'; then
+    pass "summary reports the hostname the operator typed"
+else
+    fail "summary hostname (typed)" "$(printf '%s' "$hn_out" | grep -E 'Hostname|hostname')"
+fi
+hn_ni="$(ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$R/.fb2" bash "$WIZARD_SCRIPT" --non-interactive 2>&1 || true)"
+hn_set="$(printf '%s' "$hn_ni" | sed -n 's/.*Setting hostname: //p' | head -1)"
+if [[ -n "$hn_set" ]] && printf '%s' "$hn_ni" | grep -qE "Hostname: +${hn_set}\$"; then
+    pass "summary reports the derived hostname in non-interactive mode ($hn_set)"
+else
+    fail "summary hostname (derived)" "set=$hn_set; $(printf '%s' "$hn_ni" | grep -E 'Hostname')"
+fi
+rm -rf "$R"
+
+# ===========================================================================
 # DEC-PHASE13-080: the questions get a clean screen. Kernel messages are sent
 # to tty12 while they are asked (kmsg-vt, tested in test_kmsg_vt.sh), every
 # step after the first redraws its screen, and no warning is lost to a clear.

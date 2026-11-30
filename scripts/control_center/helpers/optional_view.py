@@ -35,7 +35,15 @@ from pathlib import Path
 HELPER = "/opt/orionx/scripts/optional/orionx-optional"   # the path the polkit action pins
 
 GREEN, AMBER, RED, DIM, CYAN = "#34ff9e", "#ffb330", "#ff5c40", "#8c99a8", "#33d9ff"
-OFF = "#3a4552"
+OFF = "#3a4552"      # an unlit status LIGHT only: 1.99:1 on the panel, too faint for words (F12)
+
+
+def word_color(color: str) -> str:
+    """The colour a status WORD is drawn in beside a light of `color`.
+
+    An unlit light is meant to be faint; the word beside it must still be
+    read (UI/UX review F12: "NOT INSTALLED" in OFF was 1.99:1), so it takes DIM."""
+    return DIM if color == OFF else color
 
 # state -> (word, colour, pulses)
 LOOK = {
@@ -147,10 +155,18 @@ def summary_line(status: dict) -> str:
 
 
 def network_line(status: dict) -> tuple[str, str]:
-    """(text, colour): can installs reach the network right now?"""
+    """(text, colour): can installs reach the network right now, and should they?
+
+    status['offdeck'] is posture_data.offdeck_caution(): the tier label when
+    the Workbench's posture gate has off-deck contact off (DEC-PHASE13-098)."""
     reasons = [t.get("install_reason", "") for t in status.get("tools") or [] if t.get("state") != "working"]
     if any("no network route" in r for r in reasons):
         return "network OFFLINE (no route): installs wait for a connection", RED
+    caution = str(status.get("offdeck") or "")
+    if caution:
+        # Short enough for the header row at 1366 px; the question before each
+        # install names that tool's own download host.
+        return f"{caution.split(' · ')[0]}: installs contact deb.debian.org from this network (asks first)", AMBER
     if any(r.startswith("needs network") for r in reasons):
         return "network: some download sources do not resolve (see each tool)", AMBER
     return "network online: installs allowed", GREEN
@@ -192,6 +208,15 @@ def outcome(name: str, action: str, rc: int, result: tuple | None) -> tuple[str,
     if rc in PKEXEC_CODES:
         return (f"{name}: {verb} not started, {PKEXEC_CODES[rc]}", "info", False)
     return (f"✗ {name} {verb}: orionx-optional exited {rc} without a result", "error", True)
+
+
+def offdeck_confirm_text(t: dict, caution: str) -> str:
+    """The question before an install at a tier whose off-deck links are off (DEC-PHASE13-098)."""
+    host = t.get("host") or "its download site"
+    also = "" if host == "deb.debian.org" else " (apt may also contact deb.debian.org)"
+    return (f"Install {t.get('name', t.get('id'))} at {caution}?\n\nThe installer contacts {host}{also} "
+            "from this network, which tells that network this deck is here. The Workbench keeps its "
+            "off-deck links off at this tier; installing is still allowed.")
 
 
 def confirm_text(t: dict) -> str:

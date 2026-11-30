@@ -83,6 +83,14 @@ CMDLINE_FILE="${ORIONX_CMDLINE_FILE:-/proc/cmdline}"
 SUDOERS_LIVE="${ORIONX_SUDOERS_LIVE:-/etc/sudoers.d/live}"
 POLKIT_LIVE="${ORIONX_POLKIT_LIVE:-/usr/share/polkit-1/rules.d/sudo_on_live.rules}"
 WIFI_KEYFILE_DIR="${ORIONX_NM_CONN_DIR:-/etc/NetworkManager/system-connections}"
+# DEC-PHASE13-099: every LightDM file that can name the autologin account.
+# live-config's 0085-lightdm writes autologin-user=<live user> into the main
+# lightdm.conf, which LightDM reads AFTER lightdm.conf.d, so it wins.
+LIGHTDM_CONF="${ORIONX_LIGHTDM_CONF:-/etc/lightdm/lightdm.conf}"
+LIGHTDM_CONF_DIR="${ORIONX_LIGHTDM_CONF_DIR:-/etc/lightdm/lightdm.conf.d}"
+# The operator is the account with uid 1000 (DEC-PHASE13-076).
+OPERATOR_UID=1000
+NEBULA_MCP_DROPIN="${ORIONX_NEBULA_MCP_DROPIN:-/etc/systemd/system/nebula-mcp.service.d/10-operator-analysis.conf}"
 MATRIX_CONF="${ORIONX_MATRIX_CONF:-/etc/matrix-synapse/conf.d/orionx.yaml}"
 
 # Kernel console messages go to this VT while the questions are asked
@@ -258,6 +266,7 @@ step_set_hostname() {
     fi
 
     log_step "Setting hostname: $hostname"
+    APPLIED_HOSTNAME="$hostname"     # what the summary reports, typed or derived
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
         log_dry "hostnamectl set-hostname $hostname"
@@ -323,13 +332,9 @@ step_set_user_credentials() {
             usermod -d "/home/$newuser" -m "$newuser" 2>/dev/null || \
                 log_warn "Renamed login but could not move home dir; home stays /home/$PRIMARY_USER"
             groupmod -n "$newuser" "$PRIMARY_USER" 2>/dev/null || true
-            # Repoint LightDM autologin (single authority file, DEC-PHASE9-005).
-            local al="/etc/lightdm/lightdm.conf.d/10-orionx-autologin.conf"
-            if [[ -f "$al" ]]; then
-                sed -i -E "s/^autologin-user=.*/autologin-user=${newuser}/" "$al" 2>/dev/null || \
-                    log_warn "Could not update LightDM autologin-user"
-            fi
+            _repoint_autologin "$PRIMARY_USER" "$newuser"
             _repoint_privileges "$PRIMARY_USER" "$newuser"
+            _repoint_operator_units
             PRIMARY_USER="$newuser"
             log_info "Primary account renamed to '$newuser'"
         else
@@ -402,6 +407,96 @@ _repoint_privileges() {
         mv -f "$tmp" "$POLKIT_LIVE"
         log_info "polkit grant moved from '$old' to '$new' ($POLKIT_LIVE)"
     fi
+}
+
+# ---------------------------------------------------------------------------
+# Step 2a': keep autologin and the operator's unit binds across a rename
+#
+# @decision DEC-PHASE13-099
+# @title A rename repoints EVERY autologin-user line, and binds the renamed
+#   operator's Analysis folder into nebula-mcp, from the uid-1000 account
+# @status accepted
+# @date 2026-11-29
+# @category SECURITY
+# @rationale Found in QEMU after renaming orionx-operator to john: the deck
+#   booted to the greeter. The wizard rewrote 10-orionx-autologin.conf only,
+#   but live-config's 0085-lightdm also writes autologin-user=<live user> into
+#   /etc/lightdm/lightdm.conf, which LightDM reads after lightdm.conf.d, so
+#   the stale name won. Every active autologin-user line that names the old
+#   account, in lightdm.conf and in each lightdm.conf.d/*.conf, now moves to
+#   the new one, and the wizard checks afterwards that none still names it
+#   (a warning in the summary if one does: the deck would stop at the login
+#   screen). Same rename, second casualty: nebula-mcp.service hides /home
+#   (ProtectHome=tmpfs) and binds back /home/orionx-operator/Analysis, so
+#   the MCP tools could no longer read the operator's Analysis folder. A
+#   systemd unit cannot look a path up by uid, so the wizard, the one thing
+#   on the image that renames the account, writes a drop-in binding
+#   <home of uid 1000>/Analysis, from passwd (DEC-PHASE13-076's authority, not
+#   the name typed), then reloads systemd and restarts nebula-mcp if it is
+#   running, so the new bind applies now rather than at the next boot. The
+#   base unit keeps the default path ('-': ignored when absent). AppArmor and
+#   mcp_server already allow /home/*/Analysis.
+# ---------------------------------------------------------------------------
+
+_autologin_files() {
+    local f
+    [[ -f "$LIGHTDM_CONF" ]] && printf '%s\n' "$LIGHTDM_CONF"
+    for f in "$LIGHTDM_CONF_DIR"/*.conf; do
+        [[ -f "$f" ]] && printf '%s\n' "$f"
+    done
+    return 0
+}
+
+_repoint_autologin() {
+    local old="$1" new="$2" f tmp mode left=()
+    local re="^([[:space:]]*autologin-user[[:space:]]*=[[:space:]]*)${old}[[:space:]]*\$"
+    while IFS= read -r f; do
+        grep -qE "$re" "$f" || continue
+        tmp="$(mktemp "${f}.XXXXXX" 2>/dev/null)" || continue    # reported by the check below
+        mode="$(stat -c '%a' "$f" 2>/dev/null || stat -f '%Lp' "$f" 2>/dev/null || echo 644)"
+        if sed -E "s/${re}/\1${new}/" "$f" > "$tmp" && chmod "$mode" "$tmp" && mv -f "$tmp" "$f"; then
+            log_info "LightDM autologin moved from '$old' to '$new' ($f)"
+        else
+            rm -f "$tmp"
+        fi
+    done < <(_autologin_files)
+    while IFS= read -r f; do
+        if grep -qE "$re" "$f"; then left+=("$f"); fi
+    done < <(_autologin_files)
+    if [[ ${#left[@]} -gt 0 ]]; then
+        log_warn "LightDM still logs in '$old' automatically (${left[*]}): the deck will stop at the login screen; set autologin-user=$new there"
+    fi
+    return 0
+}
+
+_operator_home() {
+    getent passwd "$OPERATOR_UID" 2>/dev/null | cut -d: -f6
+}
+
+_repoint_operator_units() {
+    local home tmp
+    home="$(_operator_home)"
+    if [[ ! "$home" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+        log_warn "No usable home for uid $OPERATOR_UID ('$home'): Nebula's tools cannot read ~/Analysis until it is bound (see $NEBULA_MCP_DROPIN)"
+        return 0
+    fi
+    mkdir -p "$(dirname "$NEBULA_MCP_DROPIN")" 2>/dev/null || true
+    tmp="$(mktemp "${NEBULA_MCP_DROPIN}.XXXXXX" 2>/dev/null)" || {
+        log_warn "Could not write $NEBULA_MCP_DROPIN: Nebula's tools cannot read $home/Analysis"; return 0; }
+    printf '%s\n' \
+        "# Written by the first-boot wizard after the account rename (DEC-PHASE13-099)." \
+        "# The operator is the uid-$OPERATOR_UID account (DEC-PHASE13-076); its home is $home." \
+        "[Service]" \
+        "BindReadOnlyPaths=-$home/Analysis" > "$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$NEBULA_MCP_DROPIN"
+    log_info "Nebula's tools read $home/Analysis ($NEBULA_MCP_DROPIN)"
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl daemon-reload 2>/dev/null || true
+        systemctl try-restart nebula-mcp.service 2>/dev/null || \
+            log_warn "nebula-mcp did not restart; the new Analysis folder is bound at its next start"
+    fi
+    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -748,13 +843,14 @@ write_flag_file() {
 # ---------------------------------------------------------------------------
 
 print_summary() {
-    local hostname_display="${CUSTOM_HOSTNAME:-<auto-generated>}"
+    local hostname_display="${APPLIED_HOSTNAME:-${CUSTOM_HOSTNAME:-<not set>}}"
     wizard_screen "Setup complete"
     cat <<SUMMARY_EOF
 
 === Orion-X First-Boot Setup Complete ===
 
   Hostname:        $hostname_display
+  Account:         $PRIMARY_USER
   Timezone:        ${APPLIED_TIMEZONE:-unchanged}
   Hardware clock:  $(if [[ "${APPLIED_RTC_LOCAL:-0}" -eq 1 ]]; then echo "local time (Windows dual-boot)"; else echo "UTC"; fi)
   Network time:    $(if [[ "${APPLIED_NTP:-0}" -eq 1 ]]; then echo "on (systemd-timesyncd)"; else echo "off (sudo timedatectl set-ntp true)"; fi)

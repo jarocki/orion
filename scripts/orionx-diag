@@ -271,17 +271,20 @@ emit_json() {
 run_identity_checks() {
     local cat="identity"
 
-    # 1a: whoami == orionx-operator
+    # 1a: the invoker is the operator: the account with uid 1000
+    # (DEC-PHASE13-076), whatever the first-boot wizard renamed it to. A
+    # check of the login NAME failed on every renamed deck.
     # This tool documents "invoke as: sudo orionx-diag", under which whoami is
     # root — so a bare whoami check could NEVER pass when used as documented.
     # SUDO_USER carries the real invoker; fall back to whoami without sudo.
-    local actual_user
+    local actual_user actual_uid
     actual_user="${SUDO_USER:-$(whoami 2>/dev/null || echo unknown)}"
-    if [[ "$actual_user" == "orionx-operator" ]]; then
-        check_pass "$cat" "whoami == orionx-operator" "$actual_user"
+    actual_uid="$(id -u "$actual_user" 2>/dev/null || echo "?")"
+    if [[ "$actual_uid" == "1000" ]]; then
+        check_pass "$cat" "invoked by the operator account (uid 1000)" "$actual_user"
     else
-        check_fail "$cat" "whoami == orionx-operator" \
-            "expected=orionx-operator actual=$actual_user"
+        check_fail "$cat" "invoked by the operator account (uid 1000)" \
+            "expected uid=1000 actual=$actual_user (uid $actual_uid)"
     fi
 
     # @decision DEC-PHASE12-021
