@@ -69,7 +69,9 @@ for u in orionx-postured orionx-heald orionx-scanwatch; do
     done
 done
 pass "postured/heald/scanwatch carry the F19 kernel-facing hardening set (any miss is listed above)"
-grep -q '^Environment=ORIONX_OPERATOR_USER=orionx-operator$' "$U/orionx-postured.service" && pass "postured knows the operator account (A2 handoff)" || fail "postured ORIONX_OPERATOR_USER"
+# DEC-PHASE13-076: the operator is found by uid in passwd, never by a name a
+# unit pins (the first-boot wizard may rename the account).
+if grep -q 'ORIONX_OPERATOR_USER' "$U/orionx-postured.service" "$U/orionx-heald.service"; then fail "no unit pins the operator's NAME (DEC-PHASE13-076)" "$(grep -n ORIONX_OPERATOR_USER "$U"/orionx-{postured,heald}.service)"; else pass "no unit pins the operator's NAME; postured/heald resolve uid 1000 (DEC-PHASE13-076)"; fi
 
 echo "=== F20: no hook hands /opt/orionx to a non-root user ==="
 if grep -hvE '^[[:space:]]*#' "$ROOT"/iso/config/hooks/live/*.hook.chroot | grep -qE 'chown -R [^ ]+ /opt/orionx'; then fail "no chown -R of /opt/orionx in any hook"; else pass "no chown -R of /opt/orionx in any hook"; fi

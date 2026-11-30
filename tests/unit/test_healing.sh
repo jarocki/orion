@@ -959,11 +959,15 @@ else
     fail "unit ExecStart points at the rsynced /opt/orionx path"
 fi
 if grep -q '@decision DEC-PHASE12-023' "$UNIT"; then pass "unit carries the decision annotation"; else fail "unit carries the decision annotation"; fi
+# DEC-PHASE13-076: the unit no longer pins the operator's NAME (a wizard
+# rename made it point at a home that no longer existed); healing_lib finds
+# the operator by uid. Proven by the rename case in test_operator_identity.py.
 if grep -q 'ORIONX_OPERATOR_USER' "$UNIT"; then
-    pass "unit points the root daemon at the DESKTOP user's autonomy.json"
+    fail "unit does not pin the operator's name" "$(grep -n ORIONX_OPERATOR_USER "$UNIT")"
+elif grep -q 'tuning_lib.operator_home' "$HEAL_DIR/healing_lib.py"; then
+    pass "root daemon finds the DESKTOP user's autonomy.json by uid, not by a unit-pinned name"
 else
-    fail "unit points the root daemon at the desktop user's autonomy.json" \
-         "root's Path.home() is /root — the grid would be invisible"
+    fail "healing_lib resolves the operator through tuning_lib.operator_home"
 fi
 if grep -q 'StateDirectory=orionx/healing' "$UNIT"; then
     pass "unit declares a persistent StateDirectory (ledger survives restart)"

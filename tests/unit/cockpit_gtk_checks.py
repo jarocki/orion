@@ -717,6 +717,50 @@ if start is not None:
     fol.clicked()
     pump(0.3)
     ck(not sens.exists(), "Follow tier removes the override")
+
+    # DEC-PHASE13-077 (John, v3.2.0 deck): a Start the daemon has not applied
+    # yet is STARTING… with Start disabled — never "stopped by you".
+    _real_status = IR.PD.read_status
+    IR.PD.request_tier("0")      # the drawer checks above left another tier requested in this HOME
+    IR.PD.read_status = lambda *_a, **_k: {
+        "ts": time.time(), "tier": "0",
+        "sensors": {"suricata": {"source": "tier", "wanted": False, "active": False, "state": "inactive",
+                                 "capture_ifaces": []},
+                    "zeek": {"source": "tier", "wanted": False, "active": False, "state": "inactive",
+                             "capture_ifaces": []},
+                    "overrides_refused": ""}}
+    for pl in [x for x in Poller.instances if id(x.owner) in _in_tools]:
+        pl.kick()
+    ck(wait_for(lambda: "Suricata  STOPPED" in " | ".join(_tools_labels()), 8.0),
+       f"with the daemon reporting Tier 0 the sensor is STOPPED ({[t for t in _tools_labels() if 'Suricata' in t]})")
+    start = next((b for b in walk(tools_box) if isinstance(b, Gtk.Button)
+                  and (b.get_tooltip_text() or "").startswith("Run Suricata now")), None)
+    start.clicked()
+    ck(wait_for(lambda: "Suricata  STARTING…" in " | ".join(_tools_labels()), 8.0),
+       f"Start the daemon has not confirmed yet draws STARTING… ({[t for t in _tools_labels() if 'Suricata' in t]})")
+    labels = " | ".join(_tools_labels())
+    ck("stopped by you" not in labels and "start requested" in labels,
+       "and its line says the start is requested, never 'stopped by you'")
+    sb = [b for b in walk(tools_box) if isinstance(b, Gtk.Button) and b.get_label() == "Start"
+          and (b.get_tooltip_text() or "").startswith("Start requested")]
+    ck(len(sb) == 1 and not sb[0].get_sensitive(), "the asked-for Start is shown disabled (no second click invited)")
+    # QEMU 2026-11-29: the first cut froze the tab here (it set Poller.busy,
+    # the poller's own in-flight flag, so no collection ever ran again).
+    tpl = next(x for x in Poller.instances if id(x.owner) in _in_tools and x.collect is IR.collect_tools)
+    r0 = tpl.runs
+    pump(5.0)
+    ck(tpl.runs >= r0 + 2 and not tpl.busy,
+       f"while a sensor is STARTING… the tab re-reads every 2 s ({tpl.runs - r0} collections in 5 s)")
+    IR.PD.read_status = _real_status
+    IR.PD.request_sensor("suricata", None)
+
+# UI/UX review F8: a Nebula start is STARTING… until the worker returns, FAILED past the CLI's own timeout.
+st = IR.service_tile("nebula", {"nebula_active": False, "pending": {"nebula": ("start", 100.0)}, "now": 112.0})
+ck(st["word"] == "STARTING…" and st["level"] == "warn" and st["busy"] == "start" and "12 s ago" in st["line"],
+   f"a Nebula start under way is STARTING…, Start disabled ({st})")
+st = IR.service_tile("nebula", {"nebula_active": False, "pending": {"nebula": ("start", 100.0)},
+                                "now": 100.0 + IR.NEBULA_DEADLINE})
+ck(st["word"] == "FAILED" and "journalctl -u nebula-runtime" in st["line"], f"past the deadline it is FAILED ({st})")
 hb = [w.get_label() for w in walk(cw) if isinstance(w, Gtk.Button)]
 ck("Attack Map" in hb and "Workbench" in hb, f"the header carries Attack Map and Workbench on every tab ({[b for b in hb if b in ('Attack Map', 'Workbench')]})")
 pump(0.3)

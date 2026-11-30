@@ -56,8 +56,8 @@ def engine_state(wants: Path | None = None, log: Path | None = None) -> dict:
         last = None
     return {
         "autonomy": {
-            "file": str(healing_lib.AUTONOMY_FILE),
-            "present": healing_lib.AUTONOMY_FILE.is_file(),
+            "file": str(healing_lib.autonomy_file()),
+            "present": healing_lib.autonomy_file().is_file(),
             "levels": list(healing_lib.LEVELS),
             "classes": classes,
             "command": "orionx-heal autonomy <class> <level>",

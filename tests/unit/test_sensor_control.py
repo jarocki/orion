@@ -239,10 +239,12 @@ def test_sensor_view_words():
     assert run["word"] == "RUNNING" and run["stop"] and not run["start"] and "wlan0" in run["line"]
     off = PDATA.sensor_view("zeek", _status(now, zeek={"wanted": False, "active": False}, tier="0"), now)
     assert off["word"] == "STOPPED" and off["start"] and not off["follow"]
-    manual = PDATA.sensor_view("zeek", _status(now, zeek={"wanted": False, "active": False}), now, {"zeek": False})
-    assert manual["word"] == "STOPPED" and manual["follow"] and "stopped by you" in manual["line"]
+    # DEC-PHASE13-077: "stopped by you" only once the DAEMON reports the manual stop.
+    manual = PDATA.sensor_view("zeek", _status(now, zeek={"source": "manual", "wanted": False, "active": False}),
+                               now, {"zeek": False})
+    assert manual["word"] == "STOPPED" and manual["follow"] and manual["line"] == "stopped by you"
     wait = PDATA.sensor_view("suricata", _status(now, {"wanted": True, "active": False, "capture_ifaces": []}), now)
-    assert wait["word"] == "WAITING" and wait["level"] == "error"
+    assert wait["word"] == "WAITING" and wait["level"] == "warn"      # F9: amber, nothing is wrong
     stale = PDATA.sensor_view("suricata", _status(now - 120, {"wanted": True, "active": True}), now)
     assert stale["word"] == "UNKNOWN"
 

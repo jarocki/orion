@@ -127,15 +127,22 @@ homes = tmp / "home"
 for u in ("orionx-operator", "intruder"):
     (homes / u / ".config" / "orionx").mkdir(parents=True)
     T.write_rules(homes / u / ".config" / "orionx" / "tuning.json", [good])
-c = T.candidates(None, homes, env={})
+c = T.candidates(None, homes / "orionx-operator", env={})
 ck(c == [homes / "orionx-operator" / T.TUNING_RELPATH], f"candidates = the operator's home only, not every /home/* ({c})")
-ck(T.operator_user({"ORIONX_OPERATOR_USER": "alice"}) == "alice" and T.operator_user({}) == "orionx-operator", "one operator authority: ORIONX_OPERATOR_USER, else live-config username")
+import pwd as _pwd
+_acct = lambda name, home: _pwd.struct_passwd((name, "x", 1000, 1000, "", home, "/bin/bash"))
+def _lookup(uid, a=_acct("john", "/home/john")):
+    if uid != 1000: raise KeyError(uid)
+    return a
+def _none(uid): raise KeyError(uid)
+ck(T.operator_user(_lookup) == "john" and str(T.operator_home(_lookup)) == "/home/john" and T.operator_user(_none) == "" and T.operator_home(_none) is None,
+   "one operator authority: the uid-1000 account's current name and pw_dir (DEC-PHASE13-076)")
 st = T.TuningState(str(link)); st.refresh(now)
 ck(st.rules == [] and st.errors and "refused" in st.errors[0], "TuningState reports a refused file instead of silently holding no rules")
 
 # the daemon: corrupt file -> warning on the bus; unrelated alert still published
 pd = SourceFileLoader("pd", sys.argv[1] + "/orionx-postured").load_module()
-ck(pd.posture_candidates(None, homes, "orionx-operator", env={}) == [homes / "orionx-operator" / pd.POSTURE_RELPATH], "posture candidates = operator home only")
+ck(pd.posture_candidates(None, homes / "orionx-operator", env={}) == [homes / "orionx-operator" / pd.POSTURE_RELPATH], "posture candidates = operator home only")
 pf = homes / "orionx-operator" / pd.POSTURE_RELPATH; pf.write_text("2\n"); os.chmod(pf, 0o666)
 tier, why = pd.read_tier_report(pf)
 ck(tier == "0" and "writable by group/other" in why, f"a world-writable posture file is refused -> Tier 0 ({why})")
