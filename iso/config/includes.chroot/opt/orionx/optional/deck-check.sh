@@ -42,7 +42,8 @@ if [[ "${ORIONX_DECK_CHECK_ALLOW_NONROOT:-0}" != 1 && "$(id -u)" -ne 0 ]]; then
     exit 1
 fi
 
-OPERATOR="${SUDO_USER:-orionx-operator}"
+# The operator is uid 1000 (DEC-PHASE13-076), whatever the wizard renamed it to.
+OPERATOR="${SUDO_USER:-$(getent passwd 1000 2>/dev/null | cut -d: -f1)}"; OPERATOR="${OPERATOR:-orionx-operator}"
 OP_UID="$(id -u "$OPERATOR" 2>/dev/null || echo 1000)"
 OP_HOME="$(getent passwd "$OPERATOR" 2>/dev/null | cut -d: -f6)"; OP_HOME="${OP_HOME:-/home/$OPERATOR}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
