@@ -197,7 +197,7 @@ cryptsetup
 #   sets CRYPTSETUP=y so the hook includes them with no crypttab. Measured in
 #   a trixie container (kernel 6.12.118+deb13-amd64, plymouth + live-boot,
 #   identical config otherwise): the initrd grows 56,292,460 -> 57,468,454
-#   bytes (+1,175,994, +2.1%), adding usr/sbin/cryptsetup,
+#   bytes (+1,175,994, about 2.1 percent), adding usr/sbin/cryptsetup,
 #   usr/lib/cryptsetup/askpass, dm-crypt.ko.xz and 97 crypto modules.
 #   --apt-recommends also pulls console-setup + kbd (Recommends of
 #   cryptsetup-initramfs; installed sizes: cryptsetup-initramfs 122 KiB,
