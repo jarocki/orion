@@ -119,7 +119,7 @@ class Cockpit(Gtk.Window):
             if key != "live":
                 self._skin_page(self.nb.get_nth_page(index))
         self.toast_bar = CC.ToastBar()
-        CCUX.set_notifier(self.toast_bar.notify)
+        CCUX.set_notifier(self.toast_bar.notify, resolve=self.toast_bar.resolve)
         # @decision DEC-PHASE13-020
         # @category COCKPIT
         # @title The status line is a strip above the tabs, fed on every tab
@@ -193,6 +193,7 @@ class Cockpit(Gtk.Window):
         self.toast_bar.set_valign(Gtk.Align.END)
         self.toast_bar.set_halign(Gtk.Align.FILL)
         body.add_overlay(self.toast_bar)
+        body.connect("get-child-position", self._place_toast)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.pack_start(strip, False, False, 0)
         root.pack_start(body, True, True, 0)
@@ -201,6 +202,8 @@ class Cockpit(Gtk.Window):
         self.connect("key-press-event", self._on_key)
         self.da.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
         self.da.connect("scroll-event", self._on_scroll)
+        self.da.set_has_tooltip(True)
+        self.da.connect("query-tooltip", self._live_tooltip)
         self.da.connect("button-press-event", self._on_click)
         self.connect("destroy", Gtk.main_quit)
 
@@ -411,6 +414,30 @@ class Cockpit(Gtk.Window):
         health = L.deck_health(hdr, self.posture_status, hdr["fresh"], self.systems, self.heal)
         return L.deck_verdict(self.pressure_target, V.resource_levels(self.vitals or {}), self.glance["src"],
                               self.tasks, self.glance["p_delta"], health=health)
+
+    # @decision DEC-PHASE13-111
+    # @title The toast takes input only where it is drawn
+    # @status accepted
+    # @date 2026-11-29
+    # @category COCKPIT
+    # @rationale QA (D1) on the v3.2.0 candidate: with a two-line error toast
+    #   drawn from y=662, clicks at y=543 and y=628 (Dismiss, Pop out) did
+    #   nothing, and error toasts stay until dismissed, so the bottom ~180 px
+    #   of every tab was dead. GtkOverlay sizes a child from
+    #   gtk_widget_get_preferred_size(), i.e. the height a wrapping label
+    #   needs at its MINIMUM width, and the revealer's input window covered
+    #   that whole height while the toast was drawn at the bottom of it. The
+    #   toast is now placed by hand: the overlay's full width, and the height
+    #   it needs at THAT width, on the bottom edge.
+    def _place_toast(self, overlay, widget, alloc) -> bool:
+        if widget is not self.toast_bar:
+            return False
+        ow, oh = overlay.get_allocated_width(), overlay.get_allocated_height()
+        need = widget.get_preferred_height_for_width(ow)[1]
+        alloc.x, alloc.width = 0, ow
+        alloc.height = min(need, oh)
+        alloc.y = oh - alloc.height
+        return True
 
     def _tick_header(self) -> bool:
         if self.header.get_mapped():
@@ -663,6 +690,20 @@ class Cockpit(Gtk.Window):
             self.open_posture()
             return True
         return False
+
+    def _live_tooltip(self, _w, x, y, _kbd, tooltip) -> bool:
+        """LIVE's hover text: the engine's id for a DEFENSIVE ACTIONS row (DEC-PHASE13-113)."""
+        text = self.live_tooltip(x, y)
+        if not text:
+            return False
+        tooltip.set_text(text)
+        return True
+
+    def live_tooltip(self, x: float, y: float) -> str:
+        for tx, ty, tw, th, tip in getattr(self, "_pane_tips", []):
+            if tx <= x <= tx + tw and ty <= y <= ty + th:
+                return tip
+        return ""
 
     def _header_tooltip(self, _w, x, y, _kbd, tooltip) -> bool:
         text = self.header_tooltip(self._hdr_hit(x, y))
@@ -1124,6 +1165,7 @@ class Cockpit(Gtk.Window):
         cr.rectangle(cx, cy, cw, ch)
         cr.clip()
         self._approve_rect = None
+        self._pane_tips = []          # (x, y, w, h, tip): the engine's id for each action row (DEC-PHASE13-113)
         pend = self.heal.get("pending", [])
         # #126 (DEC-PHASE13-041): every line comes from cockpit_lib.actions_pane,
         # healing rows from heald's snapshot and SOURCES from pewpew_feed. Rows
@@ -1146,8 +1188,9 @@ class Cockpit(Gtk.Window):
             if row["kind"] == "approve" and pend:
                 rec = self._pending_selected() or pend[0]
                 self.heal_sel_id = str(rec.get("id", ""))
-                self._text(cr, cx + 8, ry, f"{rec.get('action','?')} \u2192 {rec.get('target','?')}", 12,
+                self._text(cr, cx + 8, ry, L.action_words(rec.get('action', '?'), rec.get('target', '')), 12,
                            (0.95, 0.95, 0.95), max_w=cw - 16)
+                self._pane_tips.append((cx, ry - 12, cw, 16, L.action_tip(rec)))
                 bw, bh = 104.0, 26.0
                 bx, by = cx + 8, ry + 8
                 cr.set_source_rgba(*L.RED, 0.22)
@@ -1172,6 +1215,8 @@ class Cockpit(Gtk.Window):
             if row["text"]:
                 self._text(cr, cx + 8 + lw, ry, row["text"], 11, col, bold=row["tone"] == "red" and not lw,
                            max_w=max(1.0, cw - 16 - lw))
+            if row.get("tip"):
+                self._pane_tips.append((cx, ry - 11, cw, line_h, row["tip"]))
             ry += need
         cr.restore()
 

@@ -201,6 +201,7 @@ class SettingsDrawer:
         except OSError:
             self._requested_at = 0.0
         self._announced = True        # the startup state is not a fresh request
+        self._warned = ""             # the error text toasted for this request, until it clears
         self._posture_status = _label(selectable=True)
         self._radios: dict[str, Gtk.RadioButton] = {}
         self._reverting = False
@@ -228,7 +229,15 @@ class SettingsDrawer:
         v = self._show_posture()
         if not self._announced and v["state"] != "pending":
             self._announced = True
+            self._warned = v["text"] if v["level"] == "error" else ""
             ux.notify(v["text"], v["level"])
+        elif self._warned and v["state"] == "enforced":
+            # DEC-PHASE13-110: the warning toasted for this request has cleared.
+            # An error toast stays until dismissed, so it is withdrawn here
+            # (replaced by the resolved line) rather than left to contradict
+            # the header.
+            ux.resolve(self._warned, f"{v['text']} (resolved)", ux.LEVEL_OK)
+            self._warned = ""
         return True
 
     def focus_posture(self) -> None:
@@ -278,6 +287,7 @@ class SettingsDrawer:
             ux.notify(f"✗ Threat posture NOT changed — could not write {err}", ux.LEVEL_ERROR)
             return
         self._requested, self._requested_at, self._announced = tier_id, time.time(), False
+        self._warned = ""
         label = P.TIER_LABEL[tier_id]
         ux.emit_event("warning" if tier_id == "2" else "notice", "posture", "posture",
                       f"Threat posture change requested: {label}")

@@ -281,6 +281,14 @@ class ToastBar(Gtk.Revealer):
         if level != "error":
             self._timer = GLib.timeout_add_seconds(8, self._hide)
 
+    def resolve(self, previous: str, message: str, level: str = "ok") -> None:
+        """Replace `previous` with `message` only while `previous` is what the
+        bar shows; otherwise just log `message` (DEC-PHASE13-110)."""
+        if self.get_reveal_child() and self._label.get_text() == previous:
+            self.notify(message, level)
+        else:
+            self._log(message, level if level in ("ok", "error", "info") else "info")
+
     def _hide(self) -> bool:
         self.set_reveal_child(False)
         self._timer = 0

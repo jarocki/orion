@@ -782,16 +782,66 @@ def posture_badge(tier: str, status: dict[str, Any] | None = None) -> tuple[str,
         return label + "  ⚠ UNENFORCED", "warn"
     if status.get("ids_expected") and not status.get("rules_usable", False):
         return label + "  ⚠ NO IDS RULES", "blind"
+    # DEC-PHASE13-110: while the daemon is applying the tier (its loop is
+    # blocked in a start) or systemd says the engine is activating, the IDS
+    # is STARTING, not DOWN; 'pending' is amber, never BLIND.
     if status.get("ids_expected") and not status.get("ids_active", False):
+        if ids_starting(status):
+            return label + "  … IDS STARTING", "pending"
         return label + "  ⚠ IDS DOWN", "warn"
     if tier == "2" and not status.get("deception_armed", False):
+        if status.get("applying"):
+            return label + "  … ARMING DECOYS", "pending"
         return label + "  ⚠ DECEPTION NOT ARMED", "warn"
     return label, "ok"
+
+
+# @decision DEC-PHASE13-110
+# @title A tier being applied reads STARTING, not IDS DOWN, and a warning toast
+#   is withdrawn when its condition clears
+# @status accepted
+# @date 2026-11-29
+# @category COCKPIT
+# @rationale QA on the v3.2.0 candidate (QEMU, 1296c1b): right after selecting
+#   Tier 1, Settings said "⚠ Tier 1 · Active Monitoring selected but IDS DOWN"
+#   in red and toasted it; the toast was still up 2.5 min after Suricata was
+#   capturing, because error toasts stay until dismissed (DEC-PHASE12-074).
+#   orionx-postured publishes applying=true before its blocking start and
+#   systemd says activating, so the deck knows the IDS is on its way up. The
+#   badge now says "… IDS STARTING" (state pending: amber in the header, never
+#   BLIND in the deck verdict; Tier 2's decoys "… ARMING DECOYS"), the
+#   drawer's verdict stays pending so nothing is toasted until the result,
+#   and when a warning the drawer did toast clears, ux.resolve() replaces it
+#   with the resolved line if it is still on screen (and only logs it if a
+#   newer toast is showing). IDS DOWN remains for a wanted IDS that is
+#   neither applying nor activating: failed, or stopped behind the daemon.
+def ids_starting(status: dict[str, Any] | None) -> bool:
+    """Is Suricata on its way up rather than down? (DEC-PHASE13-110). Pure.
+
+    True while orionx-postured is applying (it publishes applying=true before a
+    blocking start) or while systemd reports suricata.service activating or
+    reloading. Bounded: applying is bounded by posture_data.APPLY_STALE_AFTER
+    and activating by the unit's own TimeoutStartSec, after which the state is
+    failed and the badge says IDS DOWN."""
+    status = status or {}
+    if status.get("applying"):
+        return True
+    sn = ((status.get("sensors") or {}).get("suricata") or {})
+    return isinstance(sn, dict) and str(sn.get("state") or "") in ("activating", "reloading")
 
 
 _BADGE_WHY = {"UNENFORCED": "orionx-postured is not reporting: nothing enforces the tier",
               "NO IDS RULES": "IDS has no rules", "IDS DOWN": "IDS is not running",
               "DECEPTION NOT ARMED": "Tier 2 decoys are not armed"}
+# The badge's words for a state that is on its way, not wrong (DEC-PHASE13-110).
+_BADGE_MARKS = ("⚠", "…")
+
+
+def _badge_tail(label: str) -> str:
+    for mark in _BADGE_MARKS:
+        if mark in label:
+            return label.split(mark, 1)[-1].strip()
+    return ""
 
 
 def posture_header(requested: str, status: dict[str, Any] | None, fresh: bool,
@@ -813,10 +863,10 @@ def posture_header(requested: str, status: dict[str, Any] | None, fresh: bool,
     have = str(status.get("tier", "")) if fresh else ""
     if have in POSTURE_LABEL:
         label, state = posture_badge(have, status)
-        why = _BADGE_WHY.get(label.split("⚠", 1)[-1].strip(), "") if state != "ok" else ""
+        why = _BADGE_WHY.get(_badge_tail(label), "") if state in ("warn", "blind") else ""
         if requested != have:
             label = f"{label} → {requested} requested"
-            if state == "ok":
+            if state in ("ok", "pending"):
                 state = "warn" if request_state == "not-enforced" else "pending"
                 if state == "warn":
                     why = f"Tier {requested} requested, not enforced"
@@ -1022,8 +1072,8 @@ def actions_pane(heal: dict[str, Any], sources: dict[str, Any] | None,
     now = time.time() if now is None else now
     rows: list[dict[str, str]] = []
 
-    def add(text: str, tone: str = "text", label: str = "", kind: str = "line") -> None:
-        rows.append({"kind": kind, "tone": tone, "label": label, "text": text})
+    def add(text: str, tone: str = "text", label: str = "", kind: str = "line", tip: str = "") -> None:
+        rows.append({"kind": kind, "tone": tone, "label": label, "text": text, "tip": tip})
 
     if not heal.get("readable", False):
         # "no pending actions" and "I could not look" must not look the same.
@@ -1044,13 +1094,13 @@ def actions_pane(heal: dict[str, Any], sources: dict[str, Any] | None,
         for i, rec in enumerate(act):
             exp = rec.get("expires_ts")
             left = f"  (reverts in {fmt_age(exp - now)})" if exp and exp > now else ""
-            add(f"{rec.get('action', '?')} → {rec.get('target', '?')}{left}", "text",
-                f"IN FORCE ({len(act)}): " if i == 0 else "• ")
+            add(f"{action_words(rec.get('action', '?'), rec.get('target', ''))}{left}", "text",
+                f"IN FORCE ({len(act)}): " if i == 0 else "• ", tip=action_tip(rec))
         for i, rec in enumerate(prop):
             times = f" ×{rec['count']}" if rec.get("count", 1) > 1 else ""
             seen = fmt_age(now - rec["ts"]) + " ago" if rec.get("ts") else "?"
-            add(f"{rec['action']} → {rec['target'] or 'this host'}{times}  · {seen}", "amber",
-                f"SUGGESTED ({len(prop)}): " if i == 0 else "• ")
+            add(f"{action_words(rec['action'], rec['target'])}{times}  · {seen}", "amber",
+                f"SUGGESTED ({len(prop)}): " if i == 0 else "• ", tip=action_tip(rec))
             if i == 0:
                 add(f"run: sudo orionx-heal run {rec['action']}"
                     + (f" --target {rec['target']}" if rec["target"] else ""), "dim")
@@ -1427,6 +1477,39 @@ def action_ttl(action: str) -> float | None:
     return healing_lib.ttl_for(action, healing_lib.load_config())
 
 
+# @decision DEC-PHASE13-113
+# @title DEFENSIVE ACTIONS names an action in the approve dialog's words; the
+#   engine's id is the tooltip
+# @status accepted
+# @date 2026-11-29
+# @category COCKPIT
+# @rationale QA on the v3.2.0 candidate: LIVE's DEFENSIVE ACTIONS still drew
+#   "block_ip → 203.0.113.9" (IN FORCE, SUGGESTED, and the line above
+#   APPROVE…) while the approve dialog (DEC-PHASE13-093) said "block all
+#   traffic from 203.0.113.9". Both now come from action_words() over
+#   ACTION_PHRASE, which names the instance (verb and target); the engine id
+#   and the action id are the row's hover text (action_tip(), the dialog's
+#   own tooltip). healing_lib's Playbook.label (F17) names the CLASS
+#   ("Block an attacking address") for the Settings drawer's consent rows,
+#   where there is no target; it is not reused here because a row is one
+#   action against one target. The `run: sudo orionx-heal run …` line keeps
+#   the id: it is a command to type.
+def action_words(action: str, target: str = "") -> str:
+    """'block all traffic from 203.0.113.9' for ('block_ip', '203.0.113.9'). Pure."""
+    action, target = str(action or "?"), str(target or "")
+    if target == "?":
+        target = ""
+    return ACTION_PHRASE.get(action, action.replace("_", " ") + (" {t}" if target else "")).format(
+        t=target or "this host")
+
+
+def action_tip(rec: dict[str, Any]) -> str:
+    """The engine's words for one action, for a tooltip: 'block_ip → 203.0.113.9  ·  id p1'."""
+    aid = str(rec.get("id") or "")
+    return (f"{rec.get('action', '?')} → {rec.get('target') or '(no target)'}"
+            + (f"  ·  id {aid}" if aid else ""))
+
+
 def approve_prompt(rec: dict[str, Any], vitals: dict[str, Any] | None,
                    ttl: float | None) -> dict[str, Any]:
     """The approval dialog's words for one pending action. Pure.
@@ -1435,7 +1518,7 @@ def approve_prompt(rec: dict[str, Any], vitals: dict[str, Any] | None,
     0 means no automatic revert, None unknown.
     """
     action, target, aid = str(rec.get("action", "?")), str(rec.get("target", "")), str(rec.get("id", ""))
-    what = ACTION_PHRASE.get(action, action.replace("_", " ") + (" {t}" if target else "")).format(t=target or "this host")
+    what = action_words(action, target)
     span = ("" if ttl is None else f" for {fmt_span(ttl)}" if ttl > 0 else " with no automatic revert")
     v = vitals or {}
     mine = {a.split("/")[0] for it in (v.get("interfaces") or []) for a in (it.get("ipv4") or [])}
@@ -1454,7 +1537,7 @@ def approve_prompt(rec: dict[str, Any], vitals: dict[str, Any] | None,
     else:
         body = f"Undo it with: sudo orionx-heal undo {aid}"
     return {"title": f"Approve: {what}{span}?", "body": body, "warnings": warnings,
-            "tooltip": f"{action} → {target or '(no target)'}  ·  id {aid}"}
+            "tooltip": action_tip(rec)}
 
 
 def approve_if_pending(action_id: str, read=None, approve=None) -> tuple[bool, str]:
@@ -1651,8 +1734,13 @@ def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, 
     health = health or {}
     red = [k for k, v in levels.items() if v.get("level") == "red"]
     amber = [k for k, v in levels.items() if v.get("level") == "amber"]
-    # A task drives the CPU: that is the task, not a warning (F3).
+    # A task drives the CPU: that is the task, not a warning (F3), however
+    # hard it drives it. QA (D14): an ordinary optional install read
+    # NOMINAL → BUSY → DEGRADED (cpu 99%) because only amber was excused.
+    # Memory, disk and battery past red stay DEGRADED: a task does not make
+    # those safe.
     alarming_amber = [k for k in amber if not (tasks and k == "cpu")]
+    red_alarm = [k for k in red if not (tasks and k == "cpu")]
     degraded = list(health.get("degraded") or [])
     approvals = int(health.get("approvals") or 0)
     parts = []
@@ -1664,7 +1752,7 @@ def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, 
     elif health.get("blind"):
         word, col = "BLIND", RED
         parts.append(health["blind"])
-    elif red or degraded:
+    elif red_alarm or degraded:
         word, col = "DEGRADED", RED
     elif approvals:
         word, col = "ACTION NEEDED", AMBER
