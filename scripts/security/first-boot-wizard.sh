@@ -98,7 +98,8 @@ MATRIX_CONF="${ORIONX_MATRIX_CONF:-/etc/matrix-synapse/conf.d/orionx.yaml}"
 # "is persistence active" and lives beside this script on the image
 # (/opt/orionx/scripts/awareness). Overridable for tests.
 PERSISTENCE_ROOT="${ORIONX_PERSISTENCE_ROOT:-/run/live/persistence}"
-AWARENESS_DIR="${ORIONX_AWARENESS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../awareness" 2>/dev/null && pwd)}"
+# readlink -f: `sudo orionx-wizard` runs this through a /usr/bin symlink.
+AWARENESS_DIR="${ORIONX_AWARENESS_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../awareness" 2>/dev/null && pwd)}"
 
 # Kernel console messages go to this VT while the questions are asked
 # (DEC-PHASE13-080, /usr/lib/orionx/kmsg-vt). Overridable for tests.
