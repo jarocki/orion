@@ -186,3 +186,26 @@ class Surfaces(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QaRound1(unittest.TestCase):
+    """QA on the v3.2.0 candidate: the Network tab and the This network page."""
+
+    def test_open_the_page_carries_the_window(self):
+        sys.path.insert(0, str(ROOT / "scripts" / "osint"))
+        import osint_server as S  # noqa: PLC0415
+        self.assertTrue(S.page_url(8765, "network", 3600).endswith("/network/?window=3600"))
+        self.assertTrue(S.page_url(8765, "network").endswith("/network/"))
+        self.assertTrue(S.page_url(8765, "pewpew", 3600).endswith("/pewpew/"), "only the network page takes it")
+        src = (ROOT / "scripts/control_center/sections/net_picture.py").read_text()
+        self.assertIn('"--network-window", str(int(self.window))', src)
+        js = (ROOT / "iso/config/includes.chroot/opt/orionx/osint/network/network.js").read_text()
+        self.assertIn('URLSearchParams(window.location.search).get("window")', js)
+
+    def test_installed_zeek_that_is_not_running_is_not_absent(self):
+        pic = {"zeek": {"state": "not running", "installed": "/opt/zeek/bin/zeek", "reason": "x"},
+               "degraded": ["split"], "bounded": {}}
+        level, text = N.banners(pic)[0]
+        self.assertEqual(level, "info")
+        self.assertIn("Tier 1", text)
+        self.assertNotIn("orionx-optional install", text)

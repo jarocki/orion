@@ -144,6 +144,7 @@ import tool_fingerprint  # noqa: E402  (DEC-PHASE13-040: one tool-attribution au
 # daemon, its tests and the ingest thread refer to them as module attributes.
 from zeek_logs import (  # noqa: E402,F401
     ZEEK_ARCHIVE_DIR,
+    ZEEK_BIN_CANDIDATES,
     ZEEK_CONN_LOG,
     ZEEK_INSTANCE_ROOT,
     ZEEK_LOG_DIRS,
@@ -212,11 +213,9 @@ CAPTURE_STATE_DIR = Path("/run/orionx/capture")
 # /opt/zeek is where the OBS zeek-core package lands (DEC-PHASE12-003). The
 # others cover a hand-built install and a distro package, in case the install
 # path changes under us.
-ZEEK_BIN_CANDIDATES = (
-    Path("/opt/zeek/bin/zeek"),
-    Path("/usr/local/zeek/bin/zeek"),
-    Path("/usr/bin/zeek"),
-)
+# The tuple itself lives in zeek_logs.ZEEK_BIN_CANDIDATES (imported above), so
+# the This network picture tells "installed, not running" from "absent" with
+# the same list (QA, v3.2.0 candidate).
 # The candidate log directories (ZEEK_LOG_DIRS) and log names are defined in
 # zeek_logs.py and imported above: all readable sources are ingested; they are
 # not mutually exclusive sensors.

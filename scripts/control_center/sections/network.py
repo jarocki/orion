@@ -45,12 +45,13 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # type: ignore[import]  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # type: ignore[import]  # noqa: E402
 
 from ..helpers import net_data as N  # noqa: E402
 from ..helpers import style, ux  # noqa: E402
 from ..helpers.background import Poller, run_async  # noqa: E402
 from . import net_picture as NPIC  # noqa: E402  (DEC-PHASE13-086: the This network picture)
+from . import tiles as TL  # noqa: E402  (Pinned: number cells of a fixed natural width)
 
 _POLL_MS = 2000
 from ..helpers.palette import AMBER as _AMBER, DIM as _DIM, GREEN as _GREEN, RED as _RED  # noqa: E402
@@ -79,6 +80,26 @@ def _label(markup: str, xalign: float = 0.0, selectable: bool = False) -> Gtk.La
     lab.set_selectable(selectable)
     lab.set_line_wrap(True)
     return lab
+
+
+def _num(markup: str, template: str) -> Gtk.Widget:
+    """A number cell whose column does not move as the number changes: it is
+    exactly as wide as `template` (the widest value expected), minimum and
+    natural, and right-aligned in it (QA, v3.2.0 candidate: the Interfaces
+    columns shifted ~32 px as the rates changed width; a grid narrower than
+    its natural width sizes columns from their minimums, so both are fixed)."""
+    lab = Gtk.Label()
+    lab.set_markup(markup)
+    lab.set_xalign(1.0)
+    width = lab.create_pango_layout(template).get_pixel_size()[0]
+    pin = TL.Pinned(Gtk.Orientation.HORIZONTAL, width=width)
+    lab.set_ellipsize(Pango.EllipsizeMode.START)       # a value past the template never widens it
+    pin.pack_end(lab, True, True, 0)
+    return pin
+
+
+RATE_TEMPLATE = "1023.9 MiB/s"   # fmt_bytes keeps the number under 1024
+PPS_TEMPLATE = "999,999/s"
 
 
 def _share_bar(fraction: float) -> Gtk.LevelBar:
@@ -238,11 +259,11 @@ def build_section() -> Gtk.Widget:
             if_grid.attach(_label(_esc(name)), 0, row, 1, 1)
             if_grid.attach(_label(_color(it["state"].upper(), colour)), 1, row, 1, 1)
             if_grid.attach(_label(_esc(", ".join(it["addrs"]) or "—"), selectable=True), 2, row, 1, 1)
-            if_grid.attach(_label(_esc(_rate(it["rx_s"]))), 3, row, 1, 1)
-            if_grid.attach(_label(_esc(_rate(it["tx_s"]))), 4, row, 1, 1)
+            if_grid.attach(_num(_esc(_rate(it["rx_s"])), RATE_TEMPLATE), 3, row, 1, 1)
+            if_grid.attach(_num(_esc(_rate(it["tx_s"])), RATE_TEMPLATE), 4, row, 1, 1)
             if_grid.attach(_share_bar(it["share"]), 5, row, 1, 1)
             totals = f"↓ {N.V.fmt_bytes(it['rx_total'])}  ↑ {N.V.fmt_bytes(it['tx_total'])}"
-            if_grid.attach(_label(_color(totals, _DIM)), 6, row, 1, 1)
+            if_grid.attach(_label(_color(totals, _DIM)), 6, row, 1, 1)     # the last column: moves nothing
         if not d["interfaces"]:
             if_grid.attach(_label(_color("no interfaces reported by `ip -j addr`", _RED)), 0, 1, 7, 1)
         if_grid.show_all()
@@ -258,8 +279,8 @@ def build_section() -> Gtk.Widget:
                 proto_grid.attach(_label(_color(head, _DIM)), col, 0, 1, 1)
             for row, p in enumerate(d["protocols"], start=1):
                 proto_grid.attach(_label(f"<b>{_esc(p['proto'])}</b>"), 0, row, 1, 1)
-                proto_grid.attach(_label(_esc(_pps(p["in_s"]))), 1, row, 1, 1)
-                proto_grid.attach(_label(_esc(_pps(p["out_s"]))), 2, row, 1, 1)
+                proto_grid.attach(_num(_esc(_pps(p["in_s"])), PPS_TEMPLATE), 1, row, 1, 1)
+                proto_grid.attach(_num(_esc(_pps(p["out_s"])), PPS_TEMPLATE), 2, row, 1, 1)
                 proto_grid.attach(_share_bar(p["share"]), 3, row, 1, 1)
                 proto_grid.attach(_label(_color(f"{100 * p['share']:.0f}%", _DIM)), 4, row, 1, 1)
             est = d.get("tcp_established")

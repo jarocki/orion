@@ -133,7 +133,8 @@ def glance(pic: dict) -> list[dict]:
     z = pic.get("zeek") or {}
     ok = z.get("state") == "ok"
     out.append({"name": "Zeek", "word": str(z.get("state") or "unknown").upper(),
-                "color": GREEN if ok else RED if z.get("state") == "unreadable" else AMBER,
+                "color": GREEN if ok else RED if z.get("state") == "unreadable"
+                else DIM if z.get("state") == "not running" else AMBER,     # off on purpose at Tier 0: grey
                 "line": (f"reading {', '.join(z.get('logs') or [])} in {', '.join(z.get('sources') or [z.get('dir', '')])}"
                          + (f". {z['reason']}" if z.get("reason") else "")) if ok else (z.get("reason") or "")})
     o = pic.get("oui") or {}
@@ -154,8 +155,9 @@ def banners(pic: dict) -> list[tuple[str, str]]:
     degraded = [k.replace("sightings.", "") for k in pic.get("degraded") or []]
     if z.get("state") != "ok":
         remedy = ("read the Zeek log directory as a user that can" if z.get("state") == "unreadable"
-                  else f"{NP.INSTALL_ZEEK}, or raise the posture to Tier 1")
-        out.append(("error" if z.get("state") == "unreadable" else "warn",
+                  else "raise the posture to Tier 1 (Zeek runs at Tier 1 and 2), or Orion Tools → Sensors → Start"
+                  if z.get("installed") else f"{NP.INSTALL_ZEEK}, or raise the posture to Tier 1")
+        out.append(("error" if z.get("state") == "unreadable" else "info" if z.get("installed") else "warn",
                     f"Zeek is {z.get('state') or 'unavailable'}: this picture is neighbour table and OUI only. "
                     f"Shown as unknown, not as zero: {', '.join(degraded) or 'none'}. Fix: {remedy}."))
     elif degraded:

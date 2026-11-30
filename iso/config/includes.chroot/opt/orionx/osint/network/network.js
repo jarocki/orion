@@ -73,7 +73,8 @@ function renderBanners(p){
       "Degraded rows (shown as unknown, not as zero): " + (rows.length ? rows.join(", ") : "none") +
       ". " + (z.reason || ""),
       z.state === "unreadable" ? "sudo orionx-osint   # or read the Zeek log directory as a user that can"
-                               : "sudo orionx-optional install zeek   # already installed? raise the posture to Tier 1 (Zeek runs at Tier 1 and 2)"));
+        : z.installed ? "Zeek is installed (" + z.installed + "): raise the posture to Tier 1 (it runs at Tier 1 and 2), or Cockpit → Orion Tools → Sensors → Start"
+                      : "sudo orionx-optional install zeek   # already installed? raise the posture to Tier 1 (Zeek runs at Tier 1 and 2)"));
   } else if (p.degraded && p.degraded.length) {
     box.appendChild(banner("warn", "Some Zeek logs are not present",
       "Rows marked unknown needed: " + p.degraded.join(", ") + ". " + (z.reason || ""), ""));
@@ -346,7 +347,7 @@ function renderFooter(p){
   var f = $("foot"); clear(f);
   f.appendChild(el("p", null, "Generated " + new Date(p.generated * 1000).toLocaleString() + " · window " +
     p.summary.window + " · " + p.label + " · engine " + (p.bounded ? p.bounded.elapsed_ms : "—") + " ms · " +
-    p.decision + " · data: scripts/awareness/network_picture.py (also the Cockpit NETWORK panel)."));
+    "the same picture as the Cockpit's Network tab."));
   if (p.reasons && p.reasons.length) {
     var ul = el("ul");
     p.reasons.forEach(function(r){ ul.appendChild(el("li", null, r)); });
@@ -377,6 +378,12 @@ function poll(){
 }
 
 function boot(){
+  // ?window=SECONDS (orionx-osint --page network --network-window, the Cockpit's
+  // "Open the page"): open at the window the Cockpit was showing.
+  var asked = new URLSearchParams(window.location.search).get("window");
+  if (asked && Array.prototype.some.call($("window").options, function(o){ return o.value === asked; })) {
+    $("window").value = asked;
+  }
   $("window").addEventListener("change", poll);
   $("pause").addEventListener("click", function(){
     PAUSED = !PAUSED;
