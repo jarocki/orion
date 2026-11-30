@@ -261,7 +261,9 @@ src = (root/"scripts/cockpit/orionx-cockpit").read_text()
 for frag, label in [("_drill_overlay","drill-down overlay implemented"),
                     ("_actions_panel","actions panel implemented"),
                     ("_approve_selected","approve handler implemented"),
-                    ("APPROVE?","APPROVE button rendered"),
+                    ("APPROVE\\u2026","APPROVE… button rendered (F4: it asks first)"),
+                    ("Gtk.MessageDialog","approval is confirmed in a dialog (DEC-PHASE13-093)"),
+                    ("L.approve_if_pending(aid)","the captured id is re-checked before confirming"),
                     ("button-press-event","click handling wired"),
                     ("_approve_rect","button hit-region tracked for clicks")]:
     ck(frag in src, label)
