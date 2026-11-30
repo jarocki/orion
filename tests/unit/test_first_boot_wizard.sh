@@ -1014,6 +1014,18 @@ else
     fail "default-answer hint placement" "question: '$cc_q' / final: '$cc_final'"
 fi
 
+# orionx.wizard=0 (non-interactive): no pause, nothing waits for a key.
+printf 'BOOT_IMAGE=/live/vmlinuz boot=live orionx.wizard=0\n' > "$CC_DIR/cmdline-nq"
+cc_nq="$(ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$CC_DIR/.fbnq" \
+    ORIONX_ZONEINFO_DIR="$CC_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$CC_DIR/timezone" \
+    ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=5 ORIONX_CMDLINE_FILE="$CC_DIR/cmdline-nq" TERM=dumb \
+    bash -c 'source "$1"; _on_tty() { return 0; }; _on_vt() { return 0; }; _has_wired_link() { return 0; }; main' _ "$WIZARD_SCRIPT" 2>&1 </dev/null)"
+if printf '%s' "$cc_nq" | grep -q 'First-Boot Setup Complete' && ! printf '%s' "$cc_nq" | grep -q 'Press Enter'; then
+    pass "orionx.wizard=0: summary printed, no Enter pause"
+else
+    fail "non-interactive pause" "$(printf '%s' "$cc_nq" | grep -E 'Press Enter|Complete')"
+fi
+
 # ===========================================================================
 # DEC-PHASE13-105: console text the tty font can draw, and prompt lines that
 # end when they time out.
