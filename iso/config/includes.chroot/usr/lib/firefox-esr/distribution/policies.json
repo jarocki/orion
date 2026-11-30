@@ -1,21 +1,142 @@
 {
   "policies": {
+    "DisableAppUpdate": true,
+    "AppAutoUpdate": false,
+    "BackgroundAppUpdate": false,
+    "DisableSystemAddonUpdate": true,
+    "ExtensionUpdate": false,
+    "DisableRemoteSettingsAndAcceptSecurityConsequences": true,
+    "DisableRemoteImprovements": true,
     "DisableTelemetry": true,
     "DisableFirefoxStudies": true,
+    "DisableFeedbackCommands": true,
+    "DisableAccounts": true,
     "DontCheckDefaultBrowser": true,
-    "DisablePocket": true,
+    "SkipTermsOfUse": true,
     "CaptivePortal": false,
     "NetworkPrediction": false,
     "DNSOverHTTPS": {
       "Enabled": false,
       "Locked": true
     },
+    "EncryptedMediaExtensions": {
+      "Enabled": false,
+      "Locked": true
+    },
+    "IPProtectionAvailable": false,
+    "SearchSuggestEnabled": false,
+    "OfferToSaveLogins": false,
+    "VisualSearchEnabled": false,
+    "AIControls": {
+      "Default": { "Value": "blocked", "Locked": true }
+    },
+    "FirefoxHome": {
+      "Search": true,
+      "TopSites": false,
+      "SponsoredTopSites": false,
+      "Highlights": false,
+      "Pocket": false,
+      "Stories": false,
+      "SponsoredPocket": false,
+      "SponsoredStories": false,
+      "Snippets": false,
+      "Weather": false,
+      "Widgets": { "Enabled": false },
+      "Locked": true
+    },
+    "FirefoxSuggest": {
+      "WebSuggestions": false,
+      "SponsoredSuggestions": false,
+      "ImproveSuggest": false,
+      "OnlineEnabled": false,
+      "Locked": true
+    },
+    "UserMessaging": {
+      "WhatsNew": false,
+      "ExtensionRecommendations": false,
+      "FeatureRecommendations": false,
+      "UrlbarInterventions": false,
+      "SkipOnboarding": true,
+      "MoreFromMozilla": false,
+      "FirefoxLabs": false,
+      "Locked": true
+    },
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
     "Preferences": {
       "media.peerconnection.ice.default_address_only": { "Value": true, "Status": "locked" },
       "media.peerconnection.ice.no_host": { "Value": true, "Status": "locked" },
       "media.peerconnection.ice.proxy_only_if_behind_proxy": { "Value": true, "Status": "locked" },
+
+      "browser.safebrowsing.malware.enabled": { "Value": false, "Status": "locked" },
+      "browser.safebrowsing.phishing.enabled": { "Value": false, "Status": "locked" },
+      "browser.safebrowsing.blockedURIs.enabled": { "Value": false, "Status": "locked" },
+      "browser.safebrowsing.downloads.enabled": { "Value": false, "Status": "locked" },
+      "browser.safebrowsing.downloads.remote.enabled": { "Value": false, "Status": "locked" },
+      "browser.safebrowsing.downloads.remote.url": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.google.updateURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.google.gethashURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.google4.updateURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.google4.gethashURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.google4.dataSharingURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.google5.updateURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.google5.gethashURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.mozilla.updateURL": { "Value": "", "Status": "locked" },
+      "browser.safebrowsing.provider.mozilla.gethashURL": { "Value": "", "Status": "locked" },
+
+      "media.gmp-manager.updateEnabled": { "Value": false, "Status": "locked" },
+      "media.gmp-manager.url": { "Value": "", "Status": "locked" },
+      "media.gmp-provider.enabled": { "Value": false, "Status": "locked" },
+      "media.gmp-gmpopenh264.enabled": { "Value": false, "Status": "locked" },
+      "media.gmp-gmpopenh264.autoupdate": { "Value": false, "Status": "locked" },
+      "media.gmp-widevinecdm.enabled": { "Value": false, "Status": "locked" },
+      "media.gmp-widevinecdm.autoupdate": { "Value": false, "Status": "locked" },
+
+      "geo.enabled": { "Value": false, "Status": "locked" },
+      "geo.provider.network.url": { "Value": "", "Status": "locked" },
+      "browser.region.update.enabled": { "Value": false, "Status": "locked" },
+      "browser.region.network.url": { "Value": "", "Status": "locked" },
+
+      "dom.push.enabled": { "Value": false, "Status": "locked" },
+      "dom.push.connection.enabled": { "Value": false, "Status": "locked" },
+      "dom.push.serverURL": { "Value": "", "Status": "locked" },
+
+      "network.connectivity-service.enabled": { "Value": false, "Status": "locked" },
+      "network.captive-portal-service.enabled": { "Value": false, "Status": "locked" },
       "network.prefetch-next": { "Value": false, "Status": "locked" },
-      "browser.safebrowsing.downloads.remote.enabled": { "Value": false, "Status": "locked" }
+      "network.dns.disablePrefetch": { "Value": true, "Status": "locked" },
+      "network.dns.disablePrefetchFromHTTPS": { "Value": true, "Status": "locked" },
+      "network.predictor.enabled": { "Value": false, "Status": "locked" },
+      "network.http.speculative-parallel-limit": { "Value": 0, "Status": "locked" },
+      "browser.urlbar.speculativeConnect.enabled": { "Value": false, "Status": "locked" },
+      "browser.places.speculativeConnect.enabled": { "Value": false, "Status": "locked" },
+      "browser.send_pings": { "Value": false, "Status": "locked" },
+
+      "security.OCSP.enabled": { "Value": 0, "Status": "locked" },
+
+      "extensions.getAddons.cache.enabled": { "Value": false, "Status": "locked" },
+      "extensions.getAddons.showPane": { "Value": false, "Status": "locked" },
+      "extensions.htmlaboutaddons.recommendations.enabled": { "Value": false, "Status": "locked" },
+      "extensions.systemAddon.update.enabled": { "Value": false, "Status": "locked" },
+
+      "datareporting.policy.dataSubmissionEnabled": { "Value": false, "Status": "locked" },
+      "browser.ping-centre.telemetry": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.feeds.telemetry": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.telemetry": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.feeds.topsites": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.feeds.section.topstories": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.feeds.weatherfeed": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.discoverystream.enabled": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.showSponsored": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.showSponsoredTopSites": { "Value": false, "Status": "locked" },
+      "browser.newtabpage.activity-stream.newtabWallpapers.enabled": { "Value": false, "Status": "locked" },
+      "browser.newtab.preload": { "Value": false, "Status": "locked" },
+      "browser.topsites.contile.enabled": { "Value": false, "Status": "locked" },
+      "browser.urlbar.quicksuggest.enabled": { "Value": false, "Status": "locked" },
+      "browser.search.update": { "Value": false, "Status": "locked" },
+      "browser.ml.enable": { "Value": false, "Status": "locked" },
+      "browser.discovery.enabled": { "Value": false, "Status": "locked" },
+      "browser.crashReports.unsubmittedCheck.autoSubmit2": { "Value": false, "Status": "locked" }
     }
   }
 }

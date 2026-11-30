@@ -56,6 +56,7 @@ includes.chroot rather than as a second symlink authority.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import http.client
 import http.server
 import json
@@ -77,6 +78,7 @@ import deck_vitals  # noqa: E402  (DEC-PHASE12-049: same hostname/IP/vitals as t
 import gateway_probes  # noqa: E402  (DEC-PHASE13-047: the two operator-initiated probes behind POST, #94)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "healing"))
 import network_picture  # noqa: E402  (DEC-PHASE13-046: the same picture the Cockpit NETWORK panel draws, #93)
+import workbench_browser  # noqa: E402  (DEC-PHASE13-118: the Workbench's Firefox profile and window)
 
 # --- Where things are -------------------------------------------------------
 DEFAULT_ROOT = Path(os.environ.get("ORIONX_OSINT_ROOT", "/opt/orionx/osint"))
@@ -788,6 +790,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self._refuse_foreign():
             return
         path = self.path.split("?", 1)[0]
+        if path == "/api/whoami.json":
+            # DEC-PHASE13-117: constant-time identity, no sampling, no subprocess.
+            self._json({"decision": "DEC-PHASE12-043", "pid": os.getpid(),
+                        "port": self.server.server_address[1], "root": str(WEB_ROOT)})
+            return
         if path == "/api/status.json":
             self._json(build_status())
             return
@@ -889,11 +896,11 @@ def bind(root: Path, port: int, tries: int = PORT_TRIES):
 
 
 # ===========================================================================
-# One server per operator (UX-25)
+# One server per operator (UX-25, QA D3)
 # ===========================================================================
 # @decision DEC-PHASE12-087
 # @title One Workbench server per operator, discoverable, reused, stoppable
-# @status accepted
+# @status superseded
 # @rationale QA round 1 (UX-25). Every menu launch and every Cockpit "Run"
 #   bound a NEW server on the next port (8787..8794); the ninth died silently
 #   and nothing said how many were running or how to stop them. Now a running
@@ -901,7 +908,39 @@ def bind(root: Path, port: int, tries: int = PORT_TRIES):
 #   first asks that port whether it is really this server (GET
 #   /api/status.json, pid must match) and, if so, just opens the page there.
 #   `orionx-osint --status` says what is serving; `--stop` stops it. A stale
-#   file (server gone) is ignored and replaced.
+#   file (server gone) is ignored and replaced. Superseded by
+#   DEC-PHASE13-117: the HTTP probe was the liveness test, and it failed.
+#
+# @decision DEC-PHASE13-117
+# @title The single-instance authority is a kernel lock held for the server's lifetime, not an HTTP probe
+# @status accepted
+# @supersedes DEC-PHASE12-087
+# @rationale QA on the 1296c1b ISO (D3): servers on 8787, 8788 and 8789 all
+#   alive, each from a launch made while the previous one was serving, and the
+#   Orion Tools tile flapping RUNNING/STOPPED, once "not running" while two
+#   servers answered. Liveness was "does GET /api/status.json answer within
+#   1 s with my pid": that endpoint samples CPU for 0.15 s and, every 15 s,
+#   runs `orionx-optional status --json` in a subprocess, so on a busy VM a
+#   live server missed the deadline, the launch concluded "nobody is serving"
+#   and bound the next port — and the state file then named only the newest
+#   server. Two simultaneous launches could also both pass the probe check.
+#   Now the server holds an exclusive flock on
+#   $XDG_RUNTIME_DIR/orionx-osint.lock from before it binds until it exits
+#   (the kernel drops it on any death, so it cannot go stale). A launch that
+#   cannot take the lock is, by construction, not the first: it waits (up to
+#   10 s) for the holder to publish "port pid" in orionx-osint.port and hands
+#   the page to it. `--status` decides running / starting / stopped from the
+#   lock and the pid alone — no HTTP on the liveness path, so a slow server
+#   is "running", never "stopped" — and reports separately whether the
+#   cheap GET /api/whoami.json answered. The lock file is opened O_CLOEXEC so
+#   Firefox, spawned by the server, never inherits it. `--new` and `--once`
+#   take no lock and record nothing: an extra server on request is still
+#   possible, but it can never be mistaken for the operator's one.
+
+LIVE_WAIT_SECONDS = 10.0
+# --status exit codes: 0 running, 3 stopped (tools_data's contract), 4 starting.
+STATUS_RC = {"running": 0, "stopped": 3, "starting": 4}
+
 
 def state_file() -> Path:
     base = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
@@ -910,11 +949,77 @@ def state_file() -> Path:
     return Path(base) / "orionx-osint.port"
 
 
+def lock_file(state: Path | None = None) -> Path:
+    return (state or state_file()).with_name("orionx-osint.lock")
+
+
+def take_lock(path: Path) -> int | None:
+    """An fd holding the exclusive single-instance lock, or None if another
+    process holds it. OSError (unwritable runtime dir) propagates."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def lock_held(path: Path) -> bool:
+    """True when some process holds the lock. Takes and drops it otherwise —
+    a launcher that collides with that instant retries (claim_or_find)."""
+    try:
+        fd = take_lock(path)
+    except OSError:
+        return False
+    if fd is None:
+        return True
+    os.close(fd)
+    return False
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def read_state(path: Path | None = None) -> tuple[int, int] | None:
+    try:
+        port_s, pid_s = (path or state_file()).read_text(encoding="utf-8").split()[:2]
+        return int(port_s), int(pid_s)
+    except (OSError, ValueError):
+        return None
+
+
+def server_state(path: Path | None = None) -> dict:
+    """{"state": running|starting|stopped, "port", "pid"} from the lock and the
+    state file only. No HTTP: a busy server is still a running one."""
+    path = path or state_file()
+    for attempt in range(3):
+        if not lock_held(lock_file(path)):
+            return {"state": "stopped", "port": None, "pid": None}
+        rec = read_state(path)
+        if rec is not None and _pid_alive(rec[1]):
+            return {"state": "running", "port": rec[0], "pid": rec[1]}
+        # Held but unpublished: a server between lock and bind, or another
+        # status check holding the lock for an instant. Look again briefly.
+        if attempt < 2:
+            time.sleep(0.05)
+    return {"state": "starting", "port": None, "pid": None}
+
+
 def probe_server(port: int, timeout: float = 1.0) -> dict | None:
-    """The status a Workbench on this loopback port reports, or None."""
+    """What GET /api/whoami.json on this loopback port says, or None.
+    Informational only (--status "answering", --stop's wait); never liveness."""
     try:
         conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
-        conn.request("GET", "/api/status.json", headers={"Host": "%s:%d" % (HOST, port)})
+        conn.request("GET", "/api/whoami.json", headers={"Host": "%s:%d" % (HOST, port)})
         resp = conn.getresponse()
         data = resp.read()
         conn.close()
@@ -927,18 +1032,28 @@ def probe_server(port: int, timeout: float = 1.0) -> dict | None:
 
 
 def running_server(path: Path | None = None) -> dict | None:
-    """{"port", "pid", "root"} of the live recorded server, else None."""
+    """{"port", "pid"} of the operator's server when it is running, else None."""
+    st = server_state(path)
+    return {"port": st["port"], "pid": st["pid"]} if st["state"] == "running" else None
+
+
+def claim_or_find(path: Path | None = None, wait: float = LIVE_WAIT_SECONDS,
+                  sleep=time.sleep, clock=time.monotonic) -> tuple[int | None, dict | None]:
+    """(lock fd, None) when this process is to be the server; (None, live)
+    when one is already serving; (None, None) when a holder never published
+    a port within `wait` seconds."""
     path = path or state_file()
-    try:
-        port_s, pid_s = path.read_text(encoding="utf-8").split()[:2]
-        port, pid = int(port_s), int(pid_s)
-    except (OSError, ValueError):
-        return None
-    status = probe_server(port)
-    server = (status or {}).get("server") or {}
-    if status is None or server.get("pid") != pid:
-        return None
-    return {"port": port, "pid": pid, "root": server.get("root", "")}
+    deadline = clock() + wait
+    while True:
+        fd = take_lock(lock_file(path))
+        if fd is not None:
+            return fd, None
+        rec = read_state(path)
+        if rec is not None and _pid_alive(rec[1]):
+            return None, {"port": rec[0], "pid": rec[1]}
+        if clock() >= deadline:
+            return None, None
+        sleep(0.1)
 
 
 def record_server(port: int, path: Path | None = None) -> Path | None:
@@ -950,8 +1065,8 @@ def record_server(port: int, path: Path | None = None) -> Path | None:
         os.replace(tmp, path)
         return path
     except OSError as exc:
-        print("[orionx-osint] cannot record %s (%s); a second launch will start "
-              "a second server" % (path, exc), flush=True)
+        print("[orionx-osint] cannot record %s (%s); other launches will wait "
+              "for it and then give up" % (path, exc), flush=True)
         return None
 
 
@@ -1128,44 +1243,69 @@ def main(argv: list[str] | None = None) -> int:
         return run_check(root)
 
     if args.status or args.stop:
-        live = running_server()
+        st = server_state()
         if args.status:
+            who = probe_server(st["port"]) if st["state"] == "running" else None
             if args.json:
-                print(json.dumps({"running": live is not None, **(live or {}),
-                                  "url": page_url(live["port"], "") if live else None,
-                                  "state_file": str(state_file())}))
-            elif live:
-                print("Workbench: serving on :%d (pid %d) — %s   stop: orionx-osint --stop"
-                      % (live["port"], live["pid"], page_url(live["port"], "")))
+                print(json.dumps({
+                    "running": st["state"] == "running",
+                    "state": st["state"],
+                    "port": st["port"],
+                    "pid": st["pid"],
+                    "url": page_url(st["port"], "") if st["port"] else None,
+                    "answering": (who is not None) if st["state"] == "running" else None,
+                    "root": (who or {}).get("root", ""),
+                    "state_file": str(state_file()),
+                    "lock_file": str(lock_file()),
+                }))
+            elif st["state"] == "running":
+                print("Workbench: serving on :%d (pid %d) — %s%s   stop: orionx-osint --stop"
+                      % (st["port"], st["pid"], page_url(st["port"], ""),
+                         "" if who else "  (busy: did not answer within 1 s)"))
+            elif st["state"] == "starting":
+                print("Workbench: starting (lock held, no port published yet)")
             else:
                 print("Workbench: not running   start: orionx-osint")
-            return 0 if live else 3
-        if live is None:
-            print("Workbench: not running; nothing to stop")
-            return 0
+            return STATUS_RC[st["state"]]
+        if st["state"] != "running":
+            print("Workbench: not running; nothing to stop" if st["state"] == "stopped"
+                  else "Workbench: still starting; try again in a moment")
+            return 0 if st["state"] == "stopped" else 1
         try:
-            os.kill(live["pid"], signal.SIGTERM)
+            os.kill(st["pid"], signal.SIGTERM)
         except OSError as exc:
-            print("Workbench: cannot stop pid %d: %s" % (live["pid"], exc))
+            print("Workbench: cannot stop pid %d: %s" % (st["pid"], exc))
             return 1
-        for _ in range(20):
-            if probe_server(live["port"], timeout=0.25) is None:
-                print("Workbench: stopped (was :%d, pid %d)" % (live["port"], live["pid"]))
+        for _ in range(30):
+            if not lock_held(lock_file()):
+                print("Workbench: stopped (was :%d, pid %d)" % (st["port"], st["pid"]))
                 return 0
             time.sleep(0.1)
-        print("Workbench: pid %d did not stop within 2 s" % live["pid"])
+        print("Workbench: pid %d did not stop within 3 s" % st["pid"])
         return 1
 
+    lock_fd = None
     if not args.once and not args.new:
-        live = running_server()
-        if live is not None:
-            url = page_url(live["port"], args.page)
-            print("[orionx-osint] already serving on :%d (pid %d); opening %s"
-                  % (live["port"], live["pid"], url), flush=True)
-            print("[orionx-osint] stop it with: orionx-osint --stop", flush=True)
-            if not args.no_browser:
-                _open_browser(url)
-            return 0
+        try:
+            lock_fd, live = claim_or_find()
+        except OSError as exc:
+            live = None
+            print("[orionx-osint] cannot take the single-instance lock %s (%s); "
+                  "serving without it" % (lock_file(), exc), flush=True)
+        else:
+            if live is not None:
+                url = page_url(live["port"], args.page)
+                print("[orionx-osint] already serving on :%d (pid %d); opening %s"
+                      % (live["port"], live["pid"], url), flush=True)
+                print("[orionx-osint] stop it with: orionx-osint --stop", flush=True)
+                if not args.no_browser:
+                    _open_browser(url)
+                return 0
+            if lock_fd is None:
+                print("[orionx-osint] another orionx-osint holds %s but published no "
+                      "port within %.0f s. See `orionx-osint --status`."
+                      % (lock_file(), LIVE_WAIT_SECONDS), flush=True)
+                return 1
 
     if not (root / "index.html").is_file():
         sys.stderr.write(
@@ -1179,6 +1319,11 @@ def main(argv: list[str] | None = None) -> int:
     Handler.window = args.window
     httpd, port = bind(root, args.port)
     url = page_url(port, args.page)
+    # Publish the port the moment it is bound: a launch waiting on the lock
+    # should not also wait for the self-check below (it runs build_status).
+    # --new / --once servers are not the operator's one: they took no lock
+    # and publish no port (DEC-PHASE13-117).
+    recorded = record_server(port) if lock_fd is not None else None
     # flush=True throughout: stdout is block-buffered when this is piped to a
     # log, and a server whose "I am up" line only appears after it exits is a
     # server nobody can tell has started.
@@ -1201,7 +1346,6 @@ def main(argv: list[str] | None = None) -> int:
         httpd.server_close()
         return 0
 
-    recorded = record_server(port)
     signal.signal(signal.SIGTERM, _sigterm)     # --stop: clean exit, state file removed
     if not args.no_browser:
         threading.Thread(target=_open_browser, args=(url,), daemon=True).start()
@@ -1231,24 +1375,33 @@ def browser_argv(url: str, which=shutil.which, runtime_dir: str | None = None) -
       it (DNS rebinding was one). A dedicated profile under XDG_RUNTIME_DIR
       (tmpfs on the deck, gone at reboot) keeps the two worlds apart without
       touching the operator's browsing profile. xdg-open stays as the
-      fallback when firefox-esr is not installed.
+      fallback when firefox-esr is not installed. How that profile is
+      prepared and why --no-remote went: DEC-PHASE13-118.
     """
     ff = which("firefox-esr") or which("firefox")
     if ff:
-        base = runtime_dir or os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/orionx-{os.getuid()}"
-        return [ff, "--no-remote", "--profile", os.path.join(base, "orionx-workbench"), url]
+        return workbench_browser.firefox_argv(ff, workbench_browser.profile_dir(runtime_dir), url)
     return ["xdg-open", url]
 
 
 def _open_browser(url: str) -> None:
-    time.sleep(0.3)
     argv = browser_argv(url)
     try:
         if argv[0] != "xdg-open":
-            os.makedirs(os.path.dirname(argv[3]), exist_ok=True)
-            os.makedirs(argv[3], mode=0o700, exist_ok=True)
-            subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True)
+            profile = argv[argv.index("--profile") + 1]
+            owner = workbench_browser.prepare_profile(profile)
+            proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+            if owner is None:
+                # A new Firefox: its own pid owns the window once it maps.
+                owner = proc.pid
+            else:
+                # Handed off to the running Workbench: the client exits at once.
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+            workbench_browser.raise_window(owner)
             return
         if subprocess.call(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             return
