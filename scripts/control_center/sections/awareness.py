@@ -145,6 +145,15 @@ def _nebula_health(_v: dict) -> tuple[str, str]:
         return "running", _GREEN
     if state == "inactive":
         return "stopped — start it with: nebula start (or Orion Tools → Services)", _DIM
+    # QA (D4) on the v3.2.0 candidate: a start spends minutes "activating"
+    # (the model integrity check) and a stop passes through "deactivating";
+    # both were red here, so an ordinary start or stop published a CRITICAL
+    # "Nebula AI degraded" to the bus and R.A.I.N. They are under way, not
+    # broken: amber, and never announced (_maybe_alert alerts on red only).
+    if state == "activating":
+        return "starting — the model integrity check runs first (minutes)", _AMBER
+    if state == "deactivating":
+        return "stopping", _AMBER
     return f"{state} — start it with: nebula start; journalctl -u nebula-runtime", _RED
 
 
@@ -307,8 +316,9 @@ class _AwarenessWidget:
         if name not in _ALERTABLE:
             return
         # DEC-PHASE13-075: grey is "stopped on purpose" (nebula stop): not a
-        # degradation to announce, and its return is not a recovery.
-        healthy = color in (_GREEN, _DIM)
+        # degradation to announce, and its return is not a recovery. Amber is
+        # a start or stop under way (QA D4). Only red is a fault.
+        healthy = color != _RED
         prev = self._svc_prev.get(name)
         self._svc_prev[name] = healthy
         if prev is None:

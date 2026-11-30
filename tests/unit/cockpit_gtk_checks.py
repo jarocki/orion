@@ -632,6 +632,19 @@ t = pane_texts(dict(base, autonomy={"block_ip": "propose"}, proposed=[
     {"action": "block_ip", "target": "203.0.113.77", "ts": time.time() - 60, "count": 3, "level": "propose", "reason": "r", "event_id": "e1"}]))
 ck(any(d[5].startswith("SUGGESTED (1)") for d in t) and any(d[5].startswith("SOURCES (1, last 15 min)") for d in t)
    and any(d[5].startswith("192.168.4.57  CRIT") for d in t), "propose level (no approval waiting): SUGGESTED and SOURCES rows both fit")
+# QA (defect 6): IN FORCE read "block_ip → 203.0.113.9" while the approve
+# dialog said "block all traffic from …". One wording; the id is the tooltip.
+_act = {"id": "a7", "action": "block_ip", "target": "203.0.113.9", "applied_ts": time.time() - 30,
+        "expires_ts": time.time() + 3000}
+t = pane_texts(dict(base, autonomy={"block_ip": "confirm"}, active=[_act],
+                    pending=[{"id": "p8", "action": "kill_process", "target": "4242", "proposed_ts": time.time()}]))
+_txt = [d[5] for d in t]
+ck(any(x.startswith("block all traffic from 203.0.113.9") for x in _txt) and any(x == "kill process 4242" for x in _txt)
+   and not any("block_ip" in x or "kill_process" in x for x in _txt),
+   f"DEFENSIVE ACTIONS names actions in the approve dialog's words, never the engine id ({[x for x in _txt if '203' in x or '4242' in x]})")
+_row = next((d for d in t if d[5].startswith("block all traffic")), None)
+ck(_row is not None and cw.live_tooltip(_row[0] + 5, _row[1] - 4).startswith("block_ip → 203.0.113.9  ·  id a7"),
+   f"hovering the row shows the engine id ({cw.live_tooltip(_row[0] + 5, _row[1] - 4) if _row else None!r})")
 t = pane_texts({"readable": False, "pending": [], "active": [], "reason": "orionx-heald not publishing (snapshot 45 s old)"})
 ck(any(d[5].startswith("state unknown") for d in t) and any(d[5].startswith("SOURCES") for d in t),
    "stale snapshot: state unknown, and SOURCES still drawn")
@@ -667,6 +680,25 @@ ck(cw.toast_bar.get_child_revealed() and nb_h0 == nb_h1 and da_h0 == da_h1,
    f"a toast does not resize the tabs (notebook {nb_h0} -> {nb_h1} px, LIVE {da_h0} -> {da_h1} px)")
 ck(_th > 0 and _ty >= 0 and abs(_ty + _th - _wh) <= 1,
    f"the toast sits on the window's bottom edge (top {_ty}, height {_th}, window {_wh})")
+# QA (D1, v3.2.0 candidate): a 2-line error toast drawn from y=662 swallowed
+# clicks at y=543. GtkOverlay gives each overlay child an input window sized
+# from its preferred size (a wrapping label's height at its MINIMUM width) and
+# the toast was drawn at the bottom of it: measured here before the fix, a
+# 2-line toast's input window began 136 px above it, a long one's covered the
+# whole window. That input window must be exactly the toast (DEC-PHASE13-111).
+for _n in (0, 4, 12, 30, 2):
+    cw.toast_bar.notify("✗ toast " + "and more words " * _n, "error")
+    pump(0.8)
+    _drawn_top = (cw.toast_bar.get_child().translate_coordinates(cw, 0, 0) or (0, -1))[1]
+    _top = (cw.toast_bar.translate_coordinates(cw, 0, 0) or (0, -1))[1]
+    _h = cw.toast_bar.get_allocated_height()
+    _gw = cw.toast_bar.get_window()
+    _in = _gw.get_parent() if _gw is not None else None
+    _in_top = (_in.get_origin()[2] - cw.get_window().get_origin()[2]) if _in is not None else -1
+    _in_h = _in.get_height() if _in is not None else -1
+    ck(_in is not None and abs(_in_top - _top) <= 1 and abs(_in_h - _h) <= 1 and 0 <= _drawn_top - _top <= 6,
+       f"a click just above the toast reaches the page ({_n * 3 + 2} words: input window {_in_top}+{_in_h}, "
+       f"toast {_top}+{_h}, drawn from {_drawn_top})")
 cw.toast_bar.set_reveal_child(False)
 
 print("[keys: Ctrl+PgUp/PgDn reach GTK, Alt+N picks a tab, a stray q/Esc does not quit (UX-20, UX-47)]")
@@ -1385,9 +1417,11 @@ if start is not None:
     sens = HOME / ".config" / "orionx" / "sensors"
     ck(sens.exists() and sens.read_text() == "suricata=on\n", f"Start writes the request ({sens.read_text() if sens.exists() else 'absent'!r})")
     ck("Suricata: start requested" in cw.toast_bar._label.get_text(), f"and says it is a request ({cw.toast_bar._label.get_text()!r})")
-    ck(wait_for(lambda: any(isinstance(w, Gtk.Button) and w.get_label() == "Follow tier" for w in walk(tools_box)), 8.0),
+    ck(wait_for(lambda: any(isinstance(w, Gtk.Button) and w.get_label() == "Follow tier" and w.get_sensitive()
+                            and "Suricata" in (w.get_tooltip_text() or "") for w in walk(tools_box)), 8.0),
        "a manual override offers Follow tier")
-    fol = next(w for w in walk(tools_box) if isinstance(w, Gtk.Button) and w.get_label() == "Follow tier")
+    fol = next(w for w in walk(tools_box) if isinstance(w, Gtk.Button) and w.get_label() == "Follow tier"
+               and w.get_sensitive())
     fol.clicked()
     pump(0.3)
     ck(not sens.exists(), "Follow tier removes the override")
@@ -1420,11 +1454,84 @@ if start is not None:
     ck(len(sb) == 1 and not sb[0].get_sensitive(), "the asked-for Start is shown disabled (no second click invited)")
     # QEMU 2026-11-29: the first cut froze the tab here (it set Poller.busy,
     # the poller's own in-flight flag, so no collection ever ran again).
-    tpl = next(x for x in Poller.instances if id(x.owner) in _in_tools and x.collect is IR.collect_tools)
+    tpl = next(x for x in Poller.instances if id(x.owner) in _in_tools and x.collect is IR.collect_live)
     r0 = tpl.runs
     pump(5.0)
     ck(tpl.runs >= r0 + 2 and not tpl.busy,
-       f"while a sensor is STARTING… the tab re-reads every 2 s ({tpl.runs - r0} collections in 5 s)")
+       f"the sensor tiles re-read every 2 s ({tpl.runs - r0} collections in 5 s)")
+
+    # QA (defect 4): at 18:28:50 the sensors had stopped under a Tier 0
+    # header while the tiles still said "RUNNING · by Tier 1". With nothing
+    # pending the tiles must still follow the daemon within a few seconds.
+    IR.PD.request_sensor("suricata", None)
+    _st = {"ts": time.time(), "publish_every": 2.0, "tier": "1",
+           "sensors": {"suricata": {"source": "tier", "wanted": True, "active": True, "state": "active",
+                                    "capture_ifaces": ["eth0"]},
+                       "zeek": {"source": "tier", "wanted": True, "active": True, "state": "active",
+                                "capture_ifaces": ["eth0"]},
+                       "overrides_refused": ""}}
+    IR.PD.request_tier("1")
+    IR.PD.read_status = lambda *_a, **_k: dict(_st, ts=time.time())
+    ck(wait_for(lambda: "Suricata  RUNNING" in " | ".join(_tools_labels()), 8.0), "Tier 1: RUNNING")
+    IR.PD.request_tier("0")       # the drawer asks for Tier 0; the tile shows it under way
+    ck(wait_for(lambda: "Suricata  STOPPING…" in " | ".join(_tools_labels()), 6.0), "Tier 0 requested: STOPPING…")
+    _st = dict(_st, tier="0", sensors={k: {"source": "tier", "wanted": False, "active": False, "state": "inactive",
+                                         "capture_ifaces": []} for k in ("suricata", "zeek")})
+    _t0 = time.time()
+    ck(wait_for(lambda: "Suricata  STOPPED" in " | ".join(_tools_labels()), 6.0) and time.time() - _t0 <= 4.5,
+       f"the daemon stops the sensors: the tile says STOPPED within {time.time() - _t0:.1f} s (no click, no pending)")
+
+    # DEC-PHASE13-112 (QA defect 3): Start/Stop moved the buttons under the
+    # cursor, so a double-click undid the action. Every state draws the same
+    # buttons in the same places, and no tile changes size.
+    def _geom():
+        out = {}
+        for key, w in next(x.service_tiles for x in walk(tools_box) if hasattr(x, "service_tiles")).items():
+            r = w["row"]
+            x, y = r.translate_coordinates(tools_box, 0, 0) or (-1, -1)
+            out[key] = (x, y, r.get_allocated_width(), r.get_allocated_height())
+            for b in w["buttons"]:
+                bx, by = b.translate_coordinates(tools_box, 0, 0) or (-1, -1)
+                out[(bx, by, b.get_allocated_width(), b.get_allocated_height())] = b.get_label()
+        return out
+
+    def _sens(tier, src, wanted, state, active):
+        return {k: {"source": src, "wanted": wanted, "active": active, "state": state,
+                    "capture_ifaces": ["eth0"] if wanted else []} for k in ("suricata", "zeek")}
+
+    _states = [
+        ("RUNNING", "1", {}, dict(tier="1", sensors=_sens("1", "tier", True, "active", True))),
+        ("STARTING…", "1", {}, dict(tier="1", applying=True, sensors=_sens("1", "tier", True, "activating", False))),
+        ("STOPPED", "0", {}, dict(tier="0", sensors=_sens("0", "tier", False, "inactive", False))),
+        ("RUNNING", "0", {"suricata": True}, dict(tier="0", sensors=dict(
+            _sens("0", "tier", False, "inactive", False),
+            suricata={"source": "manual", "wanted": True, "active": True, "state": "active",
+                      "capture_ifaces": ["eth0"]}))),
+        ("UNKNOWN", "0", {}, dict(tier="0", ts=time.time() - 3600)),
+    ]
+    _seen = []
+    for word, tier, ov, st in _states:
+        IR.PD.request_tier(tier)
+        for n, on in ov.items():
+            IR.PD.request_sensor(n, on)
+        _st = dict({"ts": time.time(), "publish_every": 2.0, "sensors": {}}, **st)
+        _fixed_ts = "ts" in st
+        IR.PD.read_status = (lambda s=_st, f=_fixed_ts: (lambda *_a, **_k: s if f else dict(s, ts=time.time())))()
+        tpl.kick()
+        ok = wait_for(lambda w=word: f"Suricata  {w}" in " | ".join(_tools_labels()), 6.0)
+        pump(0.5)
+        _seen.append((word, ok, _geom()))
+    _g0 = _seen[0][2]
+    ck(all(ok for _w, ok, _g in _seen), f"the tile reached every state ({[(w, ok) for w, ok, _g in _seen]})")
+    ck(all(g == _g0 for _w, _ok, g in _seen),
+       "every sensor and service button keeps its place, size and action, and no tile resizes, across "
+       f"RUNNING, STARTING…, STOPPED, a manual override and UNKNOWN "
+       f"({[(w, sorted(set(g.items()) ^ set(_g0.items()), key=str)[:4]) for w, _ok, g in _seen if g != _g0]})")
+    _labels = sorted(v for k, v in _g0.items() if isinstance(v, str))
+    ck(_labels.count("Start") == 3 and _labels.count("Follow tier") == 2 and _labels.count("Open") == 1,
+       f"three fixed slots per sensor, two per service ({_labels})")
+    _bw = sorted({k[2] for k in _g0 if isinstance(k, tuple)})
+    ck(len(_bw) == 1, f"every sensor and service button is the same width ({_bw})")
     IR.PD.read_status = _real_status
     IR.PD.request_sensor("suricata", None)
 
