@@ -25,7 +25,7 @@ hardware evidence in one command. After the first deck test, Suricata and
 Zeek run on any connected interface at Tier 1 and 2 and have Start/Stop
 switches, every Orion Tools entry shows its status and its switches,
 `nebula stop` frees the model's memory, and the header opens the Attack Map
-and the Workbench. After the second deck test, tiering survives an account rename in the first-boot wizard, the wizard's questions are no longer covered by kernel messages, the boot menu names its persistence modes, the Network tab carries the whole This network picture, the Workbench filters work, and a UI review for analyst use made selection, approval, posture changes and alarms safer. gomuks and the `orionx-control-center` launcher are
+and the Workbench. After the second deck test, tiering survives an account rename in the first-boot wizard, the wizard's questions are no longer covered by kernel messages, the boot menu names its persistence modes, the Network tab carries the whole This network picture, the Workbench filters work, and a UI review for analyst use made selection, approval, posture changes and alarms safer. QA on the CI image then fixed encrypted persistence (it never unlocked), Firefox's background traffic, and the Cockpit's false "not enforced" alarms. gomuks and the `orionx-control-center` launcher are
 removed. CI builds and gates the ISO from the tag, the owner
 signs (DEC-PHASE13-029).
 
@@ -211,6 +211,61 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   catalogue at runtime, so the two surfaces cannot drift.
 
 ### Fixed
+
+- **The "encrypted persistence" entry booted amnesic without a word
+  (DEC-PHASE13-104).** live-boot needs cryptsetup, its askpass and dm-crypt in
+  the initramfs and silently drops the request without them; the image had no
+  `cryptsetup-initramfs`. It now does (+1.1 MB initrd). The passphrase prompt
+  shows on the screen (and on serial when a serial port exists), and the Phoenix
+  splash script, which called functions plymouth does not have, draws the prompt
+  again. If encryption was asked for and nothing unlocked, the first-boot wizard
+  says the session is amnesic.
+- **Firefox contacted Mozilla and Google on its own, even at Tier 2
+  (DEC-PHASE13-116).** Opening the Workbench fetched updates, Safe Browsing
+  lists, remote settings, push, geolocation, studies, the OpenH264 codec and
+  DNS over HTTPS: 16 hosts and 36.9 MB in 5 idle minutes in a trixie
+  container, and none afterwards. Enterprise policies and locked preferences now
+  apply to every Firefox on the deck; pages opened on purpose still load. The
+  cost: no Safe Browsing, OCSP, DRM video, geolocation or Translations.
+- **One Workbench server and one tab (DEC-PHASE13-117/118).** Each launch
+  after Firefox closed started another server (8787, 8788, 8789), and a busy
+  server read as stopped; every Open added a tab and Firefox offered to restore
+  the session. The server holds a lock for its life, launches reuse it, the
+  Workbench opens in one reused tab, keeps its cache in memory, and comes to the
+  front.
+- **False "Tier 1 NOT enforced" on a healthy deck (DEC-PHASE13-109).**
+  `orionx-postured` wrote its status every 30 s and the Cockpit called it stale
+  after 30 s. It now writes every 2 s and says so; one rule (20 s) decides
+  staleness everywhere.
+- **"IDS DOWN" during a normal start, in a toast that never cleared
+  (DEC-PHASE13-110).** A tier being applied reads "IDS STARTING" in amber; a
+  warning toast that clears is replaced by "(resolved)".
+- **Toasts swallowed clicks up to 220 px above them (DEC-PHASE13-111)**, so
+  Dismiss and Retry looked dead after a failed install.
+- **Sensor and service buttons moved under the cursor (DEC-PHASE13-112).**
+  Every tile keeps the same buttons in the same places in every state (a button
+  that does not apply is greyed, with the reason on hover), updates in place and
+  follows the deck every 2 s. Starting or stopping Nebula never raises an alarm.
+- **The first-boot wizard's summary vanished within 2 s (DEC-PHASE13-105).** It
+  now waits for Enter (or 30 s) before the desktop starts; console text is
+  ASCII and a timed-out prompt ends its line.
+- **Power-off waited for "remove the live-medium … press ENTER" on the serial
+  console (DEC-PHASE13-106)**; the menus carry `noeject`.
+- **Firewall drop logging flooded the screen and serial console
+  (DEC-PHASE13-107).** It is budgeted per source (25/s) and overall (100/s) at
+  debug level; every packet is still dropped and the scan detector still sees
+  scans.
+- **The This network picture claimed "no connections" when it ran out of
+  time**; it now says the read was incomplete, calls an installed Zeek "not
+  running" rather than "absent", and "Open the page" keeps the window.
+- **Also:** the optional-tools panel no longer reflows the grid and keeps each
+  tool's log; a network failure is named as the cause; `dig` is found; the Mesh
+  tab says "not joined" instead of blaming a timer; with Settings open the keys
+  drive the drawer, not LIVE behind it; the tier radio moves only after
+  confirmation; the verdict holds resource levels like the bus alarm;
+  DEFENSIVE ACTIONS and consent events use plain words; the failsafe entry
+  drops `splash`; the GRUB highlight is white on red (7.8:1); persistence
+  partitions are hidden from the desktop.
 
 - **After the first-boot wizard renamed the account, the threat-posture tier
   and the sensor Start/Stop did nothing (DEC-PHASE13-076).** The deck stayed at
