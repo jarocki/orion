@@ -43,3 +43,15 @@ def heading(markup: str) -> Gtk.Label:
     label.set_halign(Gtk.Align.START)
     label.get_style_context().add_class(HEADING)
     return label
+
+
+def selectable(label: Gtk.Label, on: bool = True) -> Gtk.Label:
+    """Let the operator select and copy a label's text without the label
+    taking keyboard focus. QA (N7) on the v3.2.0 candidate: a selectable label
+    that GTK focused when its tab opened drew a text caret ("|1.00",
+    "|Runtime", "|default route"). Mouse selection and the right-click Copy
+    still work; Tab no longer stops on read-only text."""
+    label.set_selectable(on)
+    if on:
+        label.set_can_focus(False)
+    return label

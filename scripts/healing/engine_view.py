@@ -92,7 +92,12 @@ def consent_event(cls: str, old: str, new: str) -> tuple[str, str]:
     """(severity, message) for one consent change; autonomous acts without asking -> warning."""
     sev = "warning" if new == "autonomous" else "notice"
     tail = " (acts WITHOUT asking)" if new == "autonomous" else ""
-    return sev, f"Auto-healing consent: {cls} {old} → {new}{tail}"
+    # QA (H) on the v3.2.0 candidate: the stream read "block_ip off → confirm".
+    # The class in plain words (Playbook.label, F17) first; the id stays in
+    # brackets because it is what `orionx-heal autonomy CLASS` takes.
+    pb = healing_lib.PLAYBOOKS.get(cls)
+    what = f"{pb.label} ({cls})" if pb is not None and pb.label else cls
+    return sev, f"Auto-healing consent: {what} {old} → {new}{tail}"
 
 
 def boot_event(on: bool, rc: int) -> tuple[str, str]:

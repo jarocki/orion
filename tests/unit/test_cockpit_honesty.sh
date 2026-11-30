@@ -150,7 +150,10 @@ ck(heal["readable"] and [(p["action"], p["target"], p["count"], p["event_id"]) f
    == [("block_ip", "203.0.113.9", 2, "ab12cd34ef56ab79")], f"healing_actions carries heald's proposals: {heal['proposed']}")
 ck(heal["autonomy"]["block_ip"] == "propose" and heal["autonomy"]["isolate_node"] == "off", "and heald's consent levels")
 t = texts(L.actions_pane(heal, None, now))
-ck(any(x.startswith("SUGGESTED (1): block_ip → 203.0.113.9 ×2") for x in t), f"SUGGESTED row drawn from the snapshot: {t}")
+ck(any(x.startswith("SUGGESTED (1): block all traffic from 203.0.113.9 ×2") for x in t), f"SUGGESTED row drawn from the snapshot, in plain words (DEC-PHASE13-113): {t}")
+_rows = L.actions_pane(heal, None, now)
+ck(any(r["tip"].startswith("block_ip → 203.0.113.9") for r in _rows) and not any("block_ip →" in r["text"] for r in _rows),
+   "the engine id is in the row's tooltip, not its text")
 ck("run: sudo orionx-heal run block_ip --target 203.0.113.9" in t, "with the one command that acts on it")
 src = (root/"scripts/cockpit/cockpit_lib.py").read_text()
 ck("KIND_PROPOSED" not in src and "chain.jsonl" not in src, "the Cockpit never reads the chain itself (DEC-PHASE12-065)")

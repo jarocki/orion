@@ -51,7 +51,6 @@ import deck_vitals as V  # noqa: E402
 
 POSTURE_STATUS = Path("/run/orionx/posture-status.json")
 EXPORT_DIR = Path.home() / "Captures"        # where `orionx-capture export` lands
-STATUS_STALE_S = 60                          # postured rewrites it every few seconds
 MESH_IFACES = {"wg0"}                        # the Mesh tab owns these
 # Fallback devices the kernel creates whenever a tunnel module loads. They are
 # never configured and carry nothing; listing them buried the real interfaces.
@@ -135,8 +134,11 @@ def capture_state(status_path: Path = POSTURE_STATUS, now: float | None = None) 
         status = json.loads(text)
     except ValueError:
         return {"known": False, "captures": [], "reason": f"{status_path} is not valid JSON"}
-    age = now - float(status.get("ts") or 0)
-    if age > STATUS_STALE_S:
+    from . import posture_data  # noqa: PLC0415  (DEC-PHASE13-109: the one staleness rule)
+    if not isinstance(status, dict) or not posture_data.is_fresh(status, now):
+        age = posture_data.status_age(status, now) if isinstance(status, dict) else None
+        if age is None:
+            return {"known": False, "captures": [], "reason": f"{status_path} carries no timestamp"}
         return {"known": False, "captures": [],
                 "reason": f"orionx-postured last wrote its status {age:.0f}s ago — "
                           "capture state may be out of date"}

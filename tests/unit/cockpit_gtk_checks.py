@@ -176,8 +176,11 @@ ck(aw._radios["1"].get_active() and not aw._radios["2"].get_active() and req.rea
    "Cancel puts the radio back on Tier 1 and writes nothing")
 ck(any("unchanged: still Tier 1" in m for _l, m in TOASTS[n0:]), f"and says nothing changed ({TOASTS[n0:]})")
 asked.clear()
+_during = []
+aw.confirm_tier = lambda t, q: (asked.append((t, q)), _during.append(aw._radios["1"].get_active()), False)[2]
 aw._radios["0"].set_active(True)
 pump(0.2)
+ck(_during == [True], f"while the question is open the radio stays on the tier in force (QA N8) ({_during})")
 ck(asked and asked[-1][0] == "0" and "Suricata and Zeek stop; nothing detects intrusions" in asked[-1][1]
    and aw._radios["1"].get_active() and req.read_text() == "1\n", "Tier 0 asks first too; Cancel keeps Tier 1")
 from gi.repository import Gdk  # noqa: E402
@@ -252,6 +255,31 @@ n0 = len(TOASTS)
 aw._on_rain_test(None)
 wait_for(lambda: any("not installed" in m for _l, m in TOASTS[n0:]))
 ck(any("not installed" in m for _l, m in TOASTS[n0:]), "missing orionx-rain -> 'not installed'")
+
+print("[settings drawer: a starting IDS is not IDS DOWN; a cleared warning withdraws its toast (DEC-PHASE13-110)]")
+_real_rs = SDR.P.read_status
+_ok1 = {"tier": "1", "publish_every": 2.0, "ids_expected": True, "rules_usable": True, "ids_active": True,
+        "sensors": {"suricata": {"wanted": True, "state": "active", "capture_ifaces": ["eth0"]}}}
+_seq = {"st": dict(_ok1, ids_active=False, applying=True,
+                   sensors={"suricata": {"wanted": True, "state": "activating", "capture_ifaces": ["eth0"]}})}
+SDR.P.read_status = lambda *_a, **_k: dict(_seq["st"], ts=time.time())
+aw._requested, aw._requested_at, aw._announced, aw._warned = "1", time.time() - 1, False, ""
+n0 = len(TOASTS)
+aw._posture_tick()
+ck(len(TOASTS) == n0 and "IDS DOWN" not in aw._posture_status.get_text() and "starting" in aw._posture_status.get_text(),
+   f"while the daemon starts the IDS: no toast, and it says starting ({aw._posture_status.get_text()!r})")
+_seq["st"] = dict(_ok1, ids_active=False, sensors={"suricata": {"wanted": True, "state": "failed",
+                                                                "capture_ifaces": ["eth0"]}})
+aw._posture_tick()
+ck(TOASTS[-1][0] == "error" and "IDS DOWN" in TOASTS[-1][1], f"a real failure is toasted as an error ({TOASTS[-1]})")
+_seq["st"] = _ok1
+aw._posture_tick()
+ck(TOASTS[-1][0] == "ok" and TOASTS[-1][1].endswith("(resolved)") and "enforced" in TOASTS[-1][1],
+   f"when it clears, the warning is replaced by the resolved line ({TOASTS[-1]})")
+n1 = len(TOASTS)
+aw._posture_tick()
+ck(len(TOASTS) == n1, "and only once")
+SDR.P.read_status = _real_rs
 
 print("[settings drawer: R.A.I.N. settings go through rain_lib and toast (UX-13)]")
 n0 = len(TOASTS)
@@ -632,6 +660,19 @@ t = pane_texts(dict(base, autonomy={"block_ip": "propose"}, proposed=[
     {"action": "block_ip", "target": "203.0.113.77", "ts": time.time() - 60, "count": 3, "level": "propose", "reason": "r", "event_id": "e1"}]))
 ck(any(d[5].startswith("SUGGESTED (1)") for d in t) and any(d[5].startswith("SOURCES (1, last 15 min)") for d in t)
    and any(d[5].startswith("192.168.4.57  CRIT") for d in t), "propose level (no approval waiting): SUGGESTED and SOURCES rows both fit")
+# QA (defect 6): IN FORCE read "block_ip → 203.0.113.9" while the approve
+# dialog said "block all traffic from …". One wording; the id is the tooltip.
+_act = {"id": "a7", "action": "block_ip", "target": "203.0.113.9", "applied_ts": time.time() - 30,
+        "expires_ts": time.time() + 3000}
+t = pane_texts(dict(base, autonomy={"block_ip": "confirm"}, active=[_act],
+                    pending=[{"id": "p8", "action": "kill_process", "target": "4242", "proposed_ts": time.time()}]))
+_txt = [d[5] for d in t]
+ck(any(x.startswith("block all traffic from 203.0.113.9") for x in _txt) and any(x == "kill process 4242" for x in _txt)
+   and not any("block_ip" in x or "kill_process" in x for x in _txt),
+   f"DEFENSIVE ACTIONS names actions in the approve dialog's words, never the engine id ({[x for x in _txt if '203' in x or '4242' in x]})")
+_row = next((d for d in t if d[5].startswith("block all traffic")), None)
+ck(_row is not None and cw.live_tooltip(_row[0] + 5, _row[1] - 4).startswith("block_ip → 203.0.113.9  ·  id a7"),
+   f"hovering the row shows the engine id ({cw.live_tooltip(_row[0] + 5, _row[1] - 4) if _row else None!r})")
 t = pane_texts({"readable": False, "pending": [], "active": [], "reason": "orionx-heald not publishing (snapshot 45 s old)"})
 ck(any(d[5].startswith("state unknown") for d in t) and any(d[5].startswith("SOURCES") for d in t),
    "stale snapshot: state unknown, and SOURCES still drawn")
@@ -667,6 +708,34 @@ ck(cw.toast_bar.get_child_revealed() and nb_h0 == nb_h1 and da_h0 == da_h1,
    f"a toast does not resize the tabs (notebook {nb_h0} -> {nb_h1} px, LIVE {da_h0} -> {da_h1} px)")
 ck(_th > 0 and _ty >= 0 and abs(_ty + _th - _wh) <= 1,
    f"the toast sits on the window's bottom edge (top {_ty}, height {_th}, window {_wh})")
+# QA (D1, v3.2.0 candidate): a 2-line error toast drawn from y=662 swallowed
+# clicks at y=543. GtkOverlay gives each overlay child an input window sized
+# from its preferred size (a wrapping label's height at its MINIMUM width) and
+# the toast was drawn at the bottom of it: measured here before the fix, a
+# 2-line toast's input window began 136 px above it, a long one's covered the
+# whole window. That input window must be exactly the toast (DEC-PHASE13-111).
+for _n in (0, 4, 12, 30, 2):
+    cw.toast_bar.notify("✗ toast " + "and more words " * _n, "error")
+    pump(0.8)
+    _drawn_top = (cw.toast_bar.get_child().translate_coordinates(cw, 0, 0) or (0, -1))[1]
+    _top = (cw.toast_bar.translate_coordinates(cw, 0, 0) or (0, -1))[1]
+    _h = cw.toast_bar.get_allocated_height()
+    _gw = cw.toast_bar.get_window()
+    _in = _gw.get_parent() if _gw is not None else None
+    _in_top = (_in.get_origin()[2] - cw.get_window().get_origin()[2]) if _in is not None else -1
+    _in_h = _in.get_height() if _in is not None else -1
+    ck(_in is not None and abs(_in_top - _top) <= 1 and abs(_in_h - _h) <= 1 and 0 <= _drawn_top - _top <= 6,
+       f"a click just above the toast reaches the page ({_n * 3 + 2} words: input window {_in_top}+{_in_h}, "
+       f"toast {_top}+{_h}, drawn from {_drawn_top})")
+cw.toast_bar.notify("✗ Tier 1 selected but IDS DOWN", "error")
+cw.toast_bar.resolve("✗ Tier 1 selected but IDS DOWN", "✓ Tier 1 enforced (resolved)")
+ck(cw.toast_bar._label.get_text() == "✓ Tier 1 enforced (resolved)",
+   "a resolved warning replaces its own toast (DEC-PHASE13-110)")
+cw.toast_bar.notify("✗ something newer", "error")
+cw.toast_bar.resolve("✗ Tier 1 selected but IDS DOWN", "✓ Tier 1 enforced (resolved)")
+ck(cw.toast_bar._label.get_text() == "✗ something newer"
+   and "✓ Tier 1 enforced (resolved)" in (HOME / ".cache" / "orionx" / "cockpit.log").read_text(),
+   "but never a newer toast; the resolution is still logged")
 cw.toast_bar.set_reveal_child(False)
 
 print("[keys: Ctrl+PgUp/PgDn reach GTK, Alt+N picks a tab, a stray q/Esc does not quit (UX-20, UX-47)]")
@@ -695,6 +764,34 @@ cw._on_key(None, _Key("Escape"))
 ck(not quits, "plain q and Esc do not quit the live view")
 cw._on_key(None, _Key("q", C_))
 ck(len(quits) == 1, "Ctrl+Q quits")
+
+# QA (N2) on the v3.2.0 candidate: with the drawer out over LIVE, Down moved
+# the stream selection behind it and the posture radios never got the key.
+cw.nb.set_current_page(0)
+pump(0.2)
+cw.show_settings(True)
+pump(0.6)
+_asked_tier = []
+_real_ct = cw.settings.confirm_tier
+cw.settings.confirm_tier = lambda tier, _text: (_asked_tier.append(tier), False)[1]
+_sel0, _drill0 = cw.view.sel_key, cw.view.drill
+_req0 = cw.settings._requested
+cw.settings._radios[_req0].grab_focus()
+pump(0.2)
+ck(cw._on_key(None, _Key("Down")) is False and cw._on_key(None, _Key("a")) is False,
+   "with the drawer out, LIVE's keys (Down, a) are left to the drawer")
+_kev = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+_kev.key.keyval = Gdk.KEY_Down
+_kev.key.window = cw.get_window()
+cw.emit("key-press-event", _kev)
+pump(0.4)
+ck(cw.view.sel_key == _sel0 and cw.view.drill == _drill0 and (_asked_tier or cw.get_focus() is not cw.settings._radios[_req0]),
+   f"Down reaches the posture radios (moved focus/asked {_asked_tier}), not the stream behind the drawer")
+ck(cw.settings._requested == _req0 and cw.settings._radios[_req0].get_active(),
+   "a cancelled confirmation leaves the radio on the tier in force (N8)")
+cw.settings.confirm_tier = _real_ct
+cw.show_settings(False)
+pump(0.3)
 
 # --tab must land on the tab: GtkNotebook ignores set_current_page for a page
 # that is not visible yet, so selecting in __init__ left every --tab on LIVE.
@@ -886,10 +983,20 @@ cw.systems = dict(cw.systems, FIREWALL=True)
 cw.heal = dict(cw.heal, pending=[{"id": "p1", "action": "block_ip", "target": "203.0.113.9", "proposed_ts": now_}])
 ck(cw.verdict()[:3] == ("ACTION NEEDED", "1 approval waiting", CK.L.AMBER), f"an approval waiting: ACTION NEEDED, amber ({cw.verdict()[:2]})")
 cw.heal = dict(cw.heal, pending=[])
-cw.vitals = dict(cw.vitals, cpu_pct=91.0)
+# QA (N6): the verdict grades the HELD levels (deck_vitals.Crossings: the bus
+# alarm's sustain window and hysteresis), not one CPU sample.
+cw.vitals = dict(cw.vitals, cpu_pct=99.0)
+cw.crossings.update({"cpu": 99.0}, 1000.0)
+ck(cw.verdict()[0] == "NOMINAL", f"one 99% CPU sample does not move the verdict ({cw.verdict()[:2]})")
+cw.crossings.update({"cpu": 99.0}, 1061.0)
+ck(cw.verdict()[0] == "DEGRADED", f"a minute of it does ({cw.verdict()[:2]})")
+cw.crossings.update({"cpu": 92.0}, 1062.0)
+ck(cw.verdict()[0] == "DEGRADED", f"and it clears only 5 points under the line, not at 94.9 ({cw.verdict()[:2]})")
 cw.tasks = [{"name": "install clamav", "step": "apt-get", "n": 2, "m": 5, "frac": 0.4, "age": 5}]
-ck(cw.verdict()[:2] == ("BUSY", "cpu 91% · installing clamav"), f"CPU amber while installing: BUSY, not WATCH ({cw.verdict()[:2]})")
+cw.vitals = dict(cw.vitals, cpu_pct=92.0)
+ck(cw.verdict()[:2] == ("BUSY", "cpu 92% · installing clamav"), f"CPU red while installing: BUSY, not DEGRADED ({cw.verdict()[:2]})")
 cw.tasks, cw.vitals = [], dict(cw.vitals, cpu_pct=10.0)
+cw.crossings.update({"cpu": 10.0}, 1063.0)
 # QEMU, 2026-11-29: daemon enforcing Tier 0, request file says 1.
 cw.posture_status = {"ts": now_, "tier": "0", "ids_expected": False, "ids_active": False, "rules_usable": True}
 cw.posture_req_at = now_ - 2
@@ -1270,6 +1377,58 @@ ck(P._detail_frame.get_visible() and reason in (P.d_outcome.get_tooltip_text() o
    and P.d_logstack.get_visible_child_name() == "log",
    "and selecting the tool again shows the failure text and its log")
 P.dismiss()
+pump(0.3)
+
+print("[tools tab: the run panel moves nothing (QA round 1 on the v3.2.0 candidate, DEC-PHASE13-112)]")
+
+
+def _grid_pos():
+    return {g: (w.translate_coordinates(P.box, 0, 0) or (-1, -1)) for g, w in P._groups.items()}
+
+
+_g_closed = _grid_pos()
+P._select("geoip")
+pump(0.5)
+_g_open = _grid_pos()
+P.dismiss()
+pump(0.5)
+ck(_g_closed == _g_open == _grid_pos(),
+   f"opening and dismissing the panel does not reflow the tool grid ({_g_closed} / {_g_open})")
+ck(P._placeholder.get_visible() and not P._detail_frame.get_visible(), "the panel's column says what goes there")
+# GeoIP runs after DuckDB: DuckDB's log is still there (QA: "no output from this
+# Cockpit for this tool" for every tool but the last).
+ok_geo = WORK / "fake-helper-geo.sh"
+ok_geo.write_text("#!/bin/sh\necho 'PROGRESS 1/1 run installer'\necho '| geoip fetched'\n"
+                  "echo 'RESULT ok Geoip installed'\nexit 0\n")
+ok_geo.chmod(0o755)
+P.start(next(t for t in OPT_STATUS["tools"] if t["id"] == "geoip"), "install", argv=[str(ok_geo)])
+ck(wait_for(lambda: P.running is None, 5.0), "a second tool's run ends")
+P._select("duckdb")
+pump(0.3)
+_dl = P.d_log.get_buffer().get_text(*P.d_log.get_buffer().get_bounds(), False)
+ck(P.d_logstack.get_visible_child_name() == "log" and "Unable to locate package duckdb-cli" in _dl
+   and "geoip fetched" not in _dl, f"each tool keeps its own log for the session ({_dl[-60:]!r})")
+ck(not P.d_button.get_visible() or P.d_button.get_label() != "Details", "the panel draws no Details button")
+
+
+def _rows():
+    return [(w.translate_coordinates(P._detail_frame, 0, 0) or (-1, -1))[1]
+            for w in (P.d_bar, P.d_logstack, P.d_logpath)]
+
+
+P.outcomes["duckdb"] = ("✗ short", "error")
+_saved_status = P.status
+P._show_detail()
+pump(0.3)
+_r1 = _rows()
+P.outcomes["duckdb"] = ("✗ " + "a much longer failure that wraps over several lines " * 4, "error")
+P.status = dict(P.status, tools=[dict(t, blurb=("x " * 200) if t["id"] == "duckdb" else t.get("blurb", ""))
+                                 for t in P.status.get("tools") or []])
+P._show_detail()
+pump(0.3)
+ck(_r1 == _rows(), f"the bar, log and log path stay put whatever the blurb and outcome say ({_r1} vs {_rows()})")
+P.status = _saved_status
+P.dismiss()
 
 print("[tools tab: at Tier 2 installs say so and ask first; never blocked (F6, DEC-PHASE13-098)]")
 _real_offdeck = OPTM.PD.read_offdeck_posture
@@ -1385,9 +1544,11 @@ if start is not None:
     sens = HOME / ".config" / "orionx" / "sensors"
     ck(sens.exists() and sens.read_text() == "suricata=on\n", f"Start writes the request ({sens.read_text() if sens.exists() else 'absent'!r})")
     ck("Suricata: start requested" in cw.toast_bar._label.get_text(), f"and says it is a request ({cw.toast_bar._label.get_text()!r})")
-    ck(wait_for(lambda: any(isinstance(w, Gtk.Button) and w.get_label() == "Follow tier" for w in walk(tools_box)), 8.0),
+    ck(wait_for(lambda: any(isinstance(w, Gtk.Button) and w.get_label() == "Follow tier" and w.get_sensitive()
+                            and "Suricata" in (w.get_tooltip_text() or "") for w in walk(tools_box)), 8.0),
        "a manual override offers Follow tier")
-    fol = next(w for w in walk(tools_box) if isinstance(w, Gtk.Button) and w.get_label() == "Follow tier")
+    fol = next(w for w in walk(tools_box) if isinstance(w, Gtk.Button) and w.get_label() == "Follow tier"
+               and w.get_sensitive())
     fol.clicked()
     pump(0.3)
     ck(not sens.exists(), "Follow tier removes the override")
@@ -1420,11 +1581,84 @@ if start is not None:
     ck(len(sb) == 1 and not sb[0].get_sensitive(), "the asked-for Start is shown disabled (no second click invited)")
     # QEMU 2026-11-29: the first cut froze the tab here (it set Poller.busy,
     # the poller's own in-flight flag, so no collection ever ran again).
-    tpl = next(x for x in Poller.instances if id(x.owner) in _in_tools and x.collect is IR.collect_tools)
+    tpl = next(x for x in Poller.instances if id(x.owner) in _in_tools and x.collect is IR.collect_live)
     r0 = tpl.runs
     pump(5.0)
     ck(tpl.runs >= r0 + 2 and not tpl.busy,
-       f"while a sensor is STARTING… the tab re-reads every 2 s ({tpl.runs - r0} collections in 5 s)")
+       f"the sensor tiles re-read every 2 s ({tpl.runs - r0} collections in 5 s)")
+
+    # QA (defect 4): at 18:28:50 the sensors had stopped under a Tier 0
+    # header while the tiles still said "RUNNING · by Tier 1". With nothing
+    # pending the tiles must still follow the daemon within a few seconds.
+    IR.PD.request_sensor("suricata", None)
+    _st = {"ts": time.time(), "publish_every": 2.0, "tier": "1",
+           "sensors": {"suricata": {"source": "tier", "wanted": True, "active": True, "state": "active",
+                                    "capture_ifaces": ["eth0"]},
+                       "zeek": {"source": "tier", "wanted": True, "active": True, "state": "active",
+                                "capture_ifaces": ["eth0"]},
+                       "overrides_refused": ""}}
+    IR.PD.request_tier("1")
+    IR.PD.read_status = lambda *_a, **_k: dict(_st, ts=time.time())
+    ck(wait_for(lambda: "Suricata  RUNNING" in " | ".join(_tools_labels()), 8.0), "Tier 1: RUNNING")
+    IR.PD.request_tier("0")       # the drawer asks for Tier 0; the tile shows it under way
+    ck(wait_for(lambda: "Suricata  STOPPING…" in " | ".join(_tools_labels()), 6.0), "Tier 0 requested: STOPPING…")
+    _st = dict(_st, tier="0", sensors={k: {"source": "tier", "wanted": False, "active": False, "state": "inactive",
+                                         "capture_ifaces": []} for k in ("suricata", "zeek")})
+    _t0 = time.time()
+    ck(wait_for(lambda: "Suricata  STOPPED" in " | ".join(_tools_labels()), 6.0) and time.time() - _t0 <= 4.5,
+       f"the daemon stops the sensors: the tile says STOPPED within {time.time() - _t0:.1f} s (no click, no pending)")
+
+    # DEC-PHASE13-112 (QA defect 3): Start/Stop moved the buttons under the
+    # cursor, so a double-click undid the action. Every state draws the same
+    # buttons in the same places, and no tile changes size.
+    def _geom():
+        out = {}
+        for key, w in next(x.service_tiles for x in walk(tools_box) if hasattr(x, "service_tiles")).items():
+            r = w["row"]
+            x, y = r.translate_coordinates(tools_box, 0, 0) or (-1, -1)
+            out[key] = (x, y, r.get_allocated_width(), r.get_allocated_height())
+            for b in w["buttons"]:
+                bx, by = b.translate_coordinates(tools_box, 0, 0) or (-1, -1)
+                out[(bx, by, b.get_allocated_width(), b.get_allocated_height())] = b.get_label()
+        return out
+
+    def _sens(tier, src, wanted, state, active):
+        return {k: {"source": src, "wanted": wanted, "active": active, "state": state,
+                    "capture_ifaces": ["eth0"] if wanted else []} for k in ("suricata", "zeek")}
+
+    _states = [
+        ("RUNNING", "1", {}, dict(tier="1", sensors=_sens("1", "tier", True, "active", True))),
+        ("STARTING…", "1", {}, dict(tier="1", applying=True, sensors=_sens("1", "tier", True, "activating", False))),
+        ("STOPPED", "0", {}, dict(tier="0", sensors=_sens("0", "tier", False, "inactive", False))),
+        ("RUNNING", "0", {"suricata": True}, dict(tier="0", sensors=dict(
+            _sens("0", "tier", False, "inactive", False),
+            suricata={"source": "manual", "wanted": True, "active": True, "state": "active",
+                      "capture_ifaces": ["eth0"]}))),
+        ("UNKNOWN", "0", {}, dict(tier="0", ts=time.time() - 3600)),
+    ]
+    _seen = []
+    for word, tier, ov, st in _states:
+        IR.PD.request_tier(tier)
+        for n, on in ov.items():
+            IR.PD.request_sensor(n, on)
+        _st = dict({"ts": time.time(), "publish_every": 2.0, "sensors": {}}, **st)
+        _fixed_ts = "ts" in st
+        IR.PD.read_status = (lambda s=_st, f=_fixed_ts: (lambda *_a, **_k: s if f else dict(s, ts=time.time())))()
+        tpl.kick()
+        ok = wait_for(lambda w=word: f"Suricata  {w}" in " | ".join(_tools_labels()), 6.0)
+        pump(0.5)
+        _seen.append((word, ok, _geom()))
+    _g0 = _seen[0][2]
+    ck(all(ok for _w, ok, _g in _seen), f"the tile reached every state ({[(w, ok) for w, ok, _g in _seen]})")
+    ck(all(g == _g0 for _w, _ok, g in _seen),
+       "every sensor and service button keeps its place, size and action, and no tile resizes, across "
+       f"RUNNING, STARTING…, STOPPED, a manual override and UNKNOWN "
+       f"({[(w, sorted(set(g.items()) ^ set(_g0.items()), key=str)[:4]) for w, _ok, g in _seen if g != _g0]})")
+    _labels = sorted(v for k, v in _g0.items() if isinstance(v, str))
+    ck(_labels.count("Start") == 3 and _labels.count("Follow tier") == 2 and _labels.count("Open") == 1,
+       f"three fixed slots per sensor, two per service ({_labels})")
+    _bw = sorted({k[2] for k in _g0 if isinstance(k, tuple)})
+    ck(len(_bw) == 1, f"every sensor and service button is the same width ({_bw})")
     IR.PD.read_status = _real_status
     IR.PD.request_sensor("suricata", None)
 
@@ -1551,7 +1785,41 @@ if _y:
 shot(cw, "cockpit-network-probes")
 net_min = net_page.get_preferred_width()[0]
 ck(net_min <= 754, f"the Network tab can shrink to {net_min} px (<= 754, the Orion Tools tab's minimum)")
+# QA (v3.2.0 candidate): the Interfaces columns shifted ~32 px as the rates
+# changed width. Rates, totals and packet rates are fixed-width cells now.
+_npl = next(x for x in Poller.instances if getattr(x.apply, "__module__", "") == "control_center.sections.network"
+            and id(x.owner) in set(map(id, walk(net_box))))
+_nd = _npl.collect(True)
+if _nd.get("interfaces"):
+    def _cols(rx, tx):
+        for it in _nd["interfaces"]:
+            it["rx_s"], it["tx_s"] = rx, tx
+        _npl.apply(_nd, None)
+        pump(0.4)
+        _g = next(w for w in walk(net_box) if isinstance(w, Gtk.Label) and w.get_text() == "since boot").get_parent()
+        return {w.get_text(): (w.translate_coordinates(net_box, 0, 0) or (-1, -1))[0]
+                for w in _g.get_children() if isinstance(w, Gtk.Label) and w.get_text() in ("share", "since boot", "up")}
+    _c0, _c1 = _cols(0.0, 0.0), _cols(987654.3, 123456789.0)
+    ck(_c0 == _c1 and len(_c0) == 3, f"the Interfaces columns stay put as the rates change ({_c0} vs {_c1})")
+else:
+    ck(False, "no interface in this container to measure the Interfaces columns with")
 NPV.collect = _real_collect
+
+print("[awareness: an ordinary Nebula start or stop is not 'degraded' (QA D4)]")
+AWS = sys.modules["control_center.sections.awareness"]
+_real_svc = AWS._svc_state
+_emitted = []
+_real_emit = AWS.ux.emit_event
+AWS.ux.emit_event = lambda *a, **k: _emitted.append(a)
+_aw = AWS._AwarenessWidget.__new__(AWS._AwarenessWidget)
+_aw._svc_prev = {}
+for _st in ("active", "deactivating", "inactive", "activating", "active", "failed"):
+    AWS._svc_state = lambda _u, s=_st: s
+    _v, _c = AWS._nebula_health({})
+    _aw._maybe_alert("Nebula AI", _v, _c)
+ck(len(_emitted) == 1 and _emitted[0][0] == "critical" and "failed" in _emitted[0][3],
+   f"start, stop and their transitions announce nothing; only the crash does ({_emitted})")
+AWS._svc_state, AWS.ux.emit_event = _real_svc, _real_emit
 
 print(f"Results: {PASS} passed, {FAIL} failed", flush=True)
 os._exit(1 if FAIL else 0)   # skip GTK teardown: it can hang under Xvfb

@@ -1080,11 +1080,16 @@ def forget_server(path: Path | None) -> None:
         pass
 
 
-def page_url(port: int, page: str) -> str:
-    return "http://%s:%d/%s" % (HOST, port, {"cyberchef": "cyberchef/",
-                                             "pewpew": "pewpew/",
-                                             "godseye": "godseye/",
-                                             "network": "network/"}.get(page, ""))
+def page_url(port: int, page: str, network_window: float | None = None) -> str:
+    url = "http://%s:%d/%s" % (HOST, port, {"cyberchef": "cyberchef/",
+                                            "pewpew": "pewpew/",
+                                            "godseye": "godseye/",
+                                            "network": "network/"}.get(page, ""))
+    # QA (v3.2.0 candidate): the Cockpit's "Open the page" at 1 hour opened the
+    # page at 15 min. The page reads ?window= and selects it (network.js boot()).
+    if page == "network" and network_window:
+        url += "?window=%d" % int(network_picture.clamp_window(network_window))
+    return url
 
 
 # ===========================================================================
@@ -1220,6 +1225,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--window", type=float,
                         default=pewpew_feed.DEFAULT_WINDOW_SECONDS,
                         help="map look-back in seconds (default: %(default)s)")
+    parser.add_argument("--network-window", type=float, default=None, metavar="SECONDS",
+                        help="with --page network: open the page at this look-back window")
     parser.add_argument("--no-browser", action="store_true",
                         help="serve without launching a browser")
     parser.add_argument("--check", action="store_true",
@@ -1294,7 +1301,7 @@ def main(argv: list[str] | None = None) -> int:
                   "serving without it" % (lock_file(), exc), flush=True)
         else:
             if live is not None:
-                url = page_url(live["port"], args.page)
+                url = page_url(live["port"], args.page, args.network_window)
                 print("[orionx-osint] already serving on :%d (pid %d); opening %s"
                       % (live["port"], live["pid"], url), flush=True)
                 print("[orionx-osint] stop it with: orionx-osint --stop", flush=True)
@@ -1318,7 +1325,7 @@ def main(argv: list[str] | None = None) -> int:
 
     Handler.window = args.window
     httpd, port = bind(root, args.port)
-    url = page_url(port, args.page)
+    url = page_url(port, args.page, args.network_window)
     # Publish the port the moment it is bound: a launch waiting on the lock
     # should not also wait for the self-check below (it runs build_status).
     # --new / --once servers are not the operator's one: they took no lock

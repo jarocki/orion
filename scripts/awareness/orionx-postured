@@ -144,6 +144,7 @@ import tool_fingerprint  # noqa: E402  (DEC-PHASE13-040: one tool-attribution au
 # daemon, its tests and the ingest thread refer to them as module attributes.
 from zeek_logs import (  # noqa: E402,F401
     ZEEK_ARCHIVE_DIR,
+    ZEEK_BIN_CANDIDATES,
     ZEEK_CONN_LOG,
     ZEEK_INSTANCE_ROOT,
     ZEEK_LOG_DIRS,
@@ -212,11 +213,9 @@ CAPTURE_STATE_DIR = Path("/run/orionx/capture")
 # /opt/zeek is where the OBS zeek-core package lands (DEC-PHASE12-003). The
 # others cover a hand-built install and a distro package, in case the install
 # path changes under us.
-ZEEK_BIN_CANDIDATES = (
-    Path("/opt/zeek/bin/zeek"),
-    Path("/usr/local/zeek/bin/zeek"),
-    Path("/usr/bin/zeek"),
-)
+# The tuple itself lives in zeek_logs.ZEEK_BIN_CANDIDATES (imported above), so
+# the This network picture tells "installed, not running" from "absent" with
+# the same list (QA, v3.2.0 candidate).
 # The candidate log directories (ZEEK_LOG_DIRS) and log names are defined in
 # zeek_logs.py and imported above: all readable sources are ingested; they are
 # not mutually exclusive sensors.
@@ -274,7 +273,10 @@ NEBULA_URL = "http://127.0.0.1:11434"     # DEC-006: localhost only, always.
 
 # --- Cadences ---------------------------------------------------------------
 
-POLL_SECONDS = 2.0            # posture file check
+POLL_SECONDS = 2.0            # posture file check, AND the status publish cadence:
+                              # /run/orionx/posture-status.json is rewritten at the end
+                              # of every poll and carries it as `publish_every`
+                              # (DEC-PHASE13-109; readers: posture_data.stale_after)
 REASSERT_SECONDS = 30.0       # re-apply drift (someone stopped suricata)
 CANARY_POLL_SECONDS = 5.0
 NO_RULES_FIRST = "critical"   # first announcement of a blind IDS
@@ -2500,6 +2502,9 @@ class PostureDaemon:
         self.sensors_file: Path | None = sensors_path()
         self._operator_missing: bool | None = None
         self._applying = False
+        self._status_written_at = 0.0      # DEC-PHASE13-109: when the status was last written
+        self._poll_n = 0                   # polls started; the loop publishes once per poll
+        self._status_poll = -1             # the poll that last wrote the status
         # One synchronous sample before anything is applied, so the very
         # first plan is made against measured interfaces rather than a guess.
         self.heartbeat_tick(time.time())
@@ -2667,7 +2672,15 @@ class PostureDaemon:
         # starts the engine against a stale config is a recovery that
         # succeeds into the wrong state (DEC-PHASE12-038).
         self.write_capture_config(ifaces, now)
-        systemctl("start", SURICATA_UNIT, dry_run=self.dry_run)
+        # DEC-PHASE13-109: `systemctl start` blocks this loop (up to its 30 s
+        # timeout) like execute() does, so it is published the same way:
+        # applying first, or the Cockpit would call a busy daemon silent.
+        self._applying = True
+        self.write_status()
+        try:
+            systemctl("start", SURICATA_UNIT, dry_run=self.dry_run)
+        finally:
+            self._applying = False
         self._verify_due = now + capture.VERIFY_GRACE_SECONDS
 
     def _suricata_recovery_reset(self) -> None:
@@ -3101,11 +3114,11 @@ class PostureDaemon:
             done.append(":".join(str(a) for a in action))
         return done
 
-    def _sensor_status(self) -> dict:
+    def _sensor_status(self, state_of=unit_state) -> dict:
         st = self.state or {}
         ifaces = list(st.get("capture_ifaces") or ())
-        suri = unit_state(SURICATA_UNIT)
-        zeek = (combined_state(unit_state(zeek_unit(i)) for i in ifaces)
+        suri = state_of(SURICATA_UNIT)
+        zeek = (combined_state(state_of(zeek_unit(i)) for i in ifaces)
                 if st.get("zeek") and ifaces else "inactive")
         return {
             "suricata": {
@@ -3126,16 +3139,31 @@ class PostureDaemon:
         }
 
     def write_status(self) -> None:
-        """Runtime truth for the Cockpit: what is actually enforced, right now."""
+        """Runtime truth for the Cockpit: what is actually enforced, right now.
+
+        Written once per poll (DEC-PHASE13-109), so each systemd unit is asked
+        once per write: `units` memoises `systemctl is-active` for this call
+        (1 fork for Suricata plus 1 per Zeek interface, every 2 s)."""
         if self.dry_run or self.state is None:
             return
+        units: dict[str, str] = {}
+
+        def state_of(unit: str) -> str:
+            if unit not in units:
+                units[unit] = unit_state(unit)
+            return units[unit]
+
         payload = {
             "ts": time.time(),
+            # DEC-PHASE13-109: the cadence this daemon promises to rewrite
+            # this file at. Readers derive "stale" from it
+            # (posture_data.stale_after), never from a constant of their own.
+            "publish_every": float(self.args.poll),
             "rejected_events": BUS_REJECTED.snapshot(),   # #189
             "tier": self.state["tier"],
             "label": self.state["label"],
             "ids_expected": self.state["suricata"],
-            "ids_active": (service_active(SURICATA_UNIT)
+            "ids_active": (state_of(SURICATA_UNIT) == "active"
                            if self.state["suricata"] else False),
             "rules_usable": self.rules["usable"],
             "threat_rule_files": self.rules["threat_files"],
@@ -3169,13 +3197,13 @@ class PostureDaemon:
                 "desired": list(self.state.get("capture_ifaces") or ())
                 if self.state.get("zeek") else [],
                 "active": [i for i in (self.state.get("capture_ifaces") or ())
-                           if self.state.get("zeek") and service_active(zeek_unit(i))],
+                           if self.state.get("zeek") and state_of(zeek_unit(i)) == "active"],
             },
             # DEC-PHASE13-073: per-sensor truth for Orion Tools' Sensors
             # group: wanted (and why), and whether it is actually running.
             # "state" (DEC-PHASE13-077) is systemd's word, so the tile can
             # tell STARTING (activating) from FAILED.
-            "sensors": self._sensor_status(),
+            "sensors": self._sensor_status(state_of),
             "zeek_published": self.zeek_published,
             "zeek_suppressed": self.zeek_suppressed,
             "capture": capture_status(),
@@ -3201,6 +3229,8 @@ class PostureDaemon:
         try:
             STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
             tuning_lib.atomic_write_text(STATUS_FILE, json.dumps(payload), 0o644)
+            self._status_written_at = payload["ts"]
+            self._status_poll = self._poll_n
         except OSError:
             pass
 
@@ -3263,6 +3293,32 @@ class PostureDaemon:
         self.write_status()
         return done
 
+    # @decision DEC-PHASE13-109
+    # @title orionx-postured rewrites its status every poll and says how often;
+    #   every reader derives "stale" from that one number
+    # @status accepted
+    # @date 2026-11-29
+    # @category COCKPIT
+    # @rationale QA on the v3.2.0 candidate (QEMU, 1296c1b): Settings said
+    #   "✗ Tier 1 NOT enforced: orionx-postured not publishing (status 31 s
+    #   old)" about every 30 s on a healthy deck, and the deck verdict went
+    #   BLIND with it. The daemon rewrote posture-status.json only on an apply
+    #   and in the 30 s reassert branch (sampled ages 26.5, 28.8, 31.1, 0.4 s)
+    #   while posture_data.STALE_AFTER = 30.0 claimed "postured rewrites the
+    #   file every poll (2 s)", and net_data used its own 60 s. The same lag
+    #   left the sensor tiles saying RUNNING for up to 30 s after a sensor had
+    #   stopped. Now the loop publishes at the end of every poll (one atomic
+    #   rename on tmpfs; each unit's `systemctl is-active` asked once per
+    #   write), the status carries `publish_every`, and posture_data.stale_after()
+    #   is the one rule every reader uses: 5 missed beats plus 10 s (20 s at
+    #   the shipped 2 s poll). Work that blocks the loop (execute(), and the
+    #   reassert's own `systemctl start suricata`) publishes `applying` first,
+    #   which keeps APPLY_STALE_AFTER's longer allowance.
+    def publish_beat(self) -> None:
+        """End of a poll: publish the status unless this poll already did."""
+        if self._status_poll != self._poll_n:
+            self.write_status()
+
     def _check_operator(self) -> None:
         """Say once, loudly, when there is no operator account to read requests
         from (DEC-PHASE13-076): the tier then stays 0 and nobody may guess why."""
@@ -3280,6 +3336,7 @@ class PostureDaemon:
         tier = "0"
         try:
             while True:
+                self._poll_n += 1
                 self.posture_path = pick_posture_file(
                     posture_candidates(self.args.posture_file))
                 new_tier, refusal = read_tier_report(self.posture_path)
@@ -3350,13 +3407,13 @@ class PostureDaemon:
                     # its log directory may have appeared, moved or become
                     # unreadable. All three are runtime facts (DEC-PHASE12-028).
                     self._sync_zeek(now)
-                    self.write_status()
                 if now >= self._res_due:
                     self._res_due = now + deck_vitals.RESOURCE_POLL_S
                     self.check_resources(now)
                 if (now - last_canary) >= CANARY_POLL_SECONDS:
                     last_canary = now
                     self._check_canaries()
+                self.publish_beat()
                 time.sleep(self.args.poll)
         except KeyboardInterrupt:
             pass

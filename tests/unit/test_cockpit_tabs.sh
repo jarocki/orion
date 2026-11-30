@@ -16,7 +16,7 @@ grep -q 'class OrionXControlCenter' "$CC/app.py" && fail "no second window class
   && pass "no launcher: orionx-control-center, moved.py and run_app are gone (#192)" || fail "launcher" "a #192 removal came back"
 grep -q '"tools", "Orion Tools"' "$CC/app.py" && pass "IR Tools is Orion Tools" || fail "rename" "label not Orion Tools"
 grep -q 'from control_center import app as CC' "$CK" && grep -q 'CC.append_sections(self.nb)' "$CK" && pass "the Cockpit builds its tabs from app.SECTIONS" || fail "cockpit tabs" "not wired"
-grep -q 'CCUX.set_notifier(self.toast_bar.notify)' "$CK" && pass "sections toast through the Cockpit's toast bar" || fail "toast" "not wired"
+grep -q 'CCUX.set_notifier(self.toast_bar.notify, resolve=self.toast_bar.resolve)' "$CK" && pass "sections toast through the Cockpit's toast bar" || fail "toast" "not wired"
 grep -q 'if not on_live:' "$CK" && pass "LIVE keys do not fire on GTK tabs (behaviour: test_cockpit_gtk.sh)" || fail "key routing" "missing"
 grep -q 'choices=CC.TAB_KEYS' "$CK" && pass "--tab accepts exactly the authority's keys" || fail "--tab" "missing"
 HOOK="$ROOT/iso/config/hooks/live/0700-orionx-setup.hook.chroot"
@@ -173,7 +173,10 @@ w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
 out = w.render(snap(5), now=now)
 ck(out.startswith("<txt>◆ 1 peer</txt>") and "<tool>Mesh: active" in out, f"panel widget renders the snapshot: {out.splitlines()[0]}")
 ck(w.render(snap(95), now=now).startswith("<txt>◆ stale (95 s)</txt>"), "panel widget says stale past 30 s")
-ck(w.render(td/"none.json", now=now).startswith("<txt>— (no snapshot)</txt>"), "panel widget: no snapshot")
+_ns = "<txt>— (no snapshot)</txt>" if M.sysfs_bytes() is not None else "<txt>— (not joined)</txt>"
+ck(w.render(td/"none.json", now=now).startswith(_ns), f"panel widget: no snapshot ({_ns}: not joined when this host has no wg0, QA D11)")
+nj = M.mesh_summary(None, now, wg_up=False)
+ck(nj["short"] == "— (not joined)" and "timer" not in nj["text"], f"no snapshot and no wg0 is not joined, not a fault (QA D11): {nj['text']}")
 PY
 then pass "mesh verdict: tab, Awareness, LIVE LED and panel widget share mesh_summary"; else fail "mesh verdict" "see output above"; fi
 for f in "$CC/sections/awareness.py" "$CK" "$CC/sections/mesh.py"; do grep -q "mesh_summary(" "$f" || fail "mesh verdict wired" "$f does not use mesh_summary"; done

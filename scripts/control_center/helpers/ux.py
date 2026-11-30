@@ -48,18 +48,34 @@ LEVEL_INFO = "info"
 
 # Registered by app.py; sections never import the window directly.
 _notifier: Optional[Callable[[str, str], None]] = None
+_resolver: Optional[Callable[[str, str, str], None]] = None
 
 
-def set_notifier(fn: Callable[[str, str], None]) -> None:
-    """Register the window's toast sink.  Called once by app.py."""
-    global _notifier
-    _notifier = fn
+def set_notifier(fn: Callable[[str, str], None],
+                 resolve: Optional[Callable[[str, str, str], None]] = None) -> None:
+    """Register the window's toast sink (and its resolve(), DEC-PHASE13-110)."""
+    global _notifier, _resolver
+    _notifier, _resolver = fn, resolve
 
 
 def notify(message: str, level: str = LEVEL_INFO) -> None:
     """Send a one-line result to the toast bar (no-op until a sink is set)."""
     if _notifier is not None:
         _notifier(message, level)
+
+
+def resolve(previous: str, message: str, level: str = LEVEL_OK) -> None:
+    """A condition announced as `previous` has cleared (DEC-PHASE13-110).
+
+    The toast bar replaces `previous` with `message` if `previous` is still on
+    screen (an error toast stays until dismissed, so a self-resolving warning
+    would otherwise outlive its cause), and otherwise only logs `message`, so
+    a newer toast is never overwritten by old news. A sink without resolve()
+    gets an ordinary notify()."""
+    if _resolver is not None:
+        _resolver(previous, message, level)
+    else:
+        notify(message, level)
 
 
 def emit_event(severity: str, source: str, category: str, message: str) -> None:

@@ -46,11 +46,26 @@ in a worker thread whose output reaches widgets only through GLib.idle_add.
   enough to show its top. The step line was the log's last line drawn a
   second time ("preflight ok" twice): while the log is shown it is blank.
   DEC-PHASE13-085's fixed size is unchanged; only the order inside it moved.
+
+QA on the v3.2.0 candidate (DEC-PHASE13-112, the same rule as the sensor
+tiles: nothing moves under the operator). Opening the panel flipped the
+tool grid from two columns to one and Dismiss flipped it back (Malware
+Analysis moved from (716,212) to (164,363)): the panel's column is now
+reserved whether or not a tool is selected, with one line saying what goes
+there. Rows inside the panel jumped (progress bar y 336→319, log top
+372→360→352) as the blurb and the outcome wrapped to one, two or three
+lines: both have a fixed three-line height now. Each tool keeps its own log
+buffer for the session (bounded at LOG_LINES), so GeoIP's log is still there
+after TrID has run. The panel draws no "Details" button (it IS the
+details). When a run ends the panel and tiles are re-read until a status
+collected after the end arrives, so "✓ ClamAV installed" is never shown
+beside INSTALLING 3/5.
 """
 from __future__ import annotations
 
 import subprocess
 import threading
+import time
 from html import escape as _esc
 
 import gi
@@ -69,6 +84,7 @@ POLL_BUSY_MS = 2000      # while an action runs (ours or one started elsewhere)
 LOG_LINES = 400
 DETAIL_W = 340           # px: the detail panel's width, fixed (DEC-PHASE13-085)
 DETAIL_H = 470           # px: its height whenever it is shown
+SLOT_SLACK = 2           # px: the frame's 1 px border each side, outside DETAIL_W
 GROUP_NAT_W = 400        # px: the natural width every group reports (DEC-PHASE13-084)
 LABEL_CHARS = 36         # the widest any one-line label in the panel may ask to be
 NO_OUTPUT = "no output yet"
@@ -87,11 +103,33 @@ def collect(_visible: bool = True) -> dict:
     return dict(d, offdeck=PD.offdeck_caution(PD.read_offdeck_posture()))
 
 
+def _lines_box(label: Gtk.Label, lines: int) -> Gtk.Widget:
+    """`label` in a box exactly `lines` lines tall in the label's own font, so
+    a one-line and a three-line text leave everything below where it was."""
+    box = TL.Pinned(Gtk.Orientation.VERTICAL, height=lines * 17)
+
+    def measure(*_a) -> None:
+        h = label.create_pango_layout("\n".join(["Xg"] * lines)).get_pixel_size()[1]
+        if h > 0 and h != box.pin_height:
+            box.pin_height = h
+            box.queue_resize()
+    label.connect("realize", measure)
+    label.connect("style-updated", measure)
+    box.pack_start(label, False, False, 0)
+    return box
+
+
+def _one_paragraph(text: str) -> str:
+    """Lines joined with ' · ': Pango's line limit (set_lines) is per paragraph,
+    so a text with newlines would outgrow its fixed box. The tooltip keeps them."""
+    return " · ".join(ln.strip() for ln in str(text).splitlines() if ln.strip())
+
+
 def _one_line(ellipsize=Pango.EllipsizeMode.END, selectable: bool = False) -> Gtk.Label:
     lab = Gtk.Label(xalign=0)
     lab.set_ellipsize(ellipsize)
     lab.set_max_width_chars(LABEL_CHARS)
-    lab.set_selectable(selectable)
+    style.selectable(lab, selectable)
     return lab
 
 
@@ -103,7 +141,9 @@ class OptionalPanel:
         self.selected: str | None = FOCUS
         self.detail_open = FOCUS is not None
         self.running: dict | None = None      # {'id','action','name','result'} for the action this Cockpit started
-        self._log_for: str | None = None      # whose output the log buffer holds
+        self._bufs: dict[str, Gtk.TextBuffer] = {}   # tid -> its log from this Cockpit, this session
+        self._finished_at = 0.0               # monotonic time the last run ended (re-read until newer)
+        self._views_cache: dict | None = None
         self._shown_for: str | None = None    # whose details the panel last opened on
         self.prog: dict | None = None         # {'tid','frac','text','step'}: the run this Cockpit started last
         self.outcomes: dict[str, tuple[str, str]] = {}   # tid -> (full outcome text, level), last run here
@@ -138,7 +178,19 @@ class OptionalPanel:
         body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.groups = TL.flow()
         body.pack_start(self.groups, True, True, 0)
-        body.pack_start(self._build_detail(), False, False, 0)
+        # The panel's column is reserved even with no tool selected, so opening
+        # and dismissing it never reflows the grid (QA, v3.2.0 candidate).
+        # DETAIL_W plus room for the frame's own border, so showing the frame
+        # cannot widen the slot by a pixel either.
+        slot = TL.Pinned(Gtk.Orientation.VERTICAL, width=DETAIL_W + SLOT_SLACK)
+        slot.pack_start(self._build_detail(), False, False, 0)
+        self._placeholder = Gtk.Label(xalign=0)
+        self._placeholder.set_line_wrap(True)
+        self._placeholder.set_max_width_chars(LABEL_CHARS)
+        self._placeholder.set_markup(f'<span foreground="{V.DIM}" size="small">Select a tool for its details, '
+                                     "progress and log.</span>")
+        slot.pack_start(self._placeholder, False, False, 6)
+        body.pack_start(slot, False, False, 0)
         self.box.pack_start(body, False, False, 0)
 
         self.error = Gtk.Label(xalign=0)
@@ -146,7 +198,7 @@ class OptionalPanel:
         self.box.pack_start(self.error, False, False, 0)
 
         self._pulse_on = True
-        self.poller = Poller(self.box, POLL_MS, collect, self._apply)
+        self.poller = Poller(self.box, POLL_MS, lambda vis: dict(collect(vis), _t0=time.monotonic()), self._apply)
         GLib.timeout_add(POLL_BUSY_MS, self._busy_tick)
         GLib.timeout_add(600, self._pulse_tick)
 
@@ -164,6 +216,7 @@ class OptionalPanel:
         self.d_blurb.set_lines(3)
         self.d_blurb.set_ellipsize(Pango.EllipsizeMode.END)
         self.d_blurb.set_max_width_chars(LABEL_CHARS)
+        blurb_box = _lines_box(self.d_blurb, 3)
         self.d_bar = Gtk.ProgressBar()
         self.d_bar.set_show_text(True)
         self.d_bar.set_ellipsize(Pango.EllipsizeMode.END)
@@ -172,7 +225,10 @@ class OptionalPanel:
         self.d_log.set_editable(False)
         self.d_log.set_cursor_visible(False)
         self.d_log.set_monospace(True)
-        self.d_log.set_wrap_mode(Gtk.WrapMode.CHAR)
+        # WORD_CHAR: break at spaces, and inside a word only when it is longer
+        # than the line. CHAR split "trixie" as "tr-ixie" (Pango hyphenates a
+        # break inside a word; GTK 3's text view cannot turn that off).
+        self.d_log.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         self.d_log.get_style_context().add_class("orionx-log")
         sw = Gtk.ScrolledWindow()
         sw.set_size_request(-1, 120)
@@ -188,10 +244,11 @@ class OptionalPanel:
         self.d_logstack.add_named(self.d_noout, "empty")
         self.d_outcome = Gtk.Label(xalign=0)
         self.d_outcome.set_line_wrap(True)
-        self.d_outcome.set_lines(2)
+        self.d_outcome.set_lines(3)
         self.d_outcome.set_ellipsize(Pango.EllipsizeMode.END)
         self.d_outcome.set_max_width_chars(LABEL_CHARS)
-        self.d_outcome.set_selectable(True)
+        style.selectable(self.d_outcome, True)
+        outcome_box = _lines_box(self.d_outcome, 3)
         self.d_logpath = _one_line(Pango.EllipsizeMode.START, selectable=True)
         self.d_button = Gtk.Button(label="")
         self.d_button.connect("clicked", lambda _w: self._on_button(self.selected))
@@ -210,8 +267,8 @@ class OptionalPanel:
         # The buttons sit under the title, not at the foot: at 1280x720 the
         # panel's lower half is below the fold, and Dismiss / Pop out must be
         # reachable without scrolling the page (F18).
-        for w in (self.d_title, self.d_state, row, self.d_blurb, self.d_bar, self.d_step, self.d_logstack,
-                  self.d_outcome, self.d_logpath):
+        for w in (self.d_title, self.d_state, row, blurb_box, self.d_bar, self.d_step, self.d_logstack,
+                  outcome_box, self.d_logpath):
             v.pack_start(w, w is self.d_logstack, w is self.d_logstack, 0)
         frame.add(v)
         # Hidden until a tool is selected (F18); show_all() on the tab skips it.
@@ -244,7 +301,10 @@ class OptionalPanel:
         if not step and t.get("state") != "working":
             # The reason, when there is one; never the version a second time (F18).
             step = t.get("reason") or ("" if t.get("state") in ("installed", "active") else t.get("install_reason") or "")
-        mine = self._log_for == tid and self.d_log.get_buffer().get_char_count() > 0
+        buf = self._bufs.get(tid)
+        mine = buf is not None and buf.get_char_count() > 0
+        if mine and view["log"].get_buffer() is not buf:
+            view["log"].set_buffer(buf)
         if mine and self.prog and self.prog["tid"] == tid and step == self.prog["step"]:
             # The step line is the log's last line, and the log is right below it:
             # one copy is enough (F18: "preflight ok" was shown twice).
@@ -260,7 +320,8 @@ class OptionalPanel:
         out = self.outcomes.get(tid)
         if out:
             col = {"ok": V.GREEN, "error": V.RED}.get(out[1], V.CYAN)
-            view["outcome"].set_markup(f'<span foreground="{col}">{_esc(out[0])}</span>')
+            shown = out[0] if view is not self._views_cache else _one_paragraph(out[0])
+            view["outcome"].set_markup(f'<span foreground="{col}">{_esc(shown)}</span>')
             view["outcome"].set_tooltip_text(out[0])
         else:
             view["outcome"].set_text("")
@@ -270,9 +331,14 @@ class OptionalPanel:
         view["logpath"].set_text(f"log: {logp}" if logp else "")
 
     def _views(self) -> dict:
+        if self._views_cache is None:
+            self._views_cache = self._make_views()
+        return self._views_cache
+
+    def _make_views(self) -> dict:
         return {"title": self.d_title, "state": self.d_state, "bar": self.d_bar, "step": self.d_step,
                 "stack": self.d_logstack, "noout": self.d_noout, "outcome": self.d_outcome,
-                "logpath": self.d_logpath}
+                "logpath": self.d_logpath, "log": self.d_log}
 
     def _show_detail(self) -> None:
         self._paint_popout()
@@ -281,15 +347,18 @@ class OptionalPanel:
             TL.set_selected(w, tid == self.selected and self.detail_open)
         if t is None or not self.detail_open:
             self._detail_frame.hide()
+            self._placeholder.show()
             return
+        self._placeholder.hide()
         self._paint(self._views(), t["id"])
         look = V.tile(t)
         blurb = t.get("blurb") or ""
         if t.get("size") and t.get("state") in ("not_installed", "failed"):
             blurb += f"\nSize: {t['size']}"          # F18: not for a tool that is already here
-        self.d_blurb.set_text(blurb)
+        self.d_blurb.set_text(_one_paragraph(blurb))
         self.d_blurb.set_tooltip_text(blurb or None)
-        self.d_button.set_visible(bool(look["button"]))
+        # The panel is the details: its own "Details" button did nothing (QA).
+        self.d_button.set_visible(bool(look["button"]) and look["action"] is not None)
         self.d_button.set_label(look["button"])
         self.d_button.set_sensitive(look["enabled"] and not (self.running and look["action"]))
         self.d_button.set_tooltip_text(look["tip"] or None)
@@ -356,14 +425,14 @@ class OptionalPanel:
         view["bar"].set_ellipsize(Pango.EllipsizeMode.END)
         view["step"].set_ellipsize(Pango.EllipsizeMode.END)
         view["outcome"].set_line_wrap(True)
-        view["outcome"].set_selectable(True)
-        view["logpath"].set_selectable(True)
+        style.selectable(view["outcome"], True)
+        style.selectable(view["logpath"], True)
         view["logpath"].set_ellipsize(Pango.EllipsizeMode.START)
-        log = Gtk.TextView(buffer=self.d_log.get_buffer())     # one log, two views
+        log = Gtk.TextView(buffer=self._buf(tid))     # one log per tool, shown in both views
         log.set_editable(False)
         log.set_cursor_visible(False)
         log.set_monospace(True)
-        log.set_wrap_mode(Gtk.WrapMode.CHAR)
+        log.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         log.get_style_context().add_class("orionx-log")
         sw = Gtk.ScrolledWindow()
         sw.add(log)
@@ -401,6 +470,11 @@ class OptionalPanel:
             self.error.set_markup(f'<span foreground="{V.RED}">optional tools: {_esc(str(err or (d or {}).get("error", "no reply")))}</span>')
             return
         self.error.set_text("")
+        if self._finished_at and d.get("_t0", 0.0) < self._finished_at:
+            # Collected before the last run ended: it still says "working".
+            # Draw it, and read again at once (QA: INSTALLING 3/5 beside
+            # "✓ ClamAV installed" until the next 15 s poll).
+            GLib.idle_add(lambda: (self.poller.kick(), False)[1])
         text, color = V.network_line(d)        # from every tool, listed or not
         d = V.listed_status(d)
         self.status = d
@@ -510,8 +584,8 @@ class OptionalPanel:
         """Run the action; argv is injectable for tests (default: pkexec the pinned helper)."""
         argv = argv or V.action_argv(action, t["id"])
         self.running = {"id": t["id"], "action": action, "name": t.get("name", t["id"]), "result": None}
-        self._log_for = t["id"]
-        self.d_log.get_buffer().set_text("")
+        self._buf(t["id"]).set_text("")
+        self.d_log.set_buffer(self._buf(t["id"]))
         self.prog = {"tid": t["id"], "frac": 0.0, "text": f"{action}: waiting for authentication…", "step": ""}
         self.outcomes.pop(t["id"], None)
         if self.popout is None:
@@ -542,12 +616,13 @@ class OptionalPanel:
         else:
             if kind[1].strip():
                 self.prog["step"] = kind[1][:160]
-            buf = self.d_log.get_buffer()
+            buf = self._buf(self.running["id"] if self.running else "?")
             buf.insert(buf.get_end_iter(), kind[1] + "\n")
             if buf.get_line_count() > LOG_LINES:
                 buf.delete(buf.get_start_iter(), buf.get_iter_at_line(buf.get_line_count() - LOG_LINES))
             for tv in [self.d_log] + ([self.popout["log"]] if self.popout else []):
-                tv.scroll_to_iter(buf.get_end_iter(), 0.0, False, 0, 0)
+                if tv.get_buffer() is buf:
+                    tv.scroll_to_iter(buf.get_end_iter(), 0.0, False, 0, 0)
         self._show_detail()
         return False
 
@@ -565,9 +640,16 @@ class OptionalPanel:
         if r.get("id"):
             self.outcomes[r["id"]] = (text, level)     # kept in full: Dismiss and the toast do not lose it
         self.running = None
+        self._finished_at = time.monotonic()
         self._refresh_buttons()
         self.poller.kick()
         return False
+
+    def _buf(self, tid: str) -> Gtk.TextBuffer:
+        """Tool `tid`'s log buffer for this session (created empty on first use)."""
+        if tid not in self._bufs:
+            self._bufs[tid] = Gtk.TextBuffer()
+        return self._bufs[tid]
 
     def _refresh_buttons(self) -> None:
         for w in self.tiles.values():

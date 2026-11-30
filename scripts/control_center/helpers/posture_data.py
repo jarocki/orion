@@ -30,7 +30,14 @@ REQUEST_FILE = cockpit_lib.POSTURE_FILE
 # the request file. One `name=on|off` per line; absent = follow the tier.
 SENSORS_FILE = REQUEST_FILE.parent / "sensors"
 SENSOR_NAMES = ("suricata", "zeek")
-STALE_AFTER = 30.0       # postured rewrites the file every poll (2 s)
+# DEC-PHASE13-109: orionx-postured rewrites the status at the end of every
+# poll and publishes that cadence as `publish_every` (its POLL_SECONDS, 2 s).
+# The status is stale after STALE_BEATS missed beats plus STALE_MARGIN for a
+# slow poll (a loaded deck, a slow `systemctl is-active`): 20 s at 2 s.
+PUBLISH_EVERY_DEFAULT = 2.0   # a status without the field: orionx-postured's shipped poll
+STALE_BEATS = 5
+STALE_MARGIN = 10.0
+STALE_AFTER = STALE_BEATS * PUBLISH_EVERY_DEFAULT + STALE_MARGIN
 # ...except while it is starting or stopping an engine, when its loop is
 # blocked and the last status says "applying" (DEC-PHASE13-077). A start
 # took 38 s in QEMU (config test, then rule loading); past this, silence is
@@ -38,15 +45,40 @@ STALE_AFTER = 30.0       # postured rewrites the file every poll (2 s)
 APPLY_STALE_AFTER = 180.0
 
 
+def stale_after(status: dict[str, Any]) -> float:
+    """Seconds after its `ts` that this status stops describing the deck.
+
+    THE staleness rule (DEC-PHASE13-109): the Cockpit header and verdict, the
+    Settings drawer, the sensor tiles and the Network tab's capture state all
+    ask this. Derived from the cadence the daemon itself publishes, clamped so
+    a corrupt field cannot make a dead daemon look alive for long."""
+    if status.get("applying"):
+        return APPLY_STALE_AFTER
+    try:
+        every = float(status.get("publish_every") or PUBLISH_EVERY_DEFAULT)
+    except (TypeError, ValueError):
+        every = PUBLISH_EVERY_DEFAULT
+    every = min(max(every, 0.5), 30.0)
+    return STALE_BEATS * every + STALE_MARGIN
+
+
+def status_age(status: dict[str, Any], now: float) -> float | None:
+    """now - status['ts'], or None when the status has no usable timestamp."""
+    try:
+        ts = float(status.get("ts", 0) or 0)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return (now - ts) if ts else None
+
+
 def is_fresh(status: dict[str, Any], now: float) -> bool:
     """Is orionx-postured's status current enough to describe the deck?"""
-    try:
-        age = now - float(status.get("ts", 0) or 0)
-    except (TypeError, ValueError, AttributeError):
+    if not isinstance(status, dict) or not status:
         return False
-    if not status or not status.get("ts"):
-        return False
-    return age <= (APPLY_STALE_AFTER if status.get("applying") else STALE_AFTER)
+    age = status_age(status, now)
+    return age is not None and age <= stale_after(status)
+
+
 CONFIRM_WITHIN = 15.0    # how long a request may stay unconfirmed before we say so
 TIER_LABEL = cockpit_lib.TIER_LABEL   # one source for the tier's words (DEC-PHASE13-094)
 
@@ -96,6 +128,12 @@ def verdict(requested: str, status: dict[str, Any], requested_at: float, now: fl
     have = str(status.get("tier", "")) if fresh else ""
     if fresh and have == requested and ts >= requested_at - 1.0:
         label, badge = cockpit_lib.posture_badge(requested, status)
+        if badge == "pending":
+            # DEC-PHASE13-110: the daemon took the request and is starting
+            # the engine. Not a fault, and not yet a result to announce.
+            why = label.split("…", 1)[-1].strip().lower()
+            return {"state": "pending", "level": "info",
+                    "text": f"{want}: {why}… — the deck is applying it"}
         if badge == "ok":
             extra = ""
             if requested == "2":

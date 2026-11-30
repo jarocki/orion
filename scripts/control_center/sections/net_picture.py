@@ -35,7 +35,7 @@ def _text(markup: str = "", selectable: bool = True) -> Gtk.Label:
     lab.set_markup(markup)
     lab.set_line_wrap(True)
     lab.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-    lab.set_selectable(selectable)
+    style.selectable(lab, selectable)
     return lab
 
 
@@ -79,7 +79,8 @@ class NetPicturePanel:
         page_btn.get_style_context().add_class("orionx-tool")
         page_btn.set_tooltip_text("The same picture as the Workbench's This network page (orionx-osint --page network)")
         page_btn.set_valign(Gtk.Align.CENTER)
-        page_btn.connect("clicked", lambda _b: ux.launch_detached(["orionx-osint", "--page", "network"],
+        page_btn.connect("clicked", lambda _b: ux.launch_detached(["orionx-osint", "--page", "network",
+                                                                    "--network-window", str(int(self.window))],
                                                                    needs="orionx-osint",
                                                                    friendly="the Workbench This network page"))
         ctl.pack_start(page_btn, False, False, 0)
