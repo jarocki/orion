@@ -15,7 +15,7 @@ only holds what is specific to the Workbench profile.
   / Workbench press added another tab (four by the end), Firefox offered to
   "restore previous session", and the window sometimes stayed behind the
   Cockpit. Measured in a trixie container with firefox-esr 153.8.0esr
-  (tmp/ffnet/remote_test.sh in the fix branch): a second
+  (tests/integration/firefox-quiet/handoff.sh keeps checking it): a second
   `firefox-esr --profile P URL` hands URL to the instance already running on
   P — and only to that one; an instance on another profile never received
   it — with or without --no-remote, so --no-remote is dropped as a flag that
