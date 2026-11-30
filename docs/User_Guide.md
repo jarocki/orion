@@ -1741,9 +1741,12 @@ boot. One command manages all of them, `orionx-optional` (DEC-PHASE13-057):
 
 ```bash
 orionx-optional status                 # every tool, by group: installed, active, health, version
+orionx-optional status --resolve       # also look up each download host (sends DNS queries)
 sudo orionx-optional install clamav    # install one (needs network to its download source)
 sudo orionx-optional uninstall clamav  # remove what that install added, and nothing else
 ```
+
+`status` sends nothing on the network: it reports "online" from the routing table alone, so the Cockpit and the Workbench can poll it without announcing the deck. The download host is looked up only when you install, or when you ask with `--resolve`; a host that does not resolve is reported then.
 
 The tools, grouped by what they are for:
 
@@ -2140,7 +2143,7 @@ ip a                           # Network interfaces
 # Orion-X Desktop
 orionx-cockpit [--fullscreen] [--demo] [--tab NAME] [--settings]   # Orion Cockpit (NAME: live network mesh comms awareness tools nebula)
 sudo orionx-wizard             # Re-run the first-boot wizard
-orionx-optional status [--json]              # Optional tools by group: installed, active, health (no root)
+orionx-optional status [--json] [--resolve]  # Optional tools by group: installed, active, health (no root; --resolve sends DNS)
 sudo orionx-optional install|uninstall ID    # Install one, or remove only what its install added (§15)
 
 # Auto-Healing

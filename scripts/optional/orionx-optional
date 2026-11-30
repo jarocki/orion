@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """orionx-optional — status, install and uninstall of the deck's optional tools (#197).
 
-    orionx-optional status [--json] [ID ...]     no root needed
+    orionx-optional status [--json] [--resolve] [ID ...]   no root needed; sends no packets unless --resolve (DNS)
     orionx-optional install ID                    root (pkexec from the Cockpit, or sudo)
     orionx-optional uninstall ID                  root
 
@@ -118,8 +118,39 @@ def has_route() -> bool:
     return False
 
 
+def route_state(hosts: list[str]) -> dict[str, str]:
+    """host -> 'ok' or why not, from the routing table alone: sends nothing.
+
+    @decision DEC-PHASE13-119
+    @title `orionx-optional status` sends no packets; names are resolved only
+      when the operator installs (or asks with `status --resolve`)
+    @status accepted
+    @date 2026-11-30
+    @category SECURITY
+    @rationale Final QA of the v3.2.0 candidate (ISO 46349930314, host-side
+      pcap): with the Workbench open at Tier 2 the deck resolved github.com,
+      huggingface.co, pypi.org, mark0.net, download.db-ip.com,
+      download.opensuse.org, deb.debian.org and packages.element.io every 30 s
+      (321 lookups in 13.5 min). `status` resolved every tool's download host
+      on each call (net_state, `getent hosts`), and the Workbench (osint_server)
+      and the Cockpit's Orion Tools tab poll `status` in the background. That
+      list of names fingerprints an Orion-X deck to whoever runs the network's
+      resolver, exactly what DEC-PHASE13-116 stopped Firefox from doing, and at
+      Tier 2 the Workbench promises off-deck traffic is off. `status` now
+      reports from the routing table only (has_route reads /proc and sends
+      nothing): 'ok' means "a route exists", not "the host resolves". The DNS
+      check stays where the operator has asked for network use: do_install's
+      preflight (and `status --resolve` by hand), which still fails early with
+      "<host> does not resolve". The cost: a tile can say READY for a tool
+      whose download host would not resolve; the install then says so.
+    """
+    ok = "ok" if has_route() else "no network route (air-gapped)"
+    return {h: ok for h in hosts}
+
+
 def net_state(hosts: list[str]) -> dict[str, str]:
-    """host -> 'ok' or why not. One DNS lookup per host, in parallel."""
+    """host -> 'ok' or why not. One DNS lookup per host, in parallel: only for
+    an operator-initiated action (install, `status --resolve`), never a poll."""
     if not has_route():
         return {h: "no network route (air-gapped)" for h in hosts}
     res: dict[str, str] = {}
@@ -154,7 +185,8 @@ def write_json(p: Path, data: dict) -> None:
 
 def cmd_status(args: list[str]) -> int:
     as_json = "--json" in args
-    ids = [a for a in args if a != "--json"]
+    resolve = "--resolve" in args          # DEC-PHASE13-119: DNS only on request
+    ids = [a for a in args if a not in ("--json", "--resolve")]
     P = paths()
     try:
         groups, tools = O.load_catalogue(P.catalogue)
@@ -162,7 +194,7 @@ def cmd_status(args: list[str]) -> int:
     except O.CatalogueError as exc:
         print(f"orionx-optional: {exc}", file=sys.stderr)
         return 2
-    net = net_state([t["needs_host"] for t in chosen])
+    net = (net_state if resolve else route_state)([t["needs_host"] for t in chosen])
     now = time.time()
     st = [O.tool_status(t, record=read_json(P.record_dir / f"{t['id']}.json"),
                         live=read_json(P.state_dir / f"{t['id']}.json"), net=net[t["needs_host"]],

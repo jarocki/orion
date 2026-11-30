@@ -227,6 +227,13 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   container, and none afterwards. Enterprise policies and locked preferences now
   apply to every Firefox on the deck; pages opened on purpose still load. The
   cost: no Safe Browsing, OCSP, DRM video, geolocation or Translations.
+- **The deck looked up its download hosts every 30 s, even at Tier 2
+  (DEC-PHASE13-119).** `orionx-optional status`, which the Workbench and the
+  Cockpit poll, resolved github.com, huggingface.co, pypi.org and five more
+  on every call: 321 DNS queries in 13.5 minutes in the final QA capture, a
+  list that names the deck to the network's resolver. `status` now reports
+  from the routing table and sends nothing; a host is looked up when you
+  install, or with `status --resolve`.
 - **One Workbench server and one tab (DEC-PHASE13-117/118).** Each launch
   after Firefox closed started another server (8787, 8788, 8789), and a busy
   server read as stopped; every Open added a tab and Firefox offered to restore

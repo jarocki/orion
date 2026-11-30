@@ -269,6 +269,26 @@ class Cli(unittest.TestCase):
         for t in d["tools"]:
             self.assertIn(t["state"], ("not_installed", "installed", "active", "degraded"))
 
+    def test_status_sends_no_dns_unless_asked(self):
+        # DEC-PHASE13-119: the Workbench and the Cockpit poll `status`; a poll
+        # must not resolve the download hosts (it fingerprinted the deck).
+        (self.root / "links.json").write_text(CATALOGUE.read_text())
+        bins = self.root / "bin"
+        bins.mkdir()
+        log = self.root / "getent.log"
+        (bins / "getent").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 0\n')
+        (bins / "getent").chmod(0o755)
+        env = {"PATH": f"{bins}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+        r = self.run_cli("status", "--json", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(log.exists(), f"status resolved names: {log.read_text() if log.exists() else ''}")
+        r = self.run_cli("status", "--json", "--resolve", "zeek", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([t["id"] for t in json.loads(r.stdout)["tools"]], ["zeek"])
+        cli = load_cli()
+        if cli.has_route():
+            self.assertTrue(log.exists() and "hosts" in log.read_text(), "--resolve looks the host up")
+
     def test_actions_refuse_without_root_and_on_bad_usage(self):
         if os.geteuid() == 0:
             self.skipTest("runs as a user")
