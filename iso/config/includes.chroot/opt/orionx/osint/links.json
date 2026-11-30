@@ -175,7 +175,7 @@
       "blurb": "DNS by hand: ANY, AXFR attempts, specific resolvers, DNSSEC.",
       "kind": "command",
       "command": "dig +short MX example.org",
-      "runtime_path": "pkg:dnsutils"
+      "runtime_path": "pkg:bind9-dnsutils"
     },
     {
       "id": "nmap",

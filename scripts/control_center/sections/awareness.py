@@ -180,9 +180,7 @@ def _mesh_health(_v: dict) -> tuple[str, str]:
     s = M.mesh_summary(M.load_snapshot(now=now), now, wg_up=wg_up)
     state = _L.mesh_state(s["state"], wg_up)
     _word, cname = _L.state_look("service", state)
-    text = s["text"].removeprefix("Mesh: ")
-    if state == "not_joined" and s["state"] == "no-snapshot":
-        text = "not joined — no mesh snapshot and no wg0 (Mesh tab → Start Mesh, or: sudo orionx-mesh join)"
+    text = s["text"].removeprefix("Mesh: ")     # mesh_summary's own words, the Mesh tab's too (QA D11)
     return text, _L.HEX[cname]
 
 

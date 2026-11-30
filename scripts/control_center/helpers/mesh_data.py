@@ -160,6 +160,15 @@ def mesh_summary(snap: dict[str, Any] | None, now: float,
     age = snapshot_age(snap, now)
     out: dict[str, Any] = {"age": age, "peers": 0, "live": 0, "stale_peers": 0}
     if snap is None or age is None:
+        if wg_up is False:
+            # QA (D11): a mesh never set up is not a fault. The snapshot
+            # service is skipped (ConditionPathExists=/sys/class/net/wg0) until
+            # wg0 exists, so "is the timer running?" sent the operator after a
+            # problem that is not there. Same words as LIVE and Awareness (F9).
+            out.update(state="no-snapshot", short="— (not joined)",
+                       text="Mesh: not joined — no mesh snapshot and no wg0 "
+                            "(Start Mesh, or: sudo orionx-mesh join)")
+            return out
         up = " wg0 is up but" if wg_up else ""
         out.update(state="no-snapshot", short="— (no snapshot)",
                    text=f"Mesh: state unknown —{up} no snapshot at {SNAPSHOT}. "

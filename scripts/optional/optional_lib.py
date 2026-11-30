@@ -347,9 +347,24 @@ def installer_error(lines: list[str]) -> tuple[str, bool]:
     """
     body = [ln.strip() for ln in lines if ln.strip()]
     errs = [ln for ln in body if ln.startswith("ERROR") or ln.startswith("E: ")]
+    # QA (v3.2.0 candidate): with the network down apt printed "W: Failed to
+    # fetch … Network is unreachable" and then "E: The repository … no longer
+    # has a Release file", and the outcome blamed the repository. A network
+    # failure anywhere in the output is the cause; it is named first.
+    for cause in NETWORK_CAUSES:            # the most specific cause wins
+        line = next((ln for ln in body if cause in ln), None)
+        if line is not None:
+            head = f"no network ({cause}): " + re.sub(r"^[WE]: ", "", line)
+            return head[:240], any("MISMATCH" in ln for ln in body)
     head = (errs or body or [""])[0]
     head = re.sub(r"^ERROR: (\[[^]]+\] )?", "", head).strip()
-    return head[:160], any("MISMATCH" in ln for ln in body)
+    return head[:240], any("MISMATCH" in ln for ln in body)
+
+
+# What apt, curl and pip print when the network is the problem, most specific first.
+NETWORK_CAUSES = ("Network is unreachable", "No route to host", "Temporary failure resolving",
+                  "Temporary failure in name resolution", "Could not resolve", "Name or service not known",
+                  "Connection timed out", "Connection refused", "Could not connect to")
 
 
 def event_for(t: dict, action: str, phase: str, *, ok: bool = True, reason: str = "",

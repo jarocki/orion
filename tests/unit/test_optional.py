@@ -204,6 +204,15 @@ class Events(unittest.TestCase):
                          ("SIGNING KEY FINGERPRINT MISMATCH — refusing to trust this repo.", True))
         self.assertEqual(O.installer_error(["E: Unable to locate package openjdk-17-jdk"]),
                          ("E: Unable to locate package openjdk-17-jdk", False))
+        # QA (v3.2.0 candidate): the network was down and the outcome blamed the repository.
+        apt = ["Ign:1 https://download.opensuse.org/repositories/security:/zeek/Debian_13  InRelease",
+               "W: Failed to fetch https://download.opensuse.org/repositories/security:/zeek/Debian_13/InRelease"
+               "  Could not connect to download.opensuse.org:443 (195.135.223.226) - connect (101: Network is unreachable)",
+               "E: The repository 'https://download.opensuse.org/repositories/security:/zeek/Debian_13  Release' "
+               "no longer has a Release file."]
+        head, _ = O.installer_error(apt)
+        self.assertTrue(head.startswith("no network (Network is unreachable): Failed to fetch"), head)
+        self.assertNotIn("Release file", head)
 
 
 class Policy(unittest.TestCase):

@@ -253,6 +253,31 @@ aw._on_rain_test(None)
 wait_for(lambda: any("not installed" in m for _l, m in TOASTS[n0:]))
 ck(any("not installed" in m for _l, m in TOASTS[n0:]), "missing orionx-rain -> 'not installed'")
 
+print("[settings drawer: a starting IDS is not IDS DOWN; a cleared warning withdraws its toast (DEC-PHASE13-110)]")
+_real_rs = SDR.P.read_status
+_ok1 = {"tier": "1", "publish_every": 2.0, "ids_expected": True, "rules_usable": True, "ids_active": True,
+        "sensors": {"suricata": {"wanted": True, "state": "active", "capture_ifaces": ["eth0"]}}}
+_seq = {"st": dict(_ok1, ids_active=False, applying=True,
+                   sensors={"suricata": {"wanted": True, "state": "activating", "capture_ifaces": ["eth0"]}})}
+SDR.P.read_status = lambda *_a, **_k: dict(_seq["st"], ts=time.time())
+aw._requested, aw._requested_at, aw._announced, aw._warned = "1", time.time() - 1, False, ""
+n0 = len(TOASTS)
+aw._posture_tick()
+ck(len(TOASTS) == n0 and "IDS DOWN" not in aw._posture_status.get_text() and "starting" in aw._posture_status.get_text(),
+   f"while the daemon starts the IDS: no toast, and it says starting ({aw._posture_status.get_text()!r})")
+_seq["st"] = dict(_ok1, ids_active=False, sensors={"suricata": {"wanted": True, "state": "failed",
+                                                                "capture_ifaces": ["eth0"]}})
+aw._posture_tick()
+ck(TOASTS[-1][0] == "error" and "IDS DOWN" in TOASTS[-1][1], f"a real failure is toasted as an error ({TOASTS[-1]})")
+_seq["st"] = _ok1
+aw._posture_tick()
+ck(TOASTS[-1][0] == "ok" and TOASTS[-1][1].endswith("(resolved)") and "enforced" in TOASTS[-1][1],
+   f"when it clears, the warning is replaced by the resolved line ({TOASTS[-1]})")
+n1 = len(TOASTS)
+aw._posture_tick()
+ck(len(TOASTS) == n1, "and only once")
+SDR.P.read_status = _real_rs
+
 print("[settings drawer: R.A.I.N. settings go through rain_lib and toast (UX-13)]")
 n0 = len(TOASTS)
 aw._rain_vol.set_value(40)
@@ -699,6 +724,15 @@ for _n in (0, 4, 12, 30, 2):
     ck(_in is not None and abs(_in_top - _top) <= 1 and abs(_in_h - _h) <= 1 and 0 <= _drawn_top - _top <= 6,
        f"a click just above the toast reaches the page ({_n * 3 + 2} words: input window {_in_top}+{_in_h}, "
        f"toast {_top}+{_h}, drawn from {_drawn_top})")
+cw.toast_bar.notify("✗ Tier 1 selected but IDS DOWN", "error")
+cw.toast_bar.resolve("✗ Tier 1 selected but IDS DOWN", "✓ Tier 1 enforced (resolved)")
+ck(cw.toast_bar._label.get_text() == "✓ Tier 1 enforced (resolved)",
+   "a resolved warning replaces its own toast (DEC-PHASE13-110)")
+cw.toast_bar.notify("✗ something newer", "error")
+cw.toast_bar.resolve("✗ Tier 1 selected but IDS DOWN", "✓ Tier 1 enforced (resolved)")
+ck(cw.toast_bar._label.get_text() == "✗ something newer"
+   and "✓ Tier 1 enforced (resolved)" in (HOME / ".cache" / "orionx" / "cockpit.log").read_text(),
+   "but never a newer toast; the resolution is still logged")
 cw.toast_bar.set_reveal_child(False)
 
 print("[keys: Ctrl+PgUp/PgDn reach GTK, Alt+N picks a tab, a stray q/Esc does not quit (UX-20, UX-47)]")
@@ -1302,6 +1336,58 @@ ck(P._detail_frame.get_visible() and reason in (P.d_outcome.get_tooltip_text() o
    and P.d_logstack.get_visible_child_name() == "log",
    "and selecting the tool again shows the failure text and its log")
 P.dismiss()
+pump(0.3)
+
+print("[tools tab: the run panel moves nothing (QA round 1 on the v3.2.0 candidate, DEC-PHASE13-112)]")
+
+
+def _grid_pos():
+    return {g: (w.translate_coordinates(P.box, 0, 0) or (-1, -1)) for g, w in P._groups.items()}
+
+
+_g_closed = _grid_pos()
+P._select("geoip")
+pump(0.5)
+_g_open = _grid_pos()
+P.dismiss()
+pump(0.5)
+ck(_g_closed == _g_open == _grid_pos(),
+   f"opening and dismissing the panel does not reflow the tool grid ({_g_closed} / {_g_open})")
+ck(P._placeholder.get_visible() and not P._detail_frame.get_visible(), "the panel's column says what goes there")
+# GeoIP runs after DuckDB: DuckDB's log is still there (QA: "no output from this
+# Cockpit for this tool" for every tool but the last).
+ok_geo = WORK / "fake-helper-geo.sh"
+ok_geo.write_text("#!/bin/sh\necho 'PROGRESS 1/1 run installer'\necho '| geoip fetched'\n"
+                  "echo 'RESULT ok Geoip installed'\nexit 0\n")
+ok_geo.chmod(0o755)
+P.start(next(t for t in OPT_STATUS["tools"] if t["id"] == "geoip"), "install", argv=[str(ok_geo)])
+ck(wait_for(lambda: P.running is None, 5.0), "a second tool's run ends")
+P._select("duckdb")
+pump(0.3)
+_dl = P.d_log.get_buffer().get_text(*P.d_log.get_buffer().get_bounds(), False)
+ck(P.d_logstack.get_visible_child_name() == "log" and "Unable to locate package duckdb-cli" in _dl
+   and "geoip fetched" not in _dl, f"each tool keeps its own log for the session ({_dl[-60:]!r})")
+ck(not P.d_button.get_visible() or P.d_button.get_label() != "Details", "the panel draws no Details button")
+
+
+def _rows():
+    return [(w.translate_coordinates(P._detail_frame, 0, 0) or (-1, -1))[1]
+            for w in (P.d_bar, P.d_logstack, P.d_logpath)]
+
+
+P.outcomes["duckdb"] = ("✗ short", "error")
+_saved_status = P.status
+P._show_detail()
+pump(0.3)
+_r1 = _rows()
+P.outcomes["duckdb"] = ("✗ " + "a much longer failure that wraps over several lines " * 4, "error")
+P.status = dict(P.status, tools=[dict(t, blurb=("x " * 200) if t["id"] == "duckdb" else t.get("blurb", ""))
+                                 for t in P.status.get("tools") or []])
+P._show_detail()
+pump(0.3)
+ck(_r1 == _rows(), f"the bar, log and log path stay put whatever the blurb and outcome say ({_r1} vs {_rows()})")
+P.status = _saved_status
+P.dismiss()
 
 print("[tools tab: at Tier 2 installs say so and ask first; never blocked (F6, DEC-PHASE13-098)]")
 _real_offdeck = OPTM.PD.read_offdeck_posture
@@ -1658,7 +1744,41 @@ if _y:
 shot(cw, "cockpit-network-probes")
 net_min = net_page.get_preferred_width()[0]
 ck(net_min <= 754, f"the Network tab can shrink to {net_min} px (<= 754, the Orion Tools tab's minimum)")
+# QA (v3.2.0 candidate): the Interfaces columns shifted ~32 px as the rates
+# changed width. Rates, totals and packet rates are fixed-width cells now.
+_npl = next(x for x in Poller.instances if getattr(x.apply, "__module__", "") == "control_center.sections.network"
+            and id(x.owner) in set(map(id, walk(net_box))))
+_nd = _npl.collect(True)
+if _nd.get("interfaces"):
+    def _cols(rx, tx):
+        for it in _nd["interfaces"]:
+            it["rx_s"], it["tx_s"] = rx, tx
+        _npl.apply(_nd, None)
+        pump(0.4)
+        _g = next(w for w in walk(net_box) if isinstance(w, Gtk.Label) and w.get_text() == "since boot").get_parent()
+        return {w.get_text(): (w.translate_coordinates(net_box, 0, 0) or (-1, -1))[0]
+                for w in _g.get_children() if isinstance(w, Gtk.Label) and w.get_text() in ("share", "since boot", "up")}
+    _c0, _c1 = _cols(0.0, 0.0), _cols(987654.3, 123456789.0)
+    ck(_c0 == _c1 and len(_c0) == 3, f"the Interfaces columns stay put as the rates change ({_c0} vs {_c1})")
+else:
+    ck(False, "no interface in this container to measure the Interfaces columns with")
 NPV.collect = _real_collect
+
+print("[awareness: an ordinary Nebula start or stop is not 'degraded' (QA D4)]")
+AWS = sys.modules["control_center.sections.awareness"]
+_real_svc = AWS._svc_state
+_emitted = []
+_real_emit = AWS.ux.emit_event
+AWS.ux.emit_event = lambda *a, **k: _emitted.append(a)
+_aw = AWS._AwarenessWidget.__new__(AWS._AwarenessWidget)
+_aw._svc_prev = {}
+for _st in ("active", "deactivating", "inactive", "activating", "active", "failed"):
+    AWS._svc_state = lambda _u, s=_st: s
+    _v, _c = AWS._nebula_health({})
+    _aw._maybe_alert("Nebula AI", _v, _c)
+ck(len(_emitted) == 1 and _emitted[0][0] == "critical" and "failed" in _emitted[0][3],
+   f"start, stop and their transitions announce nothing; only the crash does ({_emitted})")
+AWS._svc_state, AWS.ux.emit_event = _real_svc, _real_emit
 
 print(f"Results: {PASS} passed, {FAIL} failed", flush=True)
 os._exit(1 if FAIL else 0)   # skip GTK teardown: it can hang under Xvfb

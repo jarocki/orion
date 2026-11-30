@@ -205,3 +205,30 @@ def test_sensor_buttons_are_always_the_same_three_slots():
         v = PD.sensor_view("suricata", st, now, ov)
         seen.add(tuple(b[0] for b in ir.sensor_buttons(v)))
     assert seen == {("Start", "Stop", "Follow tier")}
+
+
+# ------------------------------------------------- D10: dig is on the deck
+# Debian 13 has no package named dnsutils: bind9-dnsutils Provides it, so apt
+# installs bind9-dnsutils for the package list's "dnsutils" and dpkg has no
+# dnsutils.list. Orion Tools said "dig / dnsutils MISSING" with /usr/bin/dig
+# present. Checked with apt-cache in debian:trixie (2026-11-29): every other
+# pkg: name in the catalogue is a real package.
+VIRTUAL_IN_TRIXIE = {"dnsutils"}
+
+
+def test_the_catalogue_names_real_packages():
+    cat = json.loads((ROOT / "iso/config/includes.chroot/opt/orionx/osint/links.json").read_text())
+    items = cat if isinstance(cat, list) else [x for v in cat.values() if isinstance(v, list) for x in v]
+    pkgs = {str(it.get("runtime_path"))[4:] for it in items
+            if isinstance(it, dict) and str(it.get("runtime_path") or "").startswith("pkg:")}
+    assert "bind9-dnsutils" in pkgs and not (pkgs & VIRTUAL_IN_TRIXIE), pkgs
+
+
+# ------------------------------------------------- D11: a mesh never set up is not a fault
+def test_a_mesh_never_joined_reads_not_joined_on_the_mesh_tab_too():
+    from control_center.helpers import mesh_data as M  # noqa: PLC0415
+    s = M.mesh_summary(None, 1000.0, wg_up=False)
+    assert s["text"].startswith("Mesh: not joined") and "timer" not in s["text"], s
+    assert L.mesh_state(s["state"], False) == "not_joined"
+    up = M.mesh_summary(None, 1000.0, wg_up=True)
+    assert "Is the snapshot timer running?" in up["text"], "wg0 up with no snapshot IS unknown"
