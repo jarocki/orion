@@ -331,7 +331,8 @@ def service_tile(kind: str, d: dict) -> dict:
 #   info toast, not a failure. The GTK check measures every button's place,
 #   size and label across RUNNING, STARTING…, STOPPED, a manual override and
 #   UNKNOWN and requires them identical.
-# (action key, label, value passed to the request) per tile kind.
+
+# The slots: (action key, label, value passed to the request) per tile kind.
 SENSOR_SLOTS = (("start", "Start", True), ("stop", "Stop", False), ("follow", "Follow tier", None))
 SERVICE_SLOTS = {"nebula": (("start", "Start"), ("stop", "Stop")),
                  "workbench": (("start", "Open"), ("stop", "Stop"))}
