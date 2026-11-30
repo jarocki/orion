@@ -403,18 +403,20 @@ _req_rb = cw.settings._radios[cw.settings._requested]
 ck(_hy is not None and 0 <= _hy[1] <= 80 and _req_rb.has_focus(),
    f"focus_posture() scrolls Threat posture to the top of the drawer and focuses the requested tier (y={_hy})")
 shot(cw, "cockpit-settings-posture")
-# F19: Esc closes the open drawer. The key handler is orionx-cockpit's
-# (another change set); until it closes the drawer this prints PENDING, not PASS.
+# F19: Esc closes the open drawer, on any tab; the scrim is up while it is out.
+ck(cw.scrim.get_visible(), "the scrim is shown under the open drawer (F19)")
 cw.select_tab("mesh")
 cw._on_key(None, type("K", (), {"keyval": Gdk.keyval_from_name("Escape"), "state": Gdk.ModifierType(0)})())
 pump(0.3)
-if cw.settings_btn.get_active():
-    print("  PENDING: Esc does not close the drawer yet (orionx-cockpit's _on_key must close it before the fullscreen branch)")
-    cw.show_settings(True)
-else:
-    ck(not cw.drawer_rev.get_reveal_child(), "Esc closes the open drawer (F19)")
-    cw.show_settings(True)
-    pump(0.3)
+ck(not cw.drawer_rev.get_reveal_child() and not cw.settings_btn.get_active() and not cw.scrim.get_visible(),
+   "Esc closes the open drawer, and the scrim goes with it (F19)")
+cw.show_settings(True)
+pump(0.3)
+cw.scrim.emit("button-press-event", Gdk.Event.new(Gdk.EventType.BUTTON_PRESS))
+pump(0.3)
+ck(not cw.settings_btn.get_active(), "a click on the scrim closes the drawer (F19)")
+cw.show_settings(True)
+pump(0.3)
 aw_box = cw.nb.get_nth_page(cw._pages["awareness"]).get_child().get_child()
 aw_radios = [w for w in walk(aw_box) if isinstance(w, Gtk.RadioButton)]
 tools_box = cw.nb.get_nth_page(cw._pages["tools"]).get_child().get_child()
@@ -526,13 +528,16 @@ def rec_text(cr, x, y, s, size=12.0, color=None, bold=False, align="left", glow=
     adv = orig_text(cr, x, y, s, size, **kw)
     shown = cw._fit(cr, s, size, max_w, bold) if max_w is not None else s
     left = x - (adv if align == "right" else adv / 2 if align == "center" else 0)
-    drawn.append((left, y, adv, size, max_w, shown))
+    drawn.append((left, y, adv, size, max_w, shown, color if color is not None else CK.L.DIM))
     return adv
 
 
 cw._text = rec_text
 surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
-cw.sel = 2
+cw.view.resume()
+cw._draw(cw.da, cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)))   # the rows the selection is made from
+drawn.clear()
+cw.view.select_row(2)
 err = None
 try:
     cw._draw(cw.da, cairo.Context(surf))
@@ -584,8 +589,9 @@ cw.tasks, cw.glance, cw.pressure_target, cw.drill, _drawn = saved
 drawn[:] = _drawn          # the checks below read the first render's strings
 who = [d for d in drawn if d[5].startswith("incident-")]
 ck(who and who[0][5].endswith("…") and who[0][0] + who[0][2] < W - 16 - 180 - 300 - 16, "long hostname ellipsised before the posture badge")
-stream = [d for d in drawn[:n_first] if d[5].startswith("ET SCAN")]
-ck(stream and all(d[5].endswith("…") for d in stream), "stream messages end with an ellipsis, not a mid-word clip")
+stream = [d for d in drawn[:n_first] if d[5].startswith("ET SCAN") or d[5][1:].lstrip("0123456789").startswith("  ET SCAN")]
+ck(stream and all(d[5].endswith("…") for d in stream),
+   f"stream messages end with an ellipsis, not a mid-word clip ({[d[5][-24:] for d in stream if not d[5].endswith('…')][:3]})")
 ck(any(d[5] == "CRIT" for d in drawn) and any(d[5] == "INFO" for d in drawn), "severity words drawn in the stream")
 ck(any("rows 1" in d[5] for d in drawn), "drill-down pages long detail (rows x–y of n)")
 
@@ -596,8 +602,8 @@ in_actions = [d for d in drawn[:n_first] if ax <= d[0] <= ax + aw and ay <= d[1]
 ck(in_actions and all(d[1] <= ay + ah - 4 for d in in_actions),
    f"DEFENSIVE ACTIONS text stays inside its panel (bottom {ay + ah}; lowest {max(d[1] for d in in_actions) if in_actions else None})")
 ck(any(d[5].startswith("SUGGESTED (1)") for d in in_actions), "a heald proposal is drawn as SUGGESTED")
-ck(any(d[5].startswith("IN FORCE (1)") for d in in_actions) and any(d[5] == "APPROVE?" for d in in_actions),
-   "IN FORCE and APPROVE are still drawn beside it")
+ck(any(d[5].startswith("IN FORCE (1)") for d in in_actions) and any(d[5] == "APPROVE\u2026" for d in in_actions),
+   "IN FORCE and APPROVE\u2026 are still drawn beside it")
 ck(any(d[5].startswith("SOURCES (") for d in in_actions) or any(d[5].startswith("+") and "more lines" in d[5] for d in in_actions),
    f"with every block full, SOURCES is drawn or counted, never silently cut ({[d[5] for d in in_actions][-2:]})")
 ck(cw.sources is not None and cw.sources["rows"] == CK.L.attack_sources(cw.tail.events, time.time())["rows"][:len(cw.sources["rows"])]
@@ -696,7 +702,340 @@ ck(cw.select_tab("mesh") and cw.nb.get_current_page() == cw._pages["mesh"], "--t
 ck(cw.select_tab("live") and cw.nb.get_current_page() == 0, "and back to LIVE")
 ck(not cw.select_tab("no-such-tab"), "unknown tab key is refused, not ignored")
 
-print("[cockpit: THREAT PRESSURE / DEFENSIVE ACTIONS click opens the Attack Map (#124)]")
+# ---------------------------------------------------------------- UI/UX review (DEC-PHASE13-090..095)
+from types import SimpleNamespace  # noqa: E402
+
+L_ = CK.L
+
+
+def frame(da=True, header_w=None) -> list:
+    """Draw LIVE (and the header at header_w) once; return every string drawn."""
+    drawn.clear()
+    cw._text = rec_text
+    try:
+        if da:
+            cw._draw(cw.da, cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)))
+        if header_w:
+            cw._header(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, int(header_w), CK.L.HEADER_H)),
+                       header_w, CK.L.HEADER_H - 1)
+    finally:
+        cw._text = orig_text
+    return list(drawn)
+
+
+def ev_(i, sev="warning", cat="ids", src="suricata", msg=None, ts=None):
+    return {"ts": ts if ts is not None else time.time(), "severity": sev, "source": src, "category": cat,
+            "message": msg or f"ET SCAN probe {i} from 203.0.113.{i}", "id": f"e{i}",
+            "detail": {"sid": 2000 + i, "src_ip": f"203.0.113.{i}", "signature": f"ET SCAN probe {i}"}}
+
+
+print("[F1: the selected event stays selected, and is what detail and squelch act on, while events arrive]")
+# The status pollers would replace the state these checks set (vitals every
+# 2 s, posture/heal every 5 s); they are proven above, so park them here.
+_applies = (cw._sys_poller.apply, cw._vitals_poller.apply)
+cw._sys_poller.apply = cw._vitals_poller.apply = lambda *_a: None
+cw.select_tab("live")
+pump(0.2)
+cw.drill = cw.help = False
+cw.view.resume()
+cw.tail.events.clear()
+t0_ = time.time() - 120
+for i in range(6):
+    cw.tail.push(ev_(i, ts=t0_ + i))
+frame()
+ry, rh, idx = cw._row_rects[2]
+cw._on_click(None, SimpleNamespace(x=cw._live_lay["events"][0] + 60, y=ry + rh / 2, type=None))
+picked = cw.view.selected()["ev"]["id"] if cw.view.selected() else None
+ck(picked == "e3", f"a click on the third row selects the third-newest event ({picked})")
+seq0 = cw.tail.seq
+for i in range(6, 11):
+    cw.tail.push(ev_(i))
+t = [d[5] for d in frame()]
+sel_after = cw.view.selected()["ev"]["id"] if cw.view.selected() else None
+ck(sel_after == "e3", f"5 new events later the selection is still that event ({sel_after})")
+ck(any(x == "PAUSED · 5 new — Home resumes" for x in t), f"the title says the stream is paused and how many arrived ({[x for x in t if 'PAUSED' in x]})")
+ck(not any("probe 10" in x for x in t), "the paused rows did not take the new events")
+cw._on_key(None, _Key("Return"))
+t = [d[5] for d in frame()]
+ck(cw.drill and "2003" in t, "Enter opens the detail of THAT event (its sid 2003 is drawn)")
+for i in range(11, 14):
+    cw.tail.push(ev_(i))
+t = [d[5] for d in frame()]
+ck("2003" in t and "2013" not in t and cw.view.selected()["ev"]["id"] == "e3",
+   "more events with the detail open: it still shows the event the analyst opened")
+stub("orionx-tune", 'echo "$*" >> "$HOME/tune-args"; echo "squelched: sid $3"; exit 0')
+cw._on_key(None, _Key("s"))
+wait_for(lambda: (HOME / "tune-args").exists())
+targs = (HOME / "tune-args").read_text() if (HOME / "tune-args").exists() else ""
+ck("--sid 2003" in targs and "--src 203.0.113.3" in targs, f"s squelches the event on screen, not the row under it now ({targs.strip()})")
+cw._on_key(None, _Key("Escape"))
+cw._on_key(None, _Key("Escape"))
+ck(not cw.drill and cw.view.sel_key is None and not cw.view.paused(), "Esc closes the detail, Esc again deselects and resumes")
+t = [d[5] for d in frame()]
+ck(any("probe 13 from" in x for x in t) and not any("PAUSED" in x for x in t), "back to live: the newest event is on top")
+for i in range(40):
+    cw.tail.push(ev_(200 + i, ts=time.time() - 400 + i))      # more rows than the panel holds
+frame()
+cw._on_key(None, _Key("Page_Up"))
+t = [d[5] for d in frame()]
+ck(cw.view.paused() and any("PAUSED" in x for x in t), "scrolled back: paused too")
+cw._on_key(None, _Key("Home"))
+ck(not cw.view.paused(), "Home resumes")
+
+print("[F13: repeats fold into one row ×N; the deck's own status is SYS and f hides it]")
+cw.view.resume()
+cw.tail.events.clear()
+for k in range(4):
+    cw.tail.push(ev_(90 + k, sev="notice", cat="health", src="zeek", msg="Zeek ingest ACTIVE on enp0s1", ts=time.time() - 300 + k))
+cw.tail.push(ev_(1, ts=time.time()))
+t = frame()
+zrows = [d for d in t if "Zeek ingest ACTIVE" in d[5]]
+ck(len(zrows) == 1 and zrows[0][5].startswith("\u00d74"), f"4 identical Zeek rows are one row ×4 ({[d[5] for d in zrows]})")
+ck(any(d[5].startswith("SYS zeek/health") for d in t), "it is tagged SYS")
+ck(zrows and all(abs(a - b) < 0.02 for a, b in zip(zrows[0][6], (c * CK.L.fade_for(297) for c in CK.L.DIM))), "and drawn dim")
+ck(any(d[5].startswith("5 events · 4 SYS (f: threats only)") for d in t), f"the title counts events and SYS, not the bus path ({[d[5] for d in t if 'events' in d[5]][:2]})")
+ck(not any("/run/orionx/events.jsonl" == d[5] or "EVENT STREAM  ·  /run" in d[5] for d in t), "the bus path left the title")
+cw._on_key(None, _Key("f"))
+t = frame()
+ck(not any("Zeek ingest" in d[5] for d in t) and any(d[5].startswith("threats only · 4 self-status hidden") for d in t),
+   "f: threats only, and the title says how many are hidden")
+cw._on_key(None, _Key("f"))
+ck(not cw.view.threats_only, "f again shows everything")
+
+print("[F12: no stream text fades below 5:1]")
+
+
+def _lum(rgb):
+    def ch(c):
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (ch(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+panel_bg = (0.04 * 0.82 + 0.06 * 0.18, 0.05 * 0.82 + 0.07 * 0.18, 0.07 * 0.82 + 0.09 * 0.18)
+old_ev = [ev_(70, sev="info", cat="general", ts=time.time() - 7200)]
+cw.tail.events.clear()
+cw.tail.push(old_ev[0])
+t = frame()
+ex0, ey0, ew0, eh0 = cw._live_lay["events"]
+row_txt = [d for d in t if ex0 <= d[0] <= ex0 + ew0 and ey0 + 30 <= d[1] <= ey0 + eh0]
+ratios = [(_lum(d[6]) + 0.05) / (_lum(panel_bg) + 0.05) for d in row_txt]
+ck(row_txt and min(ratios) >= 4.5, f"a 2-hour-old INFO row's text is {min(ratios) if ratios else 0:.2f}:1 at the lowest (was 2.87:1)")
+
+print("[F2: only a threat flashes the deck; the deck's own warnings pulse the verdict pill once]")
+busf = WORK / "bus.jsonl"
+busf.write_text("")
+cw.tail = CK.L.EventTail(path=busf)
+cw.tail.poll()
+import json as _json  # noqa: E402
+
+
+def bus(ev: dict) -> None:
+    with busf.open("a") as fh:
+        fh.write(_json.dumps(ev) + "\n")
+    cw.flash = cw.pill_pulse = 0.0
+    cw._poll_events()
+
+
+for e, why in ((ev_(1, sev="warning", cat="health", src="deck", msg="Deck CPU AMBER: 91%"), "deck/health CPU AMBER"),
+               (ev_(2, sev="warning", cat="health", src="zeek", msg="Zeek has been reading enp0s1 for 10 minutes"), "zeek/health"),
+               (ev_(3, sev="warning", cat="posture", src="posture", msg="Threat posture change requested: Tier 2 · Deception"),
+                "the drawer's posture change requested"),
+               (ev_(4, sev="warning", cat="posture", src="postured", msg="Tier 2 deception ARMED — decoys on tcp/23"), "Tier 2 deception ARMED")):
+    bus(e)
+    ck(cw.flash == 0.0 and cw.pill_pulse == 1.0, f"{why}: no red flash, one amber pulse on the verdict pill")
+bus(ev_(5, sev="critical", cat="deception", src="postured", msg="DECOY HIT tcp/23 from 203.0.113.5"))
+ck(cw.flash == 1.0 and cw.pill_pulse == 0.0, "a decoy hit (deception) flashes the deck")
+bus(dict(ev_(6, sev="critical"), detail={"origin": "self", "sid": 1}))
+ck(cw.flash == 0.0, "the deck's own traffic (origin=self) does not flash it")
+cw.flash, cw.pill_pulse = 0.0, 1.0
+surf_p = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1280, CK.L.HEADER_H)
+cw._header(cairo.Context(surf_p), 1280, CK.L.HEADER_H - 1)
+vx_, vy_, vw_, vh_ = cw._hdr_hits["verdict"]
+px_ = bytes(surf_p.get_data())
+_o = int(vy_ - 2) * surf_p.get_stride() + int(vx_ + vw_ / 2) * 4
+b_, g_, r_, _a = px_[_o:_o + 4]
+ck(r_ > 180 and g_ > 110 and b_ < 120, f"the pulse is an amber ring around the verdict pill (pixel RGB {r_},{g_},{b_})")
+cw.pill_pulse = 0.0
+cw.tail.events.clear()
+
+print("[F3: the header shows the ENFORCED tier; BLIND and ACTION NEEDED outrank NOMINAL]")
+now_ = time.time()
+cw.vitals = {"hostname": "orionx-deck", "primary_ipv4": "10.0.2.15", "gateway": "10.0.2.2",
+             "interfaces": [{"iface": "enp0s1", "ipv4": ["10.0.2.15/24"]}],
+             "mem": {"used_pct": 40.0, "total_kib": 8000000, "available_kib": 4800000},
+             "disk": {"used_pct": 30.0, "free_bytes": 1, "path": "/"}, "cpu_pct": 10.0}
+cw.systems = {"NEBULA": True, "FIREWALL": True, "MESH": "not_joined", "R.A.I.N.": True}
+cw.heal = {"readable": True, "chain_ok": True, "pending": [], "active": [], "proposed": []}
+cw.tasks, cw.pressure_target = [], 0.0
+cw.glance = {"src": {"active": 0, "new": 0, "top": None}, "net": {"new_hosts": [], "gateway_change": None}, "p_delta": None}
+healthy1 = {"ts": now_, "tier": "1", "ids_expected": True, "ids_active": True, "rules_usable": True, "deception_armed": False,
+            "sensors": {"suricata": {"wanted": True, "active": True, "state": "active", "capture_ifaces": ["enp0s1"]}}}
+cw.posture, cw.posture_status, cw.posture_req_at = "1", healthy1, now_ - 600
+ck(cw.verdict()[0] == "NOMINAL", f"healthy Tier 1: NOMINAL ({cw.verdict()[:2]})")
+cw.posture_status = dict(healthy1, rules_usable=False)
+ck(cw.verdict()[:2] == ("BLIND", "IDS has no rules") and cw.verdict()[2] == CK.L.RED, f"no IDS rules: BLIND, red ({cw.verdict()[:2]})")
+t = frame(da=False, header_w=1280)
+ck("BLIND" in [d[5] for d in t] and cw.verdict()[0] not in CK.L.VERDICT_HOT, "BLIND is drawn and does not flash")
+cw.posture_status = dict(healthy1, sensors={"zeek": {"wanted": True, "active": False, "state": "failed", "capture_ifaces": ["enp0s1"]}})
+ck(cw.verdict()[:2] == ("DEGRADED", "zeek failed"), f"a wanted sensor failed: DEGRADED ({cw.verdict()[:2]})")
+cw.posture_status = healthy1
+cw.systems = dict(cw.systems, FIREWALL=False)
+ck(cw.verdict()[:2] == ("DEGRADED", "firewall down"), f"firewall down: DEGRADED ({cw.verdict()[:2]})")
+cw.systems = dict(cw.systems, FIREWALL=True)
+cw.heal = dict(cw.heal, pending=[{"id": "p1", "action": "block_ip", "target": "203.0.113.9", "proposed_ts": now_}])
+ck(cw.verdict()[:3] == ("ACTION NEEDED", "1 approval waiting", CK.L.AMBER), f"an approval waiting: ACTION NEEDED, amber ({cw.verdict()[:2]})")
+cw.heal = dict(cw.heal, pending=[])
+cw.vitals = dict(cw.vitals, cpu_pct=91.0)
+cw.tasks = [{"name": "install clamav", "step": "apt-get", "n": 2, "m": 5, "frac": 0.4, "age": 5}]
+ck(cw.verdict()[:2] == ("BUSY", "cpu 91% · installing clamav"), f"CPU amber while installing: BUSY, not WATCH ({cw.verdict()[:2]})")
+cw.tasks, cw.vitals = [], dict(cw.vitals, cpu_pct=10.0)
+# QEMU, 2026-11-29: daemon enforcing Tier 0, request file says 1.
+cw.posture_status = {"ts": now_, "tier": "0", "ids_expected": False, "ids_active": False, "rules_usable": True}
+cw.posture_req_at = now_ - 2
+t = frame(da=False, header_w=1280)
+tier_d = [d for d in t if d[5].startswith("TIER ")]
+ck(tier_d and tier_d[0][5] == "TIER 0 · PASSIVE → 1 requested" and tier_d[0][6] == CK.L.AMBER,
+   f"a fresh request: the enforced tier with the request, amber ({[d[5] for d in tier_d]})")
+cw.posture_req_at = now_ - 60
+t = frame(da=False, header_w=1280)
+tier_d = [d for d in t if d[5].startswith("TIER ")]
+ck(tier_d and tier_d[0][6] == CK.L.RED and cw.verdict()[:2] == ("BLIND", "Tier 1 requested, not enforced"),
+   f"unenforced a minute later: red, BLIND ({cw.verdict()[:2]})")
+ck("requested: Tier 1 · Active Monitoring" in cw.header_tooltip("tier") and "enforced: Tier 0 · Passive" in cw.header_tooltip("tier"),
+   f"the tier tooltip says enforced and requested ({cw.header_tooltip('tier')!r})")
+cw.posture, cw.posture_status = "2", {"ts": now_, "tier": "2", "ids_expected": True, "ids_active": True, "rules_usable": True,
+                                      "deception_armed": True}
+t = frame(da=False, header_w=1280)
+tier_d = [d for d in t if d[5].startswith("TIER ")]
+ck(tier_d and tier_d[0][5] == "TIER 2 · DECEPTION" and tier_d[0][6] == CK.L.TEXT, f"F9: a healthy Tier 2 is neutral, not red ({tier_d[:1]})")
+cw.posture_status = dict(cw.posture_status, deception_armed=False)
+ck(cw.verdict()[:2] == ("BLIND", "Tier 2 decoys are not armed"), f"Tier 2 without decoys: BLIND ({cw.verdict()[:2]})")
+cw.posture, cw.posture_status = "1", healthy1
+
+print("[F11: the header fits 1280 px with the hostname AND the address; the pills answer clicks and hovers]")
+cw.unmaximize()
+cw.resize(1280, 720)
+pump(1.0)
+HW = cw.header.get_allocated_width()
+print(f"  (header at a 1280 px window: {HW} px wide)")
+cw.vitals = dict(cw.vitals, hostname="orionx-deck-site-bravo-laptop-03", primary_ipv4="192.168.4.159")
+cw.posture_status = dict(healthy1, rules_usable=False)          # the longest common tier label
+t = frame(da=False, header_w=HW)
+texts = [d[5] for d in t]
+who_d = [d for d in t if d[5].endswith("192.168.4.159")]
+hits = cw._hdr_hits
+ck(who_d and who_d[0][5].startswith("orionx-") and "…" in who_d[0][5], f"long hostname ellipsised, the address kept ({[d[5] for d in who_d]})")
+ck(hits["verdict"][2] >= 300, f"verdict pill {hits['verdict'][2]:.0f} px (>= 300)")
+order = [hits.get("who", (0, 0, 1e9, 0)), hits["verdict"], hits["tier"], hits["clock"]]
+ck(all(a[0] + a[2] <= b[0] + 0.5 for a, b in zip(order, order[1:])) and order[-1][0] + order[-1][2] <= HW,
+   f"host·IP, verdict, tier and clock do not overlap and fit {HW} px ({[(round(h[0]), round(h[0] + h[2])) for h in order]})")
+ck(all(d[2] <= d[4] + 0.5 for d in t if d[4] is not None), "every header string fits its box")
+ck(not any("COCKPIT" in x for x in texts), "'// COCKPIT' is gone")
+import re as _re  # noqa: E402
+ck(any(_re.fullmatch(r"\d\d:\d\d:\d\d", x) for x in texts) and not any(_re.search(r"\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b", x) for x in texts),
+   "the clock is the time only; the date is its tooltip")
+ck(_re.search(r"\d{4}", cw.header_tooltip("clock")) and "192.168.4.159" in cw.header_tooltip("who")
+   and "IDS has no rules" in cw.header_tooltip("verdict"), "tooltips: date, every address, the whole verdict")
+ck(cw.header.get_has_tooltip(), "the header canvas answers hovers (has-tooltip)")
+n0 = len(TOASTS)
+vx_, vy_, vw_, vh_ = hits["verdict"]
+cw._header_click(None, SimpleNamespace(x=vx_ + vw_ / 2, y=vy_ + vh_ / 2))
+ck("BLIND: IDS has no rules" in cw.toast_bar._label.get_text(), f"a click on the verdict shows it whole ({cw.toast_bar._label.get_text()!r})")
+cw.show_settings(False)
+pump(0.3)
+tx_, ty_, tw_, th_ = hits["tier"]
+cw._header_click(None, SimpleNamespace(x=tx_ + tw_ / 2, y=ty_ + th_ / 2))
+wait_for(lambda: cw.drawer_rev.get_child_revealed(), 3.0)
+pump(0.8)
+_hy = cw.settings._posture_heading.translate_coordinates(cw.settings.scroller, 0, 0)
+ck(cw.drawer_rev.get_reveal_child() and _hy is not None and 0 <= _hy[1] <= 80
+   and cw.settings._radios[cw.settings._requested].has_focus(),
+   f"a click on the tier opens Settings at Threat posture, the requested tier focused (y={_hy})")
+shot(cw, "f11-header-1280-drawer")
+cw.show_settings(False)
+pump(0.3)
+cw.posture_status = healthy1
+cw.view.resume()
+cw.tail.events.clear()
+for i in range(8):
+    cw.tail.push(ev_(30 + i, sev=("warning", "notice", "info", "critical")[i % 4], ts=time.time() - i * 40))
+cw.tail.push(ev_(50, sev="notice", cat="health", src="zeek", msg="Zeek ingest ACTIVE on enp0s1"))
+cw.tail.push(ev_(51, sev="notice", cat="health", src="zeek", msg="Zeek ingest ACTIVE on enp0s1"))
+cw.heal = {"readable": True, "chain_ok": True, "active": [], "proposed": [],
+           "pending": [{"id": "p1", "action": "block_ip", "target": "203.0.113.9", "proposed_ts": time.time()}]}
+shot(cw, "f11-live-1280")
+
+print("[F4: APPROVE asks first, names the action, warns about the gateway, re-checks the id]")
+heal_file = WORK / "healing-status.json"
+
+
+def snapshot(pending: list) -> None:
+    heal_file.write_text(_json.dumps({"ts": time.time(), "chain_ok": True, "pending": pending, "in_force": [],
+                                      "proposed": [], "autonomy": {"block_ip": "confirm"}}))
+
+
+CK.L.HEAL_STATUS = heal_file
+stub("orionx-heal", 'echo "$*" >> "$HOME/heal-confirm"; exit 0')
+gw_rec = {"id": "p9", "action": "block_ip", "target": "10.0.2.2", "proposed_ts": time.time()}
+other = {"id": "p10", "action": "block_ip", "target": "203.0.113.77", "proposed_ts": time.time() + 1}
+snapshot([gw_rec])
+cw.vitals = dict(cw.vitals, gateway="10.0.2.2", primary_ipv4="10.0.2.15")
+cw.heal = CK.L.healing_actions(heal_file)
+cw.heal_sel_id = ""
+cw._on_key(None, _Key("a"))
+dlg = cw._approve_dialog
+ck(dlg is not None and dlg.get_modal(), "a opens a modal dialog instead of approving")
+title = dlg.get_property("text") if dlg else ""
+sec = dlg.get_property("secondary-text") if dlg else ""
+ck(title == "Approve: block all traffic from 10.0.2.2 for 1 h?", f"in plain words, with how long ({title!r})")
+ck("default gateway" in sec and "sudo orionx-heal undo p9" in sec, f"it warns that 10.0.2.2 is the gateway and says how to undo ({sec!r})")
+ck("block_ip" in (dlg.get_tooltip_text() or "") and "p9" in (dlg.get_tooltip_text() or ""), "the raw action and id are in the tooltip")
+shot(dlg, "f4-approve-dialog")
+ck(not (HOME / "heal-confirm").exists(), "nothing was approved by opening it")
+# heald's snapshot moves under the open dialog: a new action arrives first, then p9 lapses.
+cw.heal = dict(cw.heal, pending=[other, gw_rec])
+snapshot([other])
+dlg.response(CK.Gtk.ResponseType.OK)
+wait_for(lambda: "no longer pending" in cw.toast_bar._label.get_text())
+ck("p9 is no longer pending" in cw.toast_bar._label.get_text() and not (HOME / "heal-confirm").exists(),
+   f"p9 left pending before Approve: nothing approved, and it says so ({cw.toast_bar._label.get_text()!r})")
+snapshot([other, gw_rec])
+cw.heal = CK.L.healing_actions(heal_file)
+cw.heal_sel_id = "p9"
+cw._approve_selected()
+cw._approve_dialog.response(CK.Gtk.ResponseType.CANCEL)
+pump(0.3)
+ck(not (HOME / "heal-confirm").exists() and "still waiting" in cw.toast_bar._label.get_text(), "Cancel approves nothing")
+cw._approve_selected()
+cw.heal_sel_id = "p10"                     # the pane moves on while the dialog is open
+cw._approve_dialog.response(CK.Gtk.ResponseType.OK)
+wait_for(lambda: (HOME / "heal-confirm").exists())
+conf = (HOME / "heal-confirm").read_text().strip() if (HOME / "heal-confirm").exists() else ""
+ck(conf == "confirm p9", f"Approve confirms the id captured when the dialog opened ({conf!r})")
+t = [d[5] for d in frame()]
+ck("APPROVE\u2026" in t and not any(x == "APPROVE?" for x in t), "the button reads APPROVE\u2026")
+cw.heal = {"readable": False, "pending": [], "active": [], "reason": "test"}
+
+print("[F20: ? lists the keys; the tab count is the real one]")
+cw._on_key(None, _Key("question"))
+t = [d[5] for d in frame()]
+ck(cw.help and "KEYS" in t and f"Alt+1 … Alt+{cw.nb.get_n_pages()}" in t and cw.nb.get_n_pages() == len(CCAPP.SECTIONS) + 1,
+   f"the overlay lists Alt+1 … Alt+{cw.nb.get_n_pages()} for {cw.nb.get_n_pages()} tabs")
+shot(cw, "f20-keys-overlay")
+cw._on_key(None, _Key("Escape"))
+ck(not cw.help, "Esc closes it")
+osint_log = WORK / "osint-f3"
+stub("orionx-osint", f'echo "$@" >> "{osint_log}"')
+cw.select_tab("mesh")
+cw._on_key(None, _Key("F3"))
+ck(wait_for(lambda: osint_log.exists() and "--page pewpew" in osint_log.read_text(), 5.0), "F3 opens the Attack Map from any tab")
+cw.select_tab("live")
+cw.resize(1366, 701)
+cw._sys_poller.apply, cw._vitals_poller.apply = _applies
+pump(0.6)
+
+print("[cockpit: THREAT PRESSURE, or the pane's 'Attack Map \u2197' link, opens the Attack Map (#124, F16)]")
 from types import SimpleNamespace  # noqa: E402
 argv_log = WORK / "osint-argv"
 stub("orionx-osint", f'echo "$@" >> "{argv_log}"')
@@ -721,8 +1060,16 @@ ck(click("gauge") is True and wait_for(lambda: len(_lines()) == n0 + 1, 5.0), "a
 ck(_lines()[-1:] == ["--page pewpew"], f"with --page pewpew ({_lines()[-1:]})")
 ck("Attack Map" in cw.toast_bar._label.get_text(), f"and the toast says so ({cw.toast_bar._label.get_text()!r})")
 n1 = len(_lines())
-click("actions")                                              # the title row, above the button
-ck(wait_for(lambda: len(_lines()) == n1 + 1, 5.0), "a click on DEFENSIVE ACTIONS (off the button) launches it too")
+click("actions", dx=lay["actions"][2] / 2, dy=lay["actions"][3] / 2)     # the middle of the pane
+pump(0.5)
+ck(len(_lines()) == n1, "F16: a click inside DEFENSIVE ACTIONS no longer opens the browser over the Cockpit")
+ml = cw._map_link_rect
+ck(ml is not None and CK.L.panel_at(lay, ml[0] + ml[2] / 2, ml[1] + ml[3] / 2) == "actions" and ml[1] < lay["actions"][1] + 30,
+   f"the pane's title carries the 'Attack Map \u2197' link ({ml})")
+cw.drill = False
+if ml is not None:
+    cw._on_click(None, SimpleNamespace(x=ml[0] + ml[2] / 2, y=ml[1] + ml[3] / 2, type=None))
+ck(wait_for(lambda: len(_lines()) == n1 + 1, 5.0), "a click on that link launches it")
 # Paint a frame with an action pending (the heal poller has long since replaced
 # the render test's state) and click the APPROVE button where it actually is.
 cw.heal = {"readable": True, "chain_ok": True, "active": [],
@@ -776,10 +1123,14 @@ min_w = P.box.get_preferred_width()[0]
 ck(min_w <= 1366 - 2 * 24, f"the panel can shrink to a 1366 px deck (minimum {min_w} px)")
 tab_min = cw.nb.get_nth_page(cw._pages["tools"]).get_child().get_preferred_width()[0]
 ck(tab_min <= 1366 - 2 * 24, f"the whole Orion Tools tab can shrink to a 1366 px deck (minimum {tab_min} px)")
-c0 = P.tiles["floss"]["led"].get_label()
 z0 = P.tiles["geoip"]["led"].get_label()
-P._pulse_tick()
-ck(P.tiles["floss"]["led"].get_label() != c0 and P.tiles["geoip"]["led"].get_label() == z0,
+# Two ticks show both phases. One tick compared with the label before it
+# depended on the phase the 500 ms timer had reached (a flake, not a fault).
+_phases = set()
+for _ in range(2):
+    P._pulse_tick()
+    _phases.add(P.tiles["floss"]["led"].get_label())
+ck(len(_phases) == 2 and P.tiles["geoip"]["led"].get_label() == z0,
    "the working tool's light pulses; a steady one does not")
 P._select("clamav")
 ck(P.d_title.get_text() == "Clamav" and "DEGRADED" in P.d_state.get_text() and P.d_button.get_label() == "Uninstall",

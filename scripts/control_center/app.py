@@ -130,6 +130,8 @@ button.orionx-tool:hover {
     border-color: #ff6a13; color: #ffffff;
     box-shadow: 0 0 10px rgba(255,106,19,0.5), inset 0 0 6px rgba(255,106,19,0.15);
 }
+/* the status strip's three buttons (F11): compact, so the header keeps the host and address at 1280 px */
+box.orionx-strip button.orionx-tool { padding: 6px 8px; }
 button.orionx-tool:disabled { color: #5b6470; border-color: rgba(140,153,168,0.18); background: rgba(14,16,20,0.80); }
 /* The page-wide label colour (.orionx-page label) out-ranked the line above for
    the label INSIDE a button, so a disabled button looked live on every tab

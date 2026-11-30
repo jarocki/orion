@@ -80,7 +80,7 @@ class Verdict(unittest.TestCase):
 
     def test_nominal_busy_watch_degraded_attack(self):
         self.assertEqual(L.deck_verdict(5, self.calm, {}, [])[:2], ("NOMINAL", ""))
-        self.assertEqual(L.deck_verdict(5, self.calm, {}, [{"name": "x"}])[:2], ("BUSY", "1 task running"))
+        self.assertEqual(L.deck_verdict(5, self.calm, {}, [{"name": "install zeek"}])[:2], ("BUSY", "installing zeek"))
         w = L.deck_verdict(5, {"mem": {"pct": 83.0, "level": "amber"}}, {}, [])
         self.assertEqual(w[:2], ("WATCH", "mem 83%"))
         d = L.deck_verdict(5, {"disk": {"pct": 96.0, "level": "red"}}, {}, [])

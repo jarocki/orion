@@ -58,7 +58,8 @@ ck(v["state"] == "degraded" and "NO IDS RULES" in v["text"], v["text"])
 v = P.verdict("1", dict(good, ids_active=False), T, T + 3)
 ck(v["state"] == "degraded" and "IDS DOWN" in v["text"], v["text"])
 v = P.verdict("2", dict(good, tier="2", deception_armed=False), T, T + 3)
-ck(v["state"] == "degraded" and "deception NOT armed" in v["text"], v["text"])
+# posture_badge says it too since F3 (DEC-PHASE13-092), so the badge wording reaches the drawer
+ck(v["state"] == "degraded" and "deception not armed" in v["text"].lower(), v["text"])
 v = P.verdict("2", dict(good, tier="2", deception_armed=True), T, T + 3)
 ck(v["state"] == "enforced" and "deception armed" in v["text"], v["text"])
 v = P.verdict("2", {}, T, T + 20)
@@ -95,7 +96,7 @@ m = lambda t: 7.0 * len(t)          # a fixed-pitch stand-in for cairo text_exte
 s = L.ellipsize("ET SCAN Nmap SYN scan 10.0.0.5 -> 10.0.0.12 from a very long signature", 140, m)
 ck(m(s) <= 140 and s.endswith("…"), f"ellipsize fits and marks the cut: {s!r}")
 ck(L.ellipsize("short", 140, m) == "short", "short text untouched")
-ck(L.fade_for(0) == 1.0 and L.fade_for(3600) == L.FADE_FLOOR == 0.6, "fade floor 0.6 (was 0.35, ~2.4:1 contrast)")
+ck(L.fade_for(0) == 1.0 and L.fade_for(3600) == L.FADE_FLOOR == 0.85, "fade floor 0.85 (F12: 0.6 was 2.87:1 for DIM text)")
 ck(L.SEVERITY_TAG == {"info": "INFO", "notice": "NOTE", "warning": "WARN", "critical": "CRIT"}, "severity word per row")
 out = ("squelched: sid 2210000 (ET SCAN Potential SSH Scan OUTBOUND) from 192.168.4.57 for 59 min [12ff24ec6d]\n"
        "rules active: 3\nsurvives reboot: NO — no /run/live/persistence directory — this boot has no persistence volume. "
@@ -197,7 +198,7 @@ t = texts(L.actions_pane(dict(base, autonomy={"block_ip": "propose"}), got, now)
 i = t.index("SOURCES (6, last 15 min)")
 ck(t[i + 1].startswith(f"• {want[0]['ip']}  CRIT  {want[0]['events']} ev") and len(t[i + 1:i + 1 + L.SOURCES_MAX]) == 4,
    f"SOURCES header, then one row per source in the feed's order: {t[i + 1]!r}")
-ck("+2 more — the Attack Map (click this panel) lists all" in t, "rows past SOURCES_MAX are counted, not dropped")
+ck("+2 more — the Attack Map ↗ (in this pane's title) lists all" in t, "rows past SOURCES_MAX are counted, not dropped")
 import inspect
 body = inspect.getsource(L.attack_sources)
 ck("_pewpew.build_feed(" in body and "+=" not in body and "sorted(" not in body and "classify_ip" not in body,

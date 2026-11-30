@@ -52,14 +52,18 @@ if str(_SCRIPTS / "awareness") not in sys.path:
     sys.path.insert(0, str(_SCRIPTS / "awareness"))
 import deck_vitals as _V  # noqa: E402
 
+if str(_SCRIPTS / "cockpit") not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS / "cockpit"))
+import cockpit_lib as _L  # noqa: E402  (DEC-PHASE13-094: the palette and the state words)
+
 # Live-health refresh cadence (ms).
 _POLL_MS = 3000
 
-# Colour markup helpers (Pango).
-_GREEN = "#34ff9e"
-_AMBER = "#ffb300"
-_RED = "#ff6a4a"
-_DIM = "#9aa0a6"
+# Colour markup helpers (Pango), from the one palette.
+_GREEN = _L.HEX["green"]
+_AMBER = _L.HEX["amber"]
+_RED = _L.HEX["red"]
+_DIM = _L.HEX["dim"]        # secondary text, and "off on purpose" (STOPPED, NOT JOINED)
 
 
 _GRADE_COLOR = {"ok": _GREEN, "amber": _AMBER, "red": _RED, "unknown": _DIM}
@@ -160,15 +164,23 @@ def _network_health(_v: dict) -> tuple[str, str]:
 
 def _mesh_health(_v: dict) -> tuple[str, str]:
     # DEC-PHASE12-067: the same snapshot verdict as the Mesh tab and the panel.
+    # F9: a mesh nobody joined is grey NOT JOINED, as on LIVE; only a stale or
+    # unreadable snapshot with wg0 up is amber (it may be wrong).
     now = time.time()
-    s = M.mesh_summary(M.load_snapshot(now=now), now, wg_up=M.sysfs_bytes() is not None)
-    col = {"active": _GREEN, "down": _AMBER}.get(s["state"], _RED)
-    return s["text"].removeprefix("Mesh: "), col
+    wg_up = M.sysfs_bytes() is not None
+    s = M.mesh_summary(M.load_snapshot(now=now), now, wg_up=wg_up)
+    state = _L.mesh_state(s["state"], wg_up)
+    _word, cname = _L.state_look("service", state)
+    text = s["text"].removeprefix("Mesh: ")
+    if state == "not_joined" and s["state"] == "no-snapshot":
+        text = "not joined — no mesh snapshot and no wg0 (Mesh tab → Start Mesh, or: sudo orionx-mesh join)"
+    return text, _L.HEX[cname]
 
 
 def _firewall_health(_v: dict, up: bool | None = None) -> tuple[str, str]:
     up = _svc_active("orionx-firewall.service") if up is None else up
-    return ("active", _GREEN) if up else ("inactive", _AMBER)
+    # F9: red, as on its address row and LIVE's SYSTEMS (it was amber here).
+    return ("active", _GREEN) if up else ("INACTIVE — sudo systemctl start orionx-firewall", _RED)
 
 
 def _firewall_addr(v: dict, up: bool) -> tuple[str, str]:
@@ -294,7 +306,9 @@ class _AwarenessWidget:
         """Edge-triggered R.A.I.N. event when an alertable service changes health."""
         if name not in _ALERTABLE:
             return
-        healthy = color == _GREEN
+        # DEC-PHASE13-075: grey is "stopped on purpose" (nebula stop): not a
+        # degradation to announce, and its return is not a recovery.
+        healthy = color in (_GREEN, _DIM)
         prev = self._svc_prev.get(name)
         self._svc_prev[name] = healthy
         if prev is None:

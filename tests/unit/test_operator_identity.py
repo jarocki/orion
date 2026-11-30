@@ -216,7 +216,7 @@ def test_a_refused_request_quotes_the_daemon():
     ({"source": "manual", "wanted": False, "active": True, "state": "active", "capture_ifaces": ["eth0"]},
      False, NOW - 60, "STILL RUNNING", "error"),
     ({"source": "manual", "wanted": False, "active": False, "state": "inactive", "capture_ifaces": []},
-     False, NOW - 5, "STOPPED", "info"),
+     False, NOW - 5, "STOPPED", "off"),        # grey word on the OFF light (DEC-PHASE13-094)
     ({"source": "manual", "wanted": True, "active": True, "state": "active", "capture_ifaces": ["eth0"]},
      None, NOW - 3, "PENDING", "warn"),
 ], ids=["running", "activating-is-starting", "fresh-start", "failed-unit", "past-deadline",

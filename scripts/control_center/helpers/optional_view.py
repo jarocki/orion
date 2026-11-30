@@ -30,12 +30,18 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 HELPER = "/opt/orionx/scripts/optional/orionx-optional"   # the path the polkit action pins
 
-GREEN, AMBER, RED, DIM, CYAN = "#34ff9e", "#ffb330", "#ff5c40", "#8c99a8", "#33d9ff"
-OFF = "#3a4552"      # an unlit status LIGHT only: 1.99:1 on the panel, too faint for words (F12)
+_COCKPIT = str(Path(__file__).resolve().parents[2] / "cockpit")
+if _COCKPIT not in sys.path:
+    sys.path.insert(0, _COCKPIT)
+import cockpit_lib as _L  # noqa: E402  (DEC-PHASE13-094: the one palette)
+
+GREEN, AMBER, RED, DIM, CYAN = (_L.HEX[k] for k in ("green", "amber", "red", "dim", "cyan"))
+OFF = _L.HEX["off"]  # an unlit status LIGHT only: 1.99:1 on the panel, too faint for words (F12)
 
 
 def word_color(color: str) -> str:
