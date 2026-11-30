@@ -48,7 +48,7 @@ def is_fresh(status: dict[str, Any], now: float) -> bool:
         return False
     return age <= (APPLY_STALE_AFTER if status.get("applying") else STALE_AFTER)
 CONFIRM_WITHIN = 15.0    # how long a request may stay unconfirmed before we say so
-TIER_LABEL = {"0": "Tier 0 · Passive", "1": "Tier 1 · Active Monitoring", "2": "Tier 2 · Deception"}
+TIER_LABEL = cockpit_lib.TIER_LABEL   # one source for the tier's words (DEC-PHASE13-094)
 
 
 def read_status(path: Path = STATUS_FILE) -> dict[str, Any]:

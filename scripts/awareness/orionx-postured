@@ -3069,23 +3069,28 @@ class PostureDaemon:
                     if self.nebula is not None:
                         self.nebula.stop()
             elif kind == "deception":
+                # DEC-PHASE13-091: arming, disarming and the firewall opening
+                # are the deck reporting its own posture -> `posture`, a
+                # self-status category. `deception` is kept for what a decoy
+                # or canary DETECTS (_on_decoy_hit, _check_canaries): it is a
+                # threat category, counted toward THREAT PRESSURE and flashed.
                 if action[1] == "arm":
                     info = self.deception.arm(self._on_decoy_hit)
                     ports = ", ".join(f"tcp/{p}" for p in info["ports"])
-                    self.emit("warning", "deception",
+                    self.emit("warning", "posture",
                               f"Tier 2 deception ARMED — decoys on {ports or 'none'}, "
                               f"{len(info['canaries'])} canary file(s) in "
                               f"{self.deception.canary_dir}. Local and "
                               "non-destructive: nothing is sent to any other host.")
                     if not info["firewall_open"]:
-                        self.emit("warning", "deception",
+                        self.emit("warning", "posture",
                                   "Deception decoys are listening but the firewall "
                                   "opening FAILED — the base DROP policy will absorb "
                                   "probes before they reach a decoy. Canary files "
                                   "are unaffected. Check `nft list ruleset`.")
                 else:
                     self.deception.disarm()
-                    self.emit("notice", "deception",
+                    self.emit("notice", "posture",
                               "Tier 2 deception disarmed — decoys closed, canaries "
                               "removed, runtime firewall opening deleted.")
             elif kind == "warn":
