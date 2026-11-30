@@ -129,7 +129,7 @@ def _one_line(ellipsize=Pango.EllipsizeMode.END, selectable: bool = False) -> Gt
     lab = Gtk.Label(xalign=0)
     lab.set_ellipsize(ellipsize)
     lab.set_max_width_chars(LABEL_CHARS)
-    lab.set_selectable(selectable)
+    style.selectable(lab, selectable)
     return lab
 
 
@@ -247,7 +247,7 @@ class OptionalPanel:
         self.d_outcome.set_lines(3)
         self.d_outcome.set_ellipsize(Pango.EllipsizeMode.END)
         self.d_outcome.set_max_width_chars(LABEL_CHARS)
-        self.d_outcome.set_selectable(True)
+        style.selectable(self.d_outcome, True)
         outcome_box = _lines_box(self.d_outcome, 3)
         self.d_logpath = _one_line(Pango.EllipsizeMode.START, selectable=True)
         self.d_button = Gtk.Button(label="")
@@ -425,8 +425,8 @@ class OptionalPanel:
         view["bar"].set_ellipsize(Pango.EllipsizeMode.END)
         view["step"].set_ellipsize(Pango.EllipsizeMode.END)
         view["outcome"].set_line_wrap(True)
-        view["outcome"].set_selectable(True)
-        view["logpath"].set_selectable(True)
+        style.selectable(view["outcome"], True)
+        style.selectable(view["logpath"], True)
         view["logpath"].set_ellipsize(Pango.EllipsizeMode.START)
         log = Gtk.TextView(buffer=self._buf(tid))     # one log per tool, shown in both views
         log.set_editable(False)

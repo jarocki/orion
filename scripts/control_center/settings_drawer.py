@@ -124,7 +124,7 @@ def _label(text: str = "", markup: bool = False, selectable: bool = False) -> Gt
     lbl.set_xalign(0.0)
     lbl.set_line_wrap(True)
     lbl.set_max_width_chars(44)
-    lbl.set_selectable(selectable)
+    style.selectable(lbl, selectable)
     return lbl
 
 
@@ -167,7 +167,7 @@ class SettingsDrawer:
         # header's Workbench button, which is on every tab.
         self.box.pack_start(_label(
             "What this deck enforces, sounds and shows, and what its engine may do on its "
-            "own. Optional tools are on the Orion Tools tab. F2 closes this drawer."),
+            "own. Optional tools are on the Orion Tools tab. F2 or Esc closes this drawer."),
             False, False, 0)
         self.scroller: Gtk.ScrolledWindow | None = None   # set by build_drawer()
         self._build_posture()
@@ -276,10 +276,16 @@ class SettingsDrawer:
         # DEC-PHASE13-097: Tier 2 and Tier 0 ask first, whatever moved the
         # radio (a click, an arrow key, Space). Cancel writes nothing.
         question = P.tier_confirm(tier_id, P.up_ifaces())
-        if question and not self.confirm_tier(tier_id, question):
+        if question:
+            # QA (N8): the radio stays on the tier in force while the question
+            # is open; it moves only on Yes.
             self._revert_tier()
-            ux.notify(f"Threat posture unchanged: still {P.TIER_LABEL[self._requested]}", ux.LEVEL_INFO)
-            return
+            if not self.confirm_tier(tier_id, question):
+                ux.notify(f"Threat posture unchanged: still {P.TIER_LABEL[self._requested]}", ux.LEVEL_INFO)
+                return
+            self._reverting = True
+            self._radios[tier_id].set_active(True)
+            self._reverting = False
         ok, err = P.request_tier(tier_id)
         if not ok:
             # The request never reached postured: say so and put the control back.

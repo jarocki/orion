@@ -257,7 +257,7 @@ class _AwarenessWidget:
             key.set_halign(Gtk.Align.START)
             val = Gtk.Label(label="…")
             val.set_halign(Gtk.Align.START)
-            val.set_selectable(True)
+            style.selectable(val, True)
             val.set_line_wrap(True)
             grid.attach(key, 0, i, 1, 1)
             grid.attach(val, 1, i, 1, 1)

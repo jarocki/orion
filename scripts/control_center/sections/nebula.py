@@ -139,13 +139,13 @@ class _NebulaSectionWidget:
         self._runtime_label = Gtk.Label(label="Runtime: checking…")
         self._runtime_label.set_halign(Gtk.Align.START)
         self._runtime_label.set_line_wrap(True)
-        self._runtime_label.set_selectable(True)
+        style.selectable(self._runtime_label, True)
         self.box.pack_start(self._runtime_label, False, False, 0)
 
         # --- Integrity badge row ---
         self._integrity_label = Gtk.Label(label="Integrity: checking…")
         self._integrity_label.set_halign(Gtk.Align.START)
-        self._integrity_label.set_selectable(True)
+        style.selectable(self._integrity_label, True)
         self.box.pack_start(self._integrity_label, False, False, 0)
 
         # --- Ask Nebula (chat) — W10-2 ---
@@ -203,7 +203,7 @@ class _NebulaSectionWidget:
                                "Settings (F2) → Engine, or in a terminal: nebula warmup")
         warm.set_halign(Gtk.Align.START)
         warm.set_line_wrap(True)
-        warm.set_selectable(True)
+        style.selectable(warm, True)
         self.box.pack_start(warm, False, False, 4)
 
         Poller(self.box, _POLL_INTERVAL_MS, lambda _vis: _read_nebula_status(), self._apply_status)

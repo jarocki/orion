@@ -35,7 +35,7 @@ def _text(markup: str = "", selectable: bool = True) -> Gtk.Label:
     lab.set_markup(markup)
     lab.set_line_wrap(True)
     lab.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-    lab.set_selectable(selectable)
+    style.selectable(lab, selectable)
     return lab
 
 

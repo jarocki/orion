@@ -240,7 +240,7 @@ class ToastBar(Gtk.Revealer):
         self._label.set_halign(Gtk.Align.START)
         self._label.set_xalign(0.0)
         self._label.set_line_wrap(True)
-        self._label.set_selectable(True)
+        style.selectable(self._label, True)
         self._label.get_style_context().add_class("orionx-toast")
         close = Gtk.Button(label="✕")
         close.set_relief(Gtk.ReliefStyle.NONE)

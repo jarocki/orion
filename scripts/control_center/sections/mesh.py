@@ -38,7 +38,7 @@ def _kv(grid: Gtk.Grid, row: int, key: str) -> Gtk.Label:
     k.set_halign(Gtk.Align.START)
     v = Gtk.Label(label="…")
     v.set_halign(Gtk.Align.START)
-    v.set_selectable(True)
+    style.selectable(v, True)
     grid.attach(k, 0, row, 1, 1)
     grid.attach(v, 1, row, 1, 1)
     return v
@@ -80,7 +80,7 @@ def build_section() -> Gtk.Widget:
     hist = Gtk.Label(label="…")
     hist.set_halign(Gtk.Align.START)
     hist.set_line_wrap(True)
-    hist.set_selectable(True)
+    style.selectable(hist, True)
     hist.set_xalign(0.0)
     box.pack_start(hist, False, False, 0)
 
@@ -171,6 +171,6 @@ def build_section() -> Gtk.Widget:
     reboot = Gtk.Label(label="Mesh identity and peers — " + S.reboot_line())
     reboot.set_halign(Gtk.Align.START)
     reboot.set_line_wrap(True)
-    reboot.set_selectable(True)
+    style.selectable(reboot, True)
     box.pack_start(reboot, False, False, 2)
     return box

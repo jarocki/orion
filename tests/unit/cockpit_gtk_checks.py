@@ -176,8 +176,11 @@ ck(aw._radios["1"].get_active() and not aw._radios["2"].get_active() and req.rea
    "Cancel puts the radio back on Tier 1 and writes nothing")
 ck(any("unchanged: still Tier 1" in m for _l, m in TOASTS[n0:]), f"and says nothing changed ({TOASTS[n0:]})")
 asked.clear()
+_during = []
+aw.confirm_tier = lambda t, q: (asked.append((t, q)), _during.append(aw._radios["1"].get_active()), False)[2]
 aw._radios["0"].set_active(True)
 pump(0.2)
+ck(_during == [True], f"while the question is open the radio stays on the tier in force (QA N8) ({_during})")
 ck(asked and asked[-1][0] == "0" and "Suricata and Zeek stop; nothing detects intrusions" in asked[-1][1]
    and aw._radios["1"].get_active() and req.read_text() == "1\n", "Tier 0 asks first too; Cancel keeps Tier 1")
 from gi.repository import Gdk  # noqa: E402
@@ -762,6 +765,34 @@ ck(not quits, "plain q and Esc do not quit the live view")
 cw._on_key(None, _Key("q", C_))
 ck(len(quits) == 1, "Ctrl+Q quits")
 
+# QA (N2) on the v3.2.0 candidate: with the drawer out over LIVE, Down moved
+# the stream selection behind it and the posture radios never got the key.
+cw.nb.set_current_page(0)
+pump(0.2)
+cw.show_settings(True)
+pump(0.6)
+_asked_tier = []
+_real_ct = cw.settings.confirm_tier
+cw.settings.confirm_tier = lambda tier, _text: (_asked_tier.append(tier), False)[1]
+_sel0, _drill0 = cw.view.sel_key, cw.view.drill
+_req0 = cw.settings._requested
+cw.settings._radios[_req0].grab_focus()
+pump(0.2)
+ck(cw._on_key(None, _Key("Down")) is False and cw._on_key(None, _Key("a")) is False,
+   "with the drawer out, LIVE's keys (Down, a) are left to the drawer")
+_kev = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+_kev.key.keyval = Gdk.KEY_Down
+_kev.key.window = cw.get_window()
+cw.emit("key-press-event", _kev)
+pump(0.4)
+ck(cw.view.sel_key == _sel0 and cw.view.drill == _drill0 and (_asked_tier or cw.get_focus() is not cw.settings._radios[_req0]),
+   f"Down reaches the posture radios (moved focus/asked {_asked_tier}), not the stream behind the drawer")
+ck(cw.settings._requested == _req0 and cw.settings._radios[_req0].get_active(),
+   "a cancelled confirmation leaves the radio on the tier in force (N8)")
+cw.settings.confirm_tier = _real_ct
+cw.show_settings(False)
+pump(0.3)
+
 # --tab must land on the tab: GtkNotebook ignores set_current_page for a page
 # that is not visible yet, so selecting in __init__ left every --tab on LIVE.
 ck(cw.select_tab("mesh") and cw.nb.get_current_page() == cw._pages["mesh"], "--tab mesh lands on the Mesh tab after show_all")
@@ -952,10 +983,20 @@ cw.systems = dict(cw.systems, FIREWALL=True)
 cw.heal = dict(cw.heal, pending=[{"id": "p1", "action": "block_ip", "target": "203.0.113.9", "proposed_ts": now_}])
 ck(cw.verdict()[:3] == ("ACTION NEEDED", "1 approval waiting", CK.L.AMBER), f"an approval waiting: ACTION NEEDED, amber ({cw.verdict()[:2]})")
 cw.heal = dict(cw.heal, pending=[])
-cw.vitals = dict(cw.vitals, cpu_pct=91.0)
+# QA (N6): the verdict grades the HELD levels (deck_vitals.Crossings: the bus
+# alarm's sustain window and hysteresis), not one CPU sample.
+cw.vitals = dict(cw.vitals, cpu_pct=99.0)
+cw.crossings.update({"cpu": 99.0}, 1000.0)
+ck(cw.verdict()[0] == "NOMINAL", f"one 99% CPU sample does not move the verdict ({cw.verdict()[:2]})")
+cw.crossings.update({"cpu": 99.0}, 1061.0)
+ck(cw.verdict()[0] == "DEGRADED", f"a minute of it does ({cw.verdict()[:2]})")
+cw.crossings.update({"cpu": 92.0}, 1062.0)
+ck(cw.verdict()[0] == "DEGRADED", f"and it clears only 5 points under the line, not at 94.9 ({cw.verdict()[:2]})")
 cw.tasks = [{"name": "install clamav", "step": "apt-get", "n": 2, "m": 5, "frac": 0.4, "age": 5}]
-ck(cw.verdict()[:2] == ("BUSY", "cpu 91% · installing clamav"), f"CPU amber while installing: BUSY, not WATCH ({cw.verdict()[:2]})")
+cw.vitals = dict(cw.vitals, cpu_pct=92.0)
+ck(cw.verdict()[:2] == ("BUSY", "cpu 92% · installing clamav"), f"CPU red while installing: BUSY, not DEGRADED ({cw.verdict()[:2]})")
 cw.tasks, cw.vitals = [], dict(cw.vitals, cpu_pct=10.0)
+cw.crossings.update({"cpu": 10.0}, 1063.0)
 # QEMU, 2026-11-29: daemon enforcing Tier 0, request file says 1.
 cw.posture_status = {"ts": now_, "tier": "0", "ids_expected": False, "ids_active": False, "rules_usable": True}
 cw.posture_req_at = now_ - 2

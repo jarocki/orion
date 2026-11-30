@@ -174,10 +174,20 @@ import tempfile as _tf, os as _os
 _zb = Path(_tf.mkdtemp(dir=str(FX.parents[1] / "tmp"))) / "zeek"
 _zb.write_text("#!/bin/sh\n"); _zb.chmod(0o755)
 NP.ZEEK_BINS = (_zb,)
+NP.POSTURE_STATUS = _zb.parent / "no-status.json"
 nr = NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "does-not-exist")], run=run)
 ck(nr["zeek"]["state"] == "not running" and nr["zeek"]["installed"] == str(_zb)
    and "runs at Tier 1 and 2" in nr["zeek"]["reason"] and "orionx-optional install" not in nr["zeek"]["reason"],
    f"installed but not running is not 'absent', and the fix is not an install ({nr['zeek']['reason'][:90]})")
+# QA (N4): and at Tier 1/2, with the sensor running, it is not "absent" either.
+_st = _zb.parent / "posture-status.json"
+_st.write_text(json.dumps({"sensors": {"zeek": {"state": "active", "active": True}}}))
+NP.POSTURE_STATUS = _st
+run_ = NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "does-not-exist")], run=run)
+ck(run_["zeek"]["state"] == "starting" and "reports it running" in run_["zeek"]["reason"]
+   and "orionx-optional install" not in run_["zeek"]["reason"], f"running with no readable log yet: starting ({run_['zeek']['reason'][:80]})")
+NP.POSTURE_STATUS = Path("/run/orionx/posture-status.json")
+_st.unlink()
 NP.ZEEK_BINS = NP.zeek_logs.ZEEK_BIN_CANDIDATES
 _zb.unlink(); _zb.parent.rmdir()
 ck(a["hosts"]["count"] == 4 and a["split"]["available"] is False and a["split"]["local_pct"] is None, "hosts from the neighbour table only; split is None, not 0/0")

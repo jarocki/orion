@@ -229,3 +229,20 @@ def test_a_mesh_never_joined_reads_not_joined_on_the_mesh_tab_too():
     assert L.mesh_state(s["state"], False) == "not_joined"
     up = M.mesh_summary(None, 1000.0, wg_up=True)
     assert "Is the snapshot timer running?" in up["text"], "wg0 up with no snapshot IS unknown"
+
+
+# ------------------------------------------------- N6: the verdict uses the bus alarm's held levels
+def test_the_verdict_levels_are_the_alarms_held_levels():
+    import deck_vitals as V  # noqa: PLC0415
+    c = V.Crossings()
+    v = {"cpu_pct": 99.0, "mem": {"used_pct": 40.0}, "disk": {"used_pct": 10.0}}
+    c.update(V.resource_pcts(v), 1000.0)
+    assert V.sustained_levels(v, c)["cpu"]["level"] == "ok", "one sample is not a minute"
+    assert L.deck_verdict(0.0, V.sustained_levels(v, c), {}, [])[0] == "NOMINAL"
+    c.update(V.resource_pcts(v), 1061.0)
+    assert L.deck_verdict(0.0, V.sustained_levels(v, c), {}, [])[0] == "DEGRADED"
+    v2 = dict(v, cpu_pct=91.0)
+    c.update(V.resource_pcts(v2), 1062.0)
+    assert V.sustained_levels(v2, c)["cpu"] == {"pct": 91.0, "level": "red"}, "hysteresis: red until under 90"
+    src = (ROOT / "scripts/cockpit/orionx-cockpit").read_text()
+    assert "V.sustained_levels(self.vitals or {}, self.crossings)" in src and "V.resource_levels(self.vitals" not in src

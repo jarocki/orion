@@ -155,6 +155,8 @@ def banners(pic: dict) -> list[tuple[str, str]]:
     degraded = [k.replace("sightings.", "") for k in pic.get("degraded") or []]
     if z.get("state") != "ok":
         remedy = ("read the Zeek log directory as a user that can" if z.get("state") == "unreadable"
+                  else "wait for its first logs; if this stays: journalctl -u 'orionx-zeek@*'"
+                  if z.get("state") == "starting"
                   else "raise the posture to Tier 1 (Zeek runs at Tier 1 and 2), or Orion Tools → Sensors → Start"
                   if z.get("installed") else f"{NP.INSTALL_ZEEK}, or raise the posture to Tier 1")
         out.append(("error" if z.get("state") == "unreadable" else "info" if z.get("installed") else "warn",

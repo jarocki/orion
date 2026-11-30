@@ -386,6 +386,19 @@ class Crossings:
         return out
 
 
+def sustained_levels(v: dict[str, Any], crossings: "Crossings") -> dict[str, dict[str, Any]]:
+    """resource_levels(), but each level as `crossings` holds it: with
+    HYSTERESIS and the CPU sustain window, the rule the bus alarm uses.
+
+    QA (N6) on the v3.2.0 candidate: the deck verdict graded the
+    instantaneous CPU and flapped DEGRADED → WATCH → NOMINAL → DEGRADED
+    within two minutes while the bus alarm (Crossings) stayed quiet. The
+    Cockpit feeds its own Crossings each vitals sample and the verdict reads
+    this; the bars on LIVE still show the instantaneous figure. Pure."""
+    return {k: {"pct": pct, "level": crossings.level.get(k, "ok") if pct is not None else "unknown"}
+            for k, pct in resource_pcts(v).items()}
+
+
 def top_rss(proc_root: str = "/proc", limit: int = 3, self_pid: int | None = None,
             read: Callable[[str], str] | None = None) -> list[tuple[str, int, int]]:
     """[(name, rss_bytes, process_count)] — the programs holding the most memory.

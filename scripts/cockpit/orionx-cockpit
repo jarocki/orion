@@ -86,6 +86,14 @@ _DEMO_MSGS = [
 ]
 
 
+
+def _rect(x: float, y: float, w: float, h: float) -> Gdk.Rectangle:
+    """A Gdk.Rectangle for Gtk.Tooltip.set_tip_area: the tooltip sits by the
+    part hovered, not at the canvas's own position (QA, v3.2.0 candidate)."""
+    r = Gdk.Rectangle()
+    r.x, r.y, r.width, r.height = int(x), int(y), max(1, int(w)), max(1, int(h))
+    return r
+
 class Cockpit(Gtk.Window):
     def __init__(self, fullscreen: bool = False, demo: bool = False, tab: str = "live",
                  settings: bool = False) -> None:
@@ -216,6 +224,7 @@ class Cockpit(Gtk.Window):
         self.pill_pulse = 0.0               # 1.0 on the deck's own warning: one amber pulse (F2)
         self.systems = {"NEBULA": False, "FIREWALL": False, "MESH": False, "R.A.I.N.": False}
         self.vitals: dict = {}
+        self.crossings = V.Crossings()   # held levels, the bus alarm's rule (QA N6)
         self.net_picture: dict = {}    # network_picture.collect() (#93); {} until the first sys poll
         self._cpu_prev = None
         self.posture = "0"             # the REQUEST file (what the operator asked for)
@@ -386,6 +395,7 @@ class Cockpit(Gtk.Window):
             v = d["vitals"]
             self._cpu_prev = v.get("cpu_sample")
             self.vitals = v
+            self.crossings.update(V.resource_pcts(v), time.time())   # the verdict's levels (N6)
             self.tasks = L.tasks_from(d["tasks"], time.time())
             self.header.queue_draw()
 
@@ -412,7 +422,7 @@ class Cockpit(Gtk.Window):
     def verdict(self) -> tuple:
         hdr = self.posture_view()
         health = L.deck_health(hdr, self.posture_status, hdr["fresh"], self.systems, self.heal)
-        return L.deck_verdict(self.pressure_target, V.resource_levels(self.vitals or {}), self.glance["src"],
+        return L.deck_verdict(self.pressure_target, V.sustained_levels(self.vitals or {}, self.crossings), self.glance["src"],
                               self.tasks, self.glance["p_delta"], health=health)
 
     # @decision DEC-PHASE13-111
@@ -495,6 +505,13 @@ class Cockpit(Gtk.Window):
             return True
         if not on_live:
             return False   # GTK tabs own their keys; 's'/'t' must not fire inside a text field
+        if self.settings_btn.get_active():
+            # QA (N2) on the v3.2.0 candidate: with the Settings drawer out over
+            # LIVE, Down moved the event-stream selection behind it instead of
+            # the posture radio, and `a` could open Approve behind the drawer.
+            # The drawer owns the keyboard while it is out (Esc and F2 close it,
+            # above); GTK's own handling reaches the focused radio.
+            return False
         v = self.view
         if self.help:
             if name in ("Escape", "question", "Return", "KP_Enter"):
@@ -693,23 +710,34 @@ class Cockpit(Gtk.Window):
 
     def _live_tooltip(self, _w, x, y, _kbd, tooltip) -> bool:
         """LIVE's hover text: the engine's id for a DEFENSIVE ACTIONS row (DEC-PHASE13-113)."""
-        text = self.live_tooltip(x, y)
-        if not text:
+        hit = self._pane_tip_at(x, y)
+        if not hit:
             return False
-        tooltip.set_text(text)
+        tooltip.set_text(hit[4])
+        tooltip.set_tip_area(_rect(*hit[:4]))
         return True
 
     def live_tooltip(self, x: float, y: float) -> str:
-        for tx, ty, tw, th, tip in getattr(self, "_pane_tips", []):
+        hit = self._pane_tip_at(x, y)
+        return hit[4] if hit else ""
+
+    def _pane_tip_at(self, x: float, y: float):
+        for t in list(getattr(self, "_pane_tips", [])) + list(getattr(self, "_stream_tips", [])):
+            tx, ty, tw, th, _tip = t
             if tx <= x <= tx + tw and ty <= y <= ty + th:
-                return tip
-        return ""
+                return t
+        return None
 
     def _header_tooltip(self, _w, x, y, _kbd, tooltip) -> bool:
-        text = self.header_tooltip(self._hdr_hit(x, y))
+        hit = self._hdr_hit(x, y)
+        text = self.header_tooltip(hit)
         if not text:
             return False
         tooltip.set_text(text)
+        # QA (G): without a tip area GTK placed every strip tooltip at the
+        # canvas's own spot (x≈166), whichever part was hovered.
+        if hit in self._hdr_hits:
+            tooltip.set_tip_area(_rect(*self._hdr_hits[hit]))
         return True
 
     def header_tooltip(self, hit: str | None) -> str:
@@ -1006,11 +1034,20 @@ class Cockpit(Gtk.Window):
         host, ip = v.get("hostname") or "", v.get("primary_ipv4") or ""
         left = 22 + tw + 14
         self._font(cr, 12)
-        who_full = cr.text_extents(" · ".join(x for x in (host, ip) if x)).x_advance if (host or ip) else 0.0
+        # QA (G) on the v3.2.0 candidate: when the tier pill grew to
+        # "⚠ UNENFORCED" the verdict's detail was cut while the whole hostname
+        # kept its room. The verdict now gets what its words need first; host ·
+        # IP keeps at least the address (fit_host_ip cuts the hostname first).
+        who_min = cr.text_extents("… · " + ip).x_advance if ip else (cr.text_extents("…").x_advance if host else 0.0)
         avail = bx - 12 - left
-        vw = max(L.VERDICT_MIN_W, min(460.0, avail - who_full - 16))
-        vx = bx - 12 - vw
         word, detail, vcol = self.verdict()
+        self._font(cr, 12, bold=True)
+        need = cr.text_extents(word).x_advance + 32
+        if detail:
+            self._font(cr, 11)
+            need += cr.text_extents(detail).x_advance + 12
+        vw = max(L.VERDICT_MIN_W, min(460.0, need, avail - who_min - 16))
+        vx = bx - 12 - vw
         hot = word in L.VERDICT_HOT
         self._rrect(cr, vx, 14, vw, 30, 6)
         cr.set_source_rgba(*vcol, 0.16 if not hot else (0.10 + 0.14 * (int(time.time() * 2) % 2)))
@@ -1096,6 +1133,7 @@ class Cockpit(Gtk.Window):
             self._text(cr, cx + cw / 2, cy + ch / 2, hint, 12, L.DIM, align="center", max_w=cw - 8)
         # Columns: dot | age | SEV word (UX-23) | source/category | message.
         x_age, x_sev, x_src, x_msg = cx + 20, cx + 54, cx + 98, cx + 250
+        self._stream_tips = []        # (x, y, w, h, the whole source/category): QA N8, it is often cut
         for n, row in enumerate(shown):
             ev, idx = row["ev"], v.scroll + n
             ry = cy + n * row_h + 16
@@ -1121,8 +1159,10 @@ class Cockpit(Gtk.Window):
             # source/category, plus SYS (the deck's own status, F13), SELF and
             # the producer-named tool (cockpit_lib.source_label).
             src_col = L.DIM if row["sys"] else col
-            self._text(cr, x_src, ry, ("SYS " if row["sys"] else "") + L.source_label(ev), 11,
+            src_txt = ("SYS " if row["sys"] else "") + L.source_label(ev)
+            self._text(cr, x_src, ry, src_txt, 11,
                        tuple(c * fade for c in src_col), bold=True, max_w=x_msg - x_src - 8)
+            self._stream_tips.append((x_src, ry - 12, x_msg - x_src - 8, 16, src_txt))
             # UX-16: fitted to the room actually left, with an ellipsis; the
             # drill-down shows it whole. A folded repeat leads with its count.
             msg = (f"\u00d7{row['count']}  " if row["count"] > 1 else "") + ev["message"]

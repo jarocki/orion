@@ -77,7 +77,7 @@ def _label(markup: str, xalign: float = 0.0, selectable: bool = False) -> Gtk.La
     lab = Gtk.Label()
     lab.set_markup(markup)
     lab.set_xalign(xalign)
-    lab.set_selectable(selectable)
+    style.selectable(lab, selectable)
     lab.set_line_wrap(True)
     return lab
 

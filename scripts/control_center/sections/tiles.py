@@ -47,6 +47,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk, Pango  # type: ignore[import]  # noqa: E402
 
 from ..helpers import optional_view as V  # noqa: E402
+from ..helpers import style  # noqa: E402  (selectable: no text caret, QA N7)
 
 #: level -> light colour, shared by every section
 LEVEL_COLOR = {"ok": V.GREEN, "info": V.CYAN, "warn": V.AMBER, "error": V.RED, "off": V.OFF}
@@ -169,7 +170,7 @@ def tile(name: str, word: str, color: str, line: str, buttons: list[Button],
     if wrap:
         ll.set_line_wrap(True)
         ll.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        ll.set_selectable(True)
+        style.selectable(ll, True)
         ll.set_max_width_chars(60)
     else:
         ll.set_ellipsize(Pango.EllipsizeMode.END)

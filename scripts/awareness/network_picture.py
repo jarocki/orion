@@ -90,6 +90,17 @@ OUI_SOURCES = (
 )
 INSTALL_ZEEK = "sudo orionx-optional install zeek"
 ZEEK_BINS = zeek_logs.ZEEK_BIN_CANDIDATES   # tests point this at a temporary tree
+POSTURE_STATUS = Path("/run/orionx/posture-status.json")   # orionx-postured's runtime truth
+
+
+def zeek_running(path: Path = POSTURE_STATUS) -> bool:
+    """Does orionx-postured report the Zeek sensor active or activating? False when unknown."""
+    try:
+        st = json.loads(Path(path).read_text(encoding="utf-8"))
+        z = ((st.get("sensors") or {}).get("zeek") or {}) if isinstance(st, dict) else {}
+        return str(z.get("state") or ("active" if z.get("active") else "")) in ("active", "activating", "reloading")
+    except (OSError, ValueError, AttributeError):
+        return False
 
 NETBIOS_UDP = frozenset({137, 138})
 NETBIOS_TCP = frozenset({139, 445})
@@ -474,6 +485,11 @@ def zeek_reason(assessment: dict[str, Any]) -> str:
     if state == "empty":
         return ("Zeek log directory %s holds no conn/dns/dhcp/ssdp log yet; Zeek may be "
                 "starting, or capturing an idle interface" % assessment.get("dir"))
+    if assessment.get("installed") and assessment.get("running"):
+        # QA (N4): at Tier 1 and 2 the page still said "absent … install zeek".
+        return ("Zeek is installed (%s) and orionx-postured reports it running, but no conn/dns/dhcp/ssdp "
+                "log is readable yet in %s: it may still be starting, or capturing an idle interface"
+                % (assessment["installed"], ", ".join(assessment.get("considered") or [])))
     if assessment.get("installed"):
         # QA (v3.2.0 candidate): at Tier 0 the page said "Zeek is absent … Fix:
         # sudo orionx-optional install zeek" with /opt/zeek/bin/zeek installed.
@@ -866,7 +882,8 @@ def collect(window: float = WINDOW_SECONDS, now: float | None = None,
     if assessment.get("state") == "absent":
         assessment["installed"] = zeek_logs.installed_zeek(ZEEK_BINS)
         if assessment["installed"]:
-            assessment["state"] = "not running"
+            assessment["running"] = zeek_running(POSTURE_STATUS)
+            assessment["state"] = "starting" if assessment["running"] else "not running"
     zeek: dict[str, Any] = {"state": assessment.get("state"), "dir": assessment.get("dir", ""),
                             "installed": assessment.get("installed", ""),
                             "logs": list(assessment.get("logs") or []),
