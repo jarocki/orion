@@ -1089,9 +1089,14 @@ generate_bootloader_configs() {
     #   section 3, "Persistence Options"); no tool for it ships in this change.
     # -----------------------------------------------------------------------
     local -a bootappend_tokens=()
-    local bootappend_amnesic="" tok has_persistence=0
+    local bootappend_amnesic="" bootappend_failsafe="" tok has_persistence=0
     read -r -a bootappend_tokens <<< "$bootappend"
     for tok in "${bootappend_tokens[@]}"; do
+        # DEC-PHASE13-106: failsafe means no splash. The plymouth initramfs
+        # script lets the LAST of splash/nosplash win, so "splash ... nosplash"
+        # happened to work, but the kernel line said both. Drop the token here
+        # instead of relying on argument order.
+        [[ "$tok" != "splash" ]] && bootappend_failsafe="${bootappend_failsafe:+$bootappend_failsafe }$tok"
         if [[ "$tok" == "persistence" ]]; then
             has_persistence=1
             continue
@@ -1206,7 +1211,7 @@ label live-failsafe
     menu label Orion-X Live (failsafe)
     kernel /live/vmlinuz
     initrd /live/initrd.img
-    append $bootappend $failsafe_extra
+    append $bootappend_failsafe $failsafe_extra
 ISOLINUX_EOF
 
     log "  Generated: $isolinux_cfg"
@@ -1304,6 +1309,12 @@ ISOLINUX_EOF
     #   DEC-PHASE12-030's block sat after the serial lines and silently dropped
     #   GRUB's serial console -- the console the QEMU CI gate reads.
     # ---------------------------------------------------------------------
+    # @decision DEC-PHASE13-106
+    #   (full block in iso/auto/config) The highlight below is white/red
+    #   (7.81:1; black/red was 2.66:1), and themes/orionx/background.png is
+    #   dimmed in the band the entries render over. Same colours in both
+    #   copies of background.png (includes.chroot is the source the copy
+    #   step below stages into includes.binary).
     local grub_graphics_block=""
     if [[ "${ORIONX_GRUB_GRAPHICS:-1}" == "1" ]]; then
         log "  GRUB UEFI graphics ENABLED (default; ORIONX_GRUB_GRAPHICS=0 to disable) — DEC-PHASE12-042"
@@ -1329,12 +1340,15 @@ if loadfont $orionx_font ; then
 
     # Phoenix background behind GRUB'"'"'s OWN menu renderer (no gfxmenu theme).
     # In gfxterm a "black" background colour is drawn transparent, so the image
-    # shows through the menu text.
+    # shows through the menu text. DEC-PHASE13-106: the highlight is white on
+    # red, 7.81:1 in GRUB'"'"'s palette (red is #A80000); black on red was 2.66:1.
+    # The band of background.png under the entries is dimmed so white text
+    # over the phoenix art is at least 8.18:1.
     if background_image -m stretch $prefix/themes/orionx/background.png ; then
         set color_normal=white/black
-        set color_highlight=black/red
+        set color_highlight=white/red
         set menu_color_normal=white/black
-        set menu_color_highlight=black/red
+        set menu_color_highlight=white/red
     else
         set color_normal=light-gray/black
         set color_highlight=black/light-gray
@@ -1464,7 +1478,7 @@ menuentry "Orion-X Live (no questions)" {
 }
 
 menuentry "Orion-X Live (failsafe)" {
-    linux /live/vmlinuz $bootappend $failsafe_extra
+    linux /live/vmlinuz $bootappend_failsafe $failsafe_extra
     initrd /live/initrd.img
 }
 GRUB_EOF

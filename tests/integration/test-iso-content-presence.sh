@@ -158,7 +158,7 @@ echo "  squashfs.img extracted: $(du -sh "$WORK/squashfs.img" | cut -f1)"
 # iso/config/includes.binary/ in the worktree are regenerated on every build and
 # may be stale relative to the ISO under test, so they are not consulted.
 ISO_BOOT="$WORK/iso"
-mkdir -p "$ISO_BOOT/boot/grub/themes/orionx" "$ISO_BOOT/isolinux"
+mkdir -p "$ISO_BOOT/boot/grub/themes/orionx" "$ISO_BOOT/isolinux" "$ISO_BOOT/live"
 echo "  Extracting bootloader cfgs + menu assets from the ISO binary tree..."
 # -abort_on NEVER: one missing file must not stop the remaining extractions.
 xorriso -abort_on NEVER -osirrox on -indev "$ISO_PATH" \
@@ -168,6 +168,7 @@ xorriso -abort_on NEVER -osirrox on -indev "$ISO_PATH" \
     -extract /boot/grub/themes/orionx/theme.txt "$ISO_BOOT/boot/grub/themes/orionx/theme.txt" \
     -extract /boot/grub/themes/orionx/background.png "$ISO_BOOT/boot/grub/themes/orionx/background.png" \
     -extract /isolinux/orionx-isolinux-bg.png "$ISO_BOOT/isolinux/orionx-isolinux-bg.png" \
+    -extract /live/initrd.img "$ISO_BOOT/live/initrd.img" \
     -extract /isolinux/vesamenu.c32 "$ISO_BOOT/isolinux/vesamenu.c32" \
     2>/dev/null || true  # individual absence is asserted per-file below
 ISO_GRUB_CFG="$ISO_BOOT/boot/grub/grub.cfg"
@@ -3823,6 +3824,70 @@ if [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]; then
     fi
 else
     skip "45d: the image's ollama --version" "needs a Linux x86_64 host to run the binary"
+fi
+
+section "46. QA round 1 for v3.2.0, as shipped: LUKS-capable initrd, menus, drop log, hidden persistence (DEC-PHASE13-104..108)"
+
+# 46a-c: the initrd the bootloader actually loads (/live/initrd.img on the ISO,
+# not the squashfs copy) can open a LUKS persistence volume. live-boot needs
+# all of these INSIDE it (QA CI ISO 46328362422: none were, and the
+# encrypted entry booted amnesic with "cryptsetup is unavailable").
+_46_state="$(dpkg_state cryptsetup-initramfs)"
+[[ "$_46_state" == "install ok installed" ]] && pass "46a: cryptsetup-initramfs installed in the image" \
+    || fail "46a: cryptsetup-initramfs installed" "dpkg status: '${_46_state:-absent}'"
+_46_initrd="$ISO_BOOT/live/initrd.img"
+if [[ ! -s "$_46_initrd" ]]; then
+    fail "46b: /live/initrd.img extracted from the ISO" "missing: cannot check what the encrypted entry boots"
+elif ! command -v lsinitramfs >/dev/null 2>&1; then
+    skip "46b: LUKS tools inside the booted initrd" "lsinitramfs not installed on this host (initramfs-tools-core)"
+elif ! _46_list="$(lsinitramfs "$_46_initrd" 2>&1)"; then
+    fail "46b: /live/initrd.img can be listed" "${_46_list:0:300}"
+else
+    _46_miss=""
+    for _re in 'usr/sbin/cryptsetup$' 'usr/lib/cryptsetup/askpass$' '/drivers/md/dm-crypt\.ko' '/drivers/md/dm-mod\.ko' 'usr/bin/plymouth$' \
+               'plymouth/themes/orionx-phoenix/orionx-phoenix\.script$'; do
+        grep -qE "$_re" <<< "$_46_list" || _46_miss="$_46_miss [$_re]"
+    done
+    [[ -z "$_46_miss" ]] && pass "46b: the booted initrd has cryptsetup, askpass, dm-crypt, dm-mod and plymouth with the Phoenix theme" \
+        || fail "46b: booted initrd cannot unlock LUKS persistence" "missing:$_46_miss"
+    _46_ly="$(grep -E '^(usr/)?lib/x86_64-linux-gnu/libcryptsetup\.so' <<< "$_46_list" | head -1)"
+    [[ -n "$_46_ly" ]] && pass "46c: libcryptsetup is in the initrd ($_46_ly)" || fail "46c: libcryptsetup in the initrd" "cryptsetup would not start"
+fi
+grep -q 'persistence-encryption=luks' "$ISO_GRUB_CFG" 2>/dev/null && grep -q 'persistence-encryption=luks' "$ISO_ISOLINUX_CFG" 2>/dev/null \
+    && pass "46d: both shipped menus offer the encrypted-persistence entry the initrd can now serve" \
+    || fail "46d: encrypted-persistence entry in the shipped menus"
+
+# 46e-f: shipped menus (DEC-PHASE13-106).
+_46_all=0; _46_noej=0
+while IFS= read -r _l; do
+    _46_all=$((_46_all + 1)); [[ " $_l " == *" noeject "* ]] && _46_noej=$((_46_noej + 1))
+done < <(sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p' "$ISO_GRUB_CFG" 2>/dev/null; sed -n 's/^[[:space:]]*append //p' "$ISO_ISOLINUX_CFG" 2>/dev/null)
+[[ "$_46_all" -gt 0 && "$_46_all" -eq "$_46_noej" ]] \
+    && pass "46e: every shipped kernel line carries noeject ($_46_noej lines): power-off does not wait for Enter" \
+    || fail "46e: noeject on every kernel line" "$_46_noej of $_46_all"
+_46_fs="$(grep -A1 -F 'menuentry "Orion-X Live (failsafe)"' "$ISO_GRUB_CFG" 2>/dev/null | sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p')"
+[[ " $_46_fs " == *" nosplash "* && " $_46_fs " != *" splash "* ]] \
+    && pass "46f: shipped failsafe entry has nosplash and no splash" || fail "46f: failsafe splash tokens" "$_46_fs"
+if python3 "$REPO_ROOT/tests/unit/lib/check_grub_menu_contrast.py" "$ISO_GRUB_CFG" "$ISO_GRUB_THEME_DIR/background.png" 7.0 >"$WORK/46g.txt" 2>&1; then
+    pass "46g: shipped GRUB menu text reaches 7:1 ($(grep -oE '[0-9.]+:1' "$WORK/46g.txt" | tr '\n' ' '))"
+else
+    fail "46g: shipped GRUB menu contrast" "$(cat "$WORK/46g.txt")"
+fi
+
+# 46h: drop log (DEC-PHASE13-107) in the image.
+_46_nft="$SQF/etc/nftables.conf"
+if [[ "$(grep -v '^[[:space:]]*#' "$_46_nft" 2>/dev/null | grep -c 'saddr limit rate .* log prefix "\[ORIONX-DROP\] " level debug$')" -eq 2 ]] \
+   && grep -v '^[[:space:]]*#' "$_46_nft" | grep -qx '[[:space:]]*counter drop'; then
+    pass "46h: image's nftables.conf logs drops per-source rate-limited at level debug and drops unconditionally"
+else
+    fail "46h: drop-log budget in the image" "see DEC-PHASE13-107"
+fi
+
+# 46i: persistence volumes hidden from udisks (DEC-PHASE13-108).
+if [[ -s "$SQF/etc/udev/rules.d/80-orionx-hide-persistence.rules" && -x "$SQF/usr/lib/orionx/live-medium-sibling" ]]; then
+    pass "46i: udev rule + live-medium-sibling shipped (persistence partitions get UDISKS_IGNORE=1)"
+else
+    fail "46i: udisks hide rule shipped" "rule or helper missing / not executable in the squashfs"
 fi
 
 # ===========================================================================
