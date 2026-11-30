@@ -9,7 +9,7 @@
 #
 #   Sandboxing notes, each one load-bearing:
 #     ProtectHome=read-only  — the posture file is written by the DESKTOP user
-#       under /home/orionx-operator/.config/orionx/. ProtectHome=yes would hide
+#       under the operator's home (~/.config/orionx/). ProtectHome=yes would hide
 #       it and the daemon would enforce Tier 0 forever.
 #     ReadWritePaths — /var/lib/suricata for the gate file, /var/lib/orionx for
 #       Tier 2 canaries, /run/orionx for the bus and the status file.
@@ -63,9 +63,10 @@ PrivateTmp=yes
 # had started first, else postured failed 226/NAMESPACE.
 StateDirectory=orionx
 ReadWritePaths=/run/orionx /var/lib/suricata
-# A2 handoff: postured reads the operator's tuning/posture files from this
-# user's home only (single operator; security F18).
-Environment=ORIONX_OPERATOR_USER=orionx-operator
+# A2 handoff: postured reads the operator's tuning/posture/sensors files from
+# the operator's home only (single operator; security F18). WHO the operator
+# is comes from passwd (uid 1000, tuning_lib.operator_home), NOT from a name
+# set here: the first-boot wizard may rename the account (DEC-PHASE13-076).
 # DEC-PHASE12-108 (security F19): kernel-facing hardening that touches none
 # of what postured writes (/run/orionx, /var/lib/suricata, /var/lib/orionx)
 # or runs (systemctl over D-Bus, nft over netlink, suricatasc over a unix

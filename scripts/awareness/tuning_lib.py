@@ -61,14 +61,44 @@ MODES = ("squelch", "tune")
 #   file were chosen as "newest across every /home/*", read as root, following
 #   symlinks. Any second local account could touch its own file and silence the
 #   deck's IDS for everyone. The single authority for WHO the operator is, is
-#   the unit's ORIONX_OPERATOR_USER (orionx-heald.service already sets it),
-#   defaulting to the live-config username in iso/auto/config. Root readers look
+#   tuning_lib.operator_account() (DEC-PHASE13-076 replaced the unit's
+#   ORIONX_OPERATOR_USER name with the account's uid). Root readers look
 #   only in that user's home (plus an explicit --file / env path chosen by
 #   whoever started the daemon), open with O_NOFOLLOW, and refuse a file that is
 #   not a regular file, not owned by the operator (or root, or the running uid),
 #   or writable by group/other. A refused file is reported, never silently
 #   treated as "no rules".
-OPERATOR_USER_DEFAULT = "orionx-operator"     # iso/auto/config live-config.username
+
+# @decision DEC-PHASE13-076
+# @title The operator is the account with uid 1000, looked up by uid at every
+#   read, so a rename or a moved home never blinds the root daemons
+# @status accepted
+# @date 2026-11-29
+# @category SECURITY
+# @rationale v3.2.0 candidate on the deck (John, 2026-11-29): Tier 1 started
+#   neither sensor and Orion Tools' Start said "stopped by you". The first-boot
+#   wizard lets the operator rename the live account (usermod -l, home moved
+#   to /home/<new>); orionx-postured.service and orionx-heald.service hard-coded
+#   ORIONX_OPERATOR_USER=orionx-operator, so after a rename postured read
+#   /home/orionx-operator/.config/orionx/{threat-posture,sensors} (gone) and
+#   held Tier 0 forever while the Cockpit, running as the renamed user, wrote
+#   /home/<new>/... . The NAME was never a stable identity; the uid is:
+#   `usermod -l` and `usermod -d -m` keep it. live-config's 0030-user-setup
+#   creates the live user with adduser, which takes FIRST_UID (1000) on this
+#   image (no hook creates another regular account; 0616 makes a --system
+#   user), and the Debian installer gives the first human account the same
+#   uid. So the operator is the passwd entry with uid 1000, and its home is
+#   that entry's pw_dir (not /home/<name>: the wizard can leave the home at
+#   /home/<old> when the move fails). Resolved on every call, never cached:
+#   postured and heald start before the wizard runs (multi-user.target vs
+#   graphical.target), so an import-time answer would be the pre-rename one.
+#   Rejected: a file the wizard writes (a second authority beside passwd that
+#   a manual `usermod -l` would not update) and reading lightdm's
+#   autologin-user (posture would then depend on the display manager's
+#   config). No environment override remains: the units no longer set one,
+#   and tests pass a lookup function instead. No uid-1000 account means no
+#   operator: the readers find no file, hold Tier 0, and say so.
+OPERATOR_UID = 1000
 MAX_OPERATOR_FILE_BYTES = 1 << 20
 SID_MAX = 2 ** 32 - 1
 
@@ -356,21 +386,39 @@ def default_path(home: Path | None = None, env: dict | None = None) -> Path:
     return (home or Path.home()) / TUNING_RELPATH
 
 
-def operator_user(env: dict | None = None) -> str:
-    """WHO the deck's operator is, for root daemons (DEC-PHASE12-081). One value:
-    the unit's ORIONX_OPERATOR_USER, else the live-config username."""
-    env = os.environ if env is None else env
-    name = str(env.get("ORIONX_OPERATOR_USER", "") or "").strip()
-    return name if name and name != "root" else OPERATOR_USER_DEFAULT
+def operator_account(getpwuid=None) -> pwd.struct_passwd | None:
+    """The deck's operator for root daemons (DEC-PHASE13-076): the passwd entry
+    with uid OPERATOR_UID, or None when there is none. Looked up every call."""
+    try:
+        return (getpwuid or pwd.getpwuid)(OPERATOR_UID)
+    except KeyError:
+        return None
 
 
-def trusted_uids(user: str | None = None) -> set[int]:
+def operator_user(getpwuid=None) -> str:
+    """The operator's CURRENT login name ('' when there is no operator account)."""
+    acct = operator_account(getpwuid)
+    return acct.pw_name if acct else ""
+
+
+def operator_home(getpwuid=None) -> Path | None:
+    """The operator's real home directory (pw_dir), or None."""
+    acct = operator_account(getpwuid)
+    return Path(acct.pw_dir) if acct and acct.pw_dir else None
+
+
+def operator_label(getpwuid=None) -> str:
+    """For messages: 'john (uid 1000)', or why there is no operator."""
+    acct = operator_account(getpwuid)
+    return (f"{acct.pw_name} (uid {OPERATOR_UID})" if acct
+            else f"no operator: no account has uid {OPERATOR_UID}")
+
+
+def trusted_uids(getpwuid=None) -> set[int]:
     """Owners a root reader accepts: root, the running uid, and the operator."""
     uids = {0, os.geteuid()}
-    try:
-        uids.add(pwd.getpwnam(user or operator_user()).pw_uid)
-    except KeyError:
-        pass
+    if operator_account(getpwuid) is not None:
+        uids.add(OPERATOR_UID)
     return uids
 
 
@@ -395,7 +443,7 @@ def read_trusted(path: Path | str | None, uids: set[int] | None = None,
             return None, f"refused {path}: not a regular file"
         if st.st_uid not in uids:
             return None, (f"refused {path}: owned by uid {st.st_uid}, not the operator "
-                          f"({operator_user()}) or root")
+                          f"({operator_label()}) or root")
         if st.st_mode & 0o022:
             return None, (f"refused {path}: writable by group/other "
                           f"(mode {oct(st.st_mode & 0o777)}); chmod go-w it")
@@ -409,11 +457,12 @@ def read_trusted(path: Path | str | None, uids: set[int] | None = None,
         os.close(fd)
 
 
-def candidates(explicit: str | os.PathLike | None = None, home_root: Path | str = "/home",
-               desktop_user: str | None = None, env: dict | None = None) -> list[Path]:
+def candidates(explicit: str | os.PathLike | None = None, home: Path | str | None = None,
+               env: dict | None = None) -> list[Path]:
     """Where tuning.json may live, for a root daemon (DEC-PHASE12-081): an
-    explicit path, $ORIONX_TUNING_FILE, and the operator's home. Nothing else -
-    no scan of every /home/*, no root's own ~/.config."""
+    explicit path, $ORIONX_TUNING_FILE, and the operator's home (`home`, else
+    operator_home(), DEC-PHASE13-076). Nothing else - no scan of every /home/*,
+    no root's own ~/.config."""
     env = os.environ if env is None else env
     out: list[Path] = []
 
@@ -424,7 +473,9 @@ def candidates(explicit: str | os.PathLike | None = None, home_root: Path | str 
         add(Path(explicit))
     if env.get("ORIONX_TUNING_FILE"):
         add(Path(env["ORIONX_TUNING_FILE"]))
-    add(Path(home_root) / (desktop_user or operator_user(env)) / TUNING_RELPATH)
+    home = operator_home() if home is None else Path(home)
+    if home is not None:
+        add(home / TUNING_RELPATH)
     return out
 
 
@@ -504,13 +555,12 @@ class TuningState:
         self._mtime: float = -1.0
         self.derived_text: str = ""
 
-    def refresh(self, now: float, home_root: Path | str = "/home",
-                desktop_user: str | None = None) -> bool:
+    def refresh(self, now: float, home: Path | str | None = None) -> bool:
         """Re-read if the file changed. Returns True when the DERIVED Suricata
         text changed (the caller then rewrites the threshold file and reloads).
         Sets errors_changed when the set of rejected rules/refusals changed."""
         self.errors_changed = False
-        path = pick_file(candidates(self.explicit, home_root, desktop_user))
+        path = pick_file(candidates(self.explicit, home))
         mtime = -1.0
         if path is not None:
             try:

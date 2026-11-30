@@ -166,10 +166,11 @@ POSTURE_RELPATH = Path(".config") / "orionx" / "threat-posture"
 # Tools → Sensors). Same directory, same trust rules as the posture file.
 SENSORS_RELPATH = Path(".config") / "orionx" / "sensors"
 SENSOR_NAMES = ("suricata", "zeek")
-# WHO the operator is has ONE authority: tuning_lib.operator_user()
-# (ORIONX_OPERATOR_USER, else the live-config username). DEC-PHASE12-081.
-DESKTOP_USER = tuning_lib.operator_user()
-HOME_ROOT = Path("/home")
+# WHO the operator is, and where their home is, has ONE authority:
+# tuning_lib.operator_home() (the uid-1000 account's pw_dir), asked on every
+# poll, never cached at import: the first-boot wizard may rename the account
+# and move its home after this daemon has started. DEC-PHASE12-081,
+# DEC-PHASE13-076.
 
 # The lazy-start gate from DEC-PHASE11-008. Creating it is what lets systemd
 # actually run suricata.service.
@@ -318,15 +319,15 @@ def parse_tier(text: str | None) -> str:
 
 
 def posture_candidates(explicit: str | os.PathLike | None = None,
-                       home_root: Path = HOME_ROOT,
-                       desktop_user: str = DESKTOP_USER,
+                       home: Path | None = None,
                        env: dict | None = None) -> list[Path]:
     """Ordered list of places the posture file may live.
 
     The Cockpit writes it as the desktop user; systemd runs this as root.
     Only the operator's home is searched (plus an explicit/env path), not
     every /home/* and not root's own ~/.config (DEC-PHASE12-081): a second
-    account must not be able to set the deck's posture.
+    account must not be able to set the deck's posture. `home` defaults to
+    the operator's real home, looked up now (DEC-PHASE13-076).
     """
     env = os.environ if env is None else env
     out: list[Path] = []
@@ -340,7 +341,9 @@ def posture_candidates(explicit: str | os.PathLike | None = None,
     from_env = env.get("ORIONX_POSTURE_FILE")
     if from_env:
         add(Path(from_env))
-    add(Path(home_root) / desktop_user / POSTURE_RELPATH)
+    home = tuning_lib.operator_home() if home is None else Path(home)
+    if home is not None:
+        add(home / POSTURE_RELPATH)
     return out
 
 
@@ -394,10 +397,14 @@ def parse_sensor_overrides(text: str | None) -> dict[str, bool]:
     return out
 
 
-def sensors_path(home_root: Path = HOME_ROOT, desktop_user: str = DESKTOP_USER,
-                 env: dict | None = None) -> Path:
+def sensors_path(home: Path | None = None, env: dict | None = None) -> Path | None:
+    """The operator's sensors request file (DEC-PHASE13-073), in the operator's
+    real home looked up now (DEC-PHASE13-076); None when there is no operator."""
     env = os.environ if env is None else env
-    return Path(env.get("ORIONX_SENSORS_FILE") or Path(home_root) / desktop_user / SENSORS_RELPATH)
+    if env.get("ORIONX_SENSORS_FILE"):
+        return Path(env["ORIONX_SENSORS_FILE"])
+    home = tuning_lib.operator_home() if home is None else Path(home)
+    return home / SENSORS_RELPATH if home is not None else None
 
 
 def read_sensor_overrides(path: Path | None) -> tuple[dict[str, bool], str | None]:
@@ -2048,13 +2055,30 @@ def systemctl(verb: str, unit: str, dry_run: bool = False,
         return False
 
 
-def service_active(unit: str, runner=subprocess.run) -> bool:
+def unit_state(unit: str, runner=subprocess.run) -> str:
+    """systemd's ActiveState word for `unit` (active, activating, failed,
+    inactive, deactivating, ...); 'unknown' when systemctl cannot answer."""
     try:
         res = runner(["systemctl", "is-active", unit], capture_output=True,
                      text=True, timeout=5, check=False)
-        return (res.stdout or "").strip() == "active"
+        return (res.stdout or "").strip() or "unknown"
     except (OSError, subprocess.SubprocessError):
-        return False
+        return "unknown"
+
+
+def service_active(unit: str, runner=subprocess.run) -> bool:
+    return unit_state(unit, runner) == "active"
+
+
+def combined_state(states) -> str:
+    """One word for several instances (Zeek runs one per interface): active if
+    any is, else the most telling of activating/deactivating/failed, else
+    inactive. DEC-PHASE13-077: the Cockpit tells STARTING from FAILED by it."""
+    states = list(states)
+    for word in ("active", "activating", "deactivating", "failed"):
+        if word in states:
+            return word
+    return "inactive"
 
 
 def set_gate(present: bool, path: Path = SURICATA_GATE,
@@ -2473,6 +2497,9 @@ class PostureDaemon:
         self._brake_decision: dict = {"act": False, "reason": "no-sample"}
         self.overrides: dict[str, bool] = {}       # DEC-PHASE13-073
         self._overrides_refusal: str | None = None
+        self.sensors_file: Path | None = sensors_path()
+        self._operator_missing: bool | None = None
+        self._applying = False
         # One synchronous sample before anything is applied, so the very
         # first plan is made against measured interfaces rather than a guess.
         self.heartbeat_tick(time.time())
@@ -3069,6 +3096,30 @@ class PostureDaemon:
             done.append(":".join(str(a) for a in action))
         return done
 
+    def _sensor_status(self) -> dict:
+        st = self.state or {}
+        ifaces = list(st.get("capture_ifaces") or ())
+        suri = unit_state(SURICATA_UNIT)
+        zeek = (combined_state(unit_state(zeek_unit(i)) for i in ifaces)
+                if st.get("zeek") and ifaces else "inactive")
+        return {
+            "suricata": {
+                "source": (st.get("sensor_source") or {}).get("suricata", "tier"),
+                "wanted": bool((st.get("sensor_wanted") or {}).get("suricata")),
+                "active": suri == "active",
+                "state": suri,
+                "capture_ifaces": ifaces,
+            },
+            "zeek": {
+                "source": (st.get("sensor_source") or {}).get("zeek", "tier"),
+                "wanted": bool((st.get("sensor_wanted") or {}).get("zeek")),
+                "active": zeek == "active",
+                "state": zeek,
+                "capture_ifaces": ifaces if st.get("zeek") else [],
+            },
+            "overrides_refused": self._overrides_refusal or "",
+        }
+
     def write_status(self) -> None:
         """Runtime truth for the Cockpit: what is actually enforced, right now."""
         if self.dry_run or self.state is None:
@@ -3093,6 +3144,16 @@ class PostureDaemon:
             "tuning": self.tuning.status(time.time()),
             "deck_addrs": sorted(self.deck_addrs),
             "posture_file": str(self.posture_path or ""),
+            # True while execute() is starting/stopping engines; the status is
+            # then not rewritten until it returns (posture_data.APPLY_STALE_AFTER).
+            "applying": self._applying,
+            # DEC-PHASE13-077: where this daemon looks for the operator's
+            # requests, so the Cockpit can tell "not applied yet" from "this
+            # daemon reads a different home than the one you are writing".
+            "operator": {"user": tuning_lib.operator_user(),
+                         "uid": tuning_lib.OPERATOR_UID,
+                         "home": str(tuning_lib.operator_home() or ""),
+                         "sensors_file": str(self.sensors_file or "")},
             # DEC-PHASE12-028. Zeek ingest and PCAP capture are folded in here
             # rather than given status files of their own, so the Cockpit has
             # one runtime-truth authority to read instead of three.
@@ -3107,23 +3168,9 @@ class PostureDaemon:
             },
             # DEC-PHASE13-073: per-sensor truth for Orion Tools' Sensors
             # group: wanted (and why), and whether it is actually running.
-            "sensors": {
-                "suricata": {
-                    "source": (self.state.get("sensor_source") or {}).get("suricata", "tier"),
-                    "wanted": bool((self.state.get("sensor_wanted") or {}).get("suricata")),
-                    "active": service_active(SURICATA_UNIT),
-                    "capture_ifaces": list(self.state.get("capture_ifaces") or ()),
-                },
-                "zeek": {
-                    "source": (self.state.get("sensor_source") or {}).get("zeek", "tier"),
-                    "wanted": bool((self.state.get("sensor_wanted") or {}).get("zeek")),
-                    "active": bool(self.state.get("zeek")) and any(
-                        service_active(zeek_unit(i)) for i in (self.state.get("capture_ifaces") or ())),
-                    "capture_ifaces": list(self.state.get("capture_ifaces") or ())
-                    if self.state.get("zeek") else [],
-                },
-                "overrides_refused": self._overrides_refusal or "",
-            },
+            # "state" (DEC-PHASE13-077) is systemd's word, so the tile can
+            # tell STARTING (activating) from FAILED.
+            "sensors": self._sensor_status(),
             "zeek_published": self.zeek_published,
             "zeek_suppressed": self.zeek_suppressed,
             "capture": capture_status(),
@@ -3191,7 +3238,17 @@ class PostureDaemon:
         # messages execute() emits describe the state being entered rather
         # than the one being left.
         self.state = plan
-        done = self.execute(actions, plan["tier"])
+        # DEC-PHASE13-077: execute() blocks this loop for as long as a start
+        # takes (Suricata's config test, then rule loading: 38 s in QEMU).
+        # Publish the plan being entered first, marked applying, so the
+        # Cockpit shows STARTING…/STOPPING… instead of "not reporting".
+        self._applying = bool(actions)
+        if self._applying:
+            self.write_status()
+        try:
+            done = self.execute(actions, plan["tier"])
+        finally:
+            self._applying = False
         if plan["suricata"]:
             self.brake.note_applied(tuple(plan["capture_ifaces"]), now)
         elif not plan["gate_file"]:
@@ -3200,6 +3257,17 @@ class PostureDaemon:
             self.brake.reset()
         self.write_status()
         return done
+
+    def _check_operator(self) -> None:
+        """Say once, loudly, when there is no operator account to read requests
+        from (DEC-PHASE13-076): the tier then stays 0 and nobody may guess why."""
+        missing = tuning_lib.operator_account() is None
+        if missing != self._operator_missing:
+            if missing:
+                self.emit("warning", "posture",
+                          f"{tuning_lib.operator_label()}; the tier and sensor requests "
+                          "cannot be read, holding Tier 0")
+            self._operator_missing = missing
 
     def run(self) -> int:
         last_reassert = 0.0
@@ -3217,11 +3285,13 @@ class PostureDaemon:
                         self.emit("warning", "posture",
                                   f"posture file refused, holding Tier 0: {refusal}"[:300],
                                   detail={"remedy": "the posture file must be a regular file "
-                                                    f"owned by {DESKTOP_USER}, mode 0644 or "
+                                                    f"owned by {tuning_lib.operator_label()}, mode 0644 or "
                                                     "stricter; re-select the tier in the Cockpit"})
                 self._refresh_tuning(now)
                 self._refresh_deck_addrs(now)
-                overrides, orefusal = read_sensor_overrides(sensors_path())
+                self._check_operator()
+                self.sensors_file = sensors_path()
+                overrides, orefusal = read_sensor_overrides(self.sensors_file)
                 if orefusal != self._overrides_refusal:
                     self._overrides_refusal = orefusal
                     if orefusal:

@@ -55,6 +55,13 @@ _SAMPLES_DIR = os.path.expanduser("~/orionx-samples")
 _ARTIFACT_PATTERNS = ["*.raw", "*.mem", "*.dd", "*.img", "*.E01", "*.vmem", "*.log", "*.evtx"]
 _PCAP_PATTERNS = ["*.pcap", "*.pcapng", "*.cap"]
 _POLL_MS = 30000
+_BUSY_POLL_MS = 2000     # while a sensor or service is STARTING…/STOPPING…, re-read every 2 s
+if str(_ROOT / "nebula") not in sys.path:
+    sys.path.insert(0, str(_ROOT / "nebula"))
+# How long `nebula start|stop` may take: the CLI's own systemctl timeout (the
+# first start hashes ~2 GB). One authority, so the tile, the worker and the
+# CLI give up at the same moment (UI/UX review F8).
+from runtime_ctl import SYSTEMCTL_TIMEOUT as NEBULA_DEADLINE  # noqa: E402
 
 
 def _esc(t: str) -> str:
@@ -216,17 +223,35 @@ def guided_tile(needs: str, which=shutil.which, online: bool | None = None, name
 
 
 def service_tile(kind: str, d: dict) -> dict:
-    """{'word','level','line','start','stop'} for the Nebula runtime and the Workbench server. Pure."""
+    """{'word','level','line','start','stop','busy','pulse'} for the Nebula runtime and the Workbench server. Pure.
+
+    d['pending'][kind] = (action, t0) while a start/stop this Cockpit asked
+    for is under way (DEC-PHASE13-077, UI/UX review F8): STARTING…/STOPPING…
+    in amber with that button disabled, then FAILED once NEBULA_DEADLINE has
+    passed without the worker returning.
+    """
+    pend = (d.get("pending") or {}).get(kind)
     if kind == "nebula":
         on = bool(d.get("nebula_active"))
+        if pend:
+            act, t0 = pend
+            waited = max(0.0, float(d.get("now", t0)) - t0)
+            if waited >= NEBULA_DEADLINE:
+                return {"word": "FAILED", "level": "error", "busy": "", "pulse": False,
+                        "line": f"nebula {act} gave no answer in {waited:.0f} s — journalctl -u nebula-runtime",
+                        "start": True, "stop": True}
+            return {"word": "STARTING…" if act == "start" else "STOPPING…", "level": "warn",
+                    "busy": act, "pulse": True, "start": True, "stop": True,
+                    "line": f"nebula {act} requested {waited:.0f} s ago"
+                            + (" — the first start checks the model (minutes)" if act == "start" else "")}
         return {"word": "RUNNING" if on else "STOPPED", "level": "ok" if on else "info",
                 "line": ("local model server on 127.0.0.1 · nebula stop frees its memory" if on
                          else "model server stopped · Start, or nebula start"),
-                "start": not on, "stop": on}
+                "start": not on, "stop": on, "busy": "", "pulse": False}
     wb = d.get("workbench") or {}
     on = bool(wb.get("running"))
     return {"word": "RUNNING" if on else "STOPPED", "level": "ok" if on else "info",
-            "line": str(wb.get("note", "unknown")), "start": True, "stop": on}
+            "line": str(wb.get("note", "unknown")), "start": True, "stop": on, "busy": "", "pulse": False}
 
 
 # ---------------------------------------------------------------- workers
@@ -239,17 +264,19 @@ def collect_tools(_visible: bool = True) -> dict:
                        for name, tip, handler, needs in _IR_TOOLS],
             "status": PD.read_status(),
             "overrides": PD.load_sensor_overrides(),
+            "requested_at": PD.request_time(),
+            "requested_tier": PD.load_request(),
             "nebula_active": _active(NEBULA_UNIT),
             "workbench": T.workbench_state(),
             "now": time.time(),
             "catalogue_empty": not local and not installable}
 
 
-def _run_bg(argv: list[str], friendly: str, done, ok_text: str) -> None:
+def _run_bg(argv: list[str], friendly: str, done, ok_text: str, timeout: float = 180) -> None:
     """Run argv off the GTK thread; report through the toast bar; then `done()`."""
     def work() -> None:
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=180, check=False,
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False,
                                stdin=subprocess.DEVNULL)
             rc, out = r.returncode, (r.stderr or r.stdout or "").strip().splitlines()
             msg = ok_text if rc == 0 else f"✗ {friendly}: exit {rc} — {out[-1] if out else 'no output'}"
@@ -299,6 +326,8 @@ def build_section() -> Gtk.Widget:
             fb.remove(ch)
 
     poller: list = []
+    pending: dict = {}       # kind -> (action, t0): a service start/stop under way (F8)
+    pulse = {"on": True, "leds": []}   # (led, colour) of tiles whose state is under way
 
     def _kick() -> None:
         if poller:
@@ -310,12 +339,31 @@ def build_section() -> Gtk.Widget:
         what = "start" if state is True else "stop" if state is False else "follow the tier"
         ux.notify(f"{label}: {what} requested — orionx-postured applies it within a few seconds" if ok
                   else f"✗ {label}: could not save the request: {why}", ux.LEVEL_INFO if ok else ux.LEVEL_ERROR)
-        GLib.timeout_add(3000, lambda: (_kick(), False)[1])
+        _kick()              # redraw now: the tile shows the request as under way
+
+    def _busy_tick() -> bool:
+        # Re-read every 2 s while anything is under way, and pulse its LED.
+        if pulse["leds"] and poller:
+            poller[0].kick()      # a no-op while a collection is already in flight
+        pulse["on"] = not pulse["on"]
+        for led, colour in pulse["leds"]:
+            led.set_markup(f'<span foreground="{colour if pulse["on"] else TL.LEVEL_COLOR["off"]}" size="large">●</span>')
+        return True
+
+    GLib.timeout_add(_BUSY_POLL_MS, _busy_tick)
 
     def _service(kind: str, start: bool) -> None:
         if kind == "nebula":
-            _run_bg(["nebula", "start" if start else "stop"], "Nebula", _kick,
-                    "Nebula started — nebula warmup loads the model" if start else "Nebula stopped")
+            act = "start" if start else "stop"
+            pending["nebula"] = (act, time.time())
+
+            def _done() -> None:
+                pending.pop("nebula", None)
+                _kick()
+            _run_bg(["nebula", act], "Nebula", _done,
+                    "Nebula started — nebula warmup loads the model" if start else "Nebula stopped",
+                    timeout=NEBULA_DEADLINE + 30)
+            _kick()
         elif start:
             ux.launch_detached(["orionx-osint"], needs="orionx-osint", friendly="the Workbench")
             GLib.timeout_add(4000, lambda: (_kick(), False)[1])
@@ -330,33 +378,44 @@ def build_section() -> Gtk.Widget:
 
         # Sensors & services
         _clear(svc_flow)
-        frame, gb = TL.group("Sensors", f"{sum(1 for n in PD.SENSOR_NAMES if PD.sensor_view(n, d['status'], d['now'], d['overrides'])['word'] == 'RUNNING')} of 2 running")
-        for n in PD.SENSOR_NAMES:
-            v = PD.sensor_view(n, d["status"], d["now"], d["overrides"])
-            # A switch, not a pair: only the action that applies is offered
-            # (both when the state is UNKNOWN, so the operator is never stuck).
+        pulse["leds"] = []
+        now = time.time()      # `d` was collected off-thread; ages are drawn against now
+        views = {n: PD.sensor_view(n, d["status"], now, d["overrides"], d.get("requested_at", 0.0),
+                                   requested_tier=d.get("requested_tier"))
+                 for n in PD.SENSOR_NAMES}
+        frame, gb = TL.group("Sensors", f"{sum(1 for v in views.values() if v['word'] == 'RUNNING')} of 2 running")
+        for n, v in views.items():
+            # A switch, not a pair: only the actions that apply are shown (all
+            # three when the state is UNKNOWN, so the operator is never stuck).
+            # The action already asked for and under way is shown DISABLED
+            # (`busy`), so a second click cannot be invited (DEC-PHASE13-077).
             btns = []
-            if v["start"]:
-                btns.append(("Start", lambda n=n: _sensor(n, True), True, f"Run {v['label']} now, whatever the tier"))
-            if v["stop"]:
-                btns.append(("Stop", lambda n=n: _sensor(n, False), True, f"Stop {v['label']} now, whatever the tier"))
-            if v["follow"]:
-                btns.append(("Follow tier", lambda n=n: _sensor(n, None), True,
-                             f"Let the threat-posture tier decide {v['label']} again"))
-            row, _w = TL.tile(v["label"], v["word"], TL.LEVEL_COLOR[v["level"]], v["line"], btns,
-                              tooltip=v["line"])
+            for act, text, value, tip in (
+                    ("start", "Start", True, f"Run {v['label']} now, whatever the tier"),
+                    ("stop", "Stop", False, f"Stop {v['label']} now, whatever the tier"),
+                    ("follow", "Follow tier", None, v["follow_tip"])):
+                if v[act]:
+                    btns.append((text, lambda n=n, value=value: _sensor(n, value), v["busy"] != act,
+                                 tip if v["busy"] != act else f"{text} requested — under way"))
+            colour = TL.LEVEL_COLOR[v["level"]]
+            row, w = TL.tile(v["label"], v["word"], colour, v["line"], btns, tooltip=v["line"])
+            if v["pulse"]:
+                pulse["leds"].append((w["led"], colour))
             gb.pack_start(row, False, False, 0)
         svc_flow.add(frame)
         frame, gb = TL.group("Services", "")
         for kind, label in (("nebula", "Nebula AI runtime"), ("workbench", "Workbench server")):
-            v = service_tile(kind, d)
+            v = service_tile(kind, dict(d, pending=dict(pending), now=now))
             start_label = "Open" if kind == "workbench" else "Start"
             btns = []
             if v["start"]:
-                btns.append((start_label, lambda k=kind: _service(k, True), True, ""))
+                btns.append((start_label, lambda k=kind: _service(k, True), v["busy"] != "start", ""))
             if v["stop"]:
-                btns.append(("Stop", lambda k=kind: _service(k, False), True, ""))
-            row, _w = TL.tile(label, v["word"], TL.LEVEL_COLOR[v["level"]], v["line"], btns, tooltip=v["line"])
+                btns.append(("Stop", lambda k=kind: _service(k, False), v["busy"] != "stop", ""))
+            colour = TL.LEVEL_COLOR[v["level"]]
+            row, w = TL.tile(label, v["word"], colour, v["line"], btns, tooltip=v["line"])
+            if v["pulse"]:
+                pulse["leds"].append((w["led"], colour))
             gb.pack_start(row, False, False, 0)
         svc_flow.add(frame)
         svc_flow.show_all()
