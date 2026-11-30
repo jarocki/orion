@@ -7,8 +7,10 @@
 # @rationale Owner report on the deck: boot "error and debug messages (from the
 #   firewall, eg) can obscure the prompts (especially the local clock and time
 #   sync questions)". Those lines are kernel printk: the `log prefix
-#   "[ORIONX-DROP] "` rule in /etc/nftables.conf logs at the default level warn
-#   (4), and AppArmor audit lines (kauditd) are notice (5). The kernel console
+#   "[ORIONX-DROP] "` rule in /etc/nftables.conf logged at the default level
+#   warn (4) (since DEC-PHASE13-107 it logs at debug, below the console
+#   loglevel, so drops no longer reach any console), and AppArmor audit lines
+#   (kauditd) are notice (5). The kernel console
 #   loglevel is 7 here (no `quiet`), and the kernel's VT console writes to the
 #   visible VT, which during the wizard is tty1.
 #   Every option that lowers the loglevel also silences the serial console,
