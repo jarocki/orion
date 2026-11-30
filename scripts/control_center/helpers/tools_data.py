@@ -45,10 +45,22 @@ def load_catalogue(path: Path = CATALOGUE) -> tuple[list[dict], list[dict]]:
 DPKG_INFO = Path("/var/lib/dpkg/info")
 
 
+# Names the package lists and the catalogue use that Debian 13 only PROVIDES:
+# apt installs the provider and dpkg keeps no <name>.list, so a check by name
+# said "dig / dnsutils MISSING" with /usr/bin/dig present (QA, v3.2.0
+# candidate). Checked with apt-cache in debian:trixie, 2026-11-29: dnsutils
+# has no candidate, only "Reverse Provides: bind9-dnsutils".
+PROVIDED_BY = {"dnsutils": ("bind9-dnsutils",)}
+
+
 def pkg_installed(name: str, info_dir: Path = DPKG_INFO) -> bool:
-    """Is a Debian package installed? dpkg's own file list, no fork (UX-05)."""
+    """Is a Debian package installed? dpkg's own file list, no fork (UX-05).
+    A virtual name counts as installed when a package providing it is."""
     info_dir = Path(info_dir)
-    return (info_dir / f"{name}.list").exists() or any(info_dir.glob(f"{name}:*.list"))
+    for n in (name, *PROVIDED_BY.get(name, ())):
+        if (info_dir / f"{n}.list").exists() or any(info_dir.glob(f"{n}:*.list")):
+            return True
+    return False
 
 
 def present(runtime_path: str, exists: Callable[[str], bool],

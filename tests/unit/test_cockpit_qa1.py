@@ -211,17 +211,14 @@ def test_sensor_buttons_are_always_the_same_three_slots():
 # Debian 13 has no package named dnsutils: bind9-dnsutils Provides it, so apt
 # installs bind9-dnsutils for the package list's "dnsutils" and dpkg has no
 # dnsutils.list. Orion Tools said "dig / dnsutils MISSING" with /usr/bin/dig
-# present. Checked with apt-cache in debian:trixie (2026-11-29): every other
-# pkg: name in the catalogue is a real package.
-VIRTUAL_IN_TRIXIE = {"dnsutils"}
-
-
-def test_the_catalogue_names_real_packages():
-    cat = json.loads((ROOT / "iso/config/includes.chroot/opt/orionx/osint/links.json").read_text())
-    items = cat if isinstance(cat, list) else [x for v in cat.values() if isinstance(v, list) for x in v]
-    pkgs = {str(it.get("runtime_path"))[4:] for it in items
-            if isinstance(it, dict) and str(it.get("runtime_path") or "").startswith("pkg:")}
-    assert "bind9-dnsutils" in pkgs and not (pkgs & VIRTUAL_IN_TRIXIE), pkgs
+# present. (apt-cache in debian:trixie, 2026-11-29; every other pkg: name in
+# the catalogue is a real package.)
+def test_a_virtual_package_name_is_found_through_its_provider(tmp_path):
+    from control_center.helpers import tools_data as T  # noqa: PLC0415
+    (tmp_path / "bind9-dnsutils:amd64.list").write_text("/usr/bin/dig\n")
+    assert T.pkg_installed("dnsutils", tmp_path)
+    assert not T.pkg_installed("nmap", tmp_path)
+    assert T.present("pkg:dnsutils", lambda _p: False, lambda n: T.pkg_installed(n, tmp_path))
 
 
 # ------------------------------------------------- D11: a mesh never set up is not a fault
