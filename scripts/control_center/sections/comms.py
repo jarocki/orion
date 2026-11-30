@@ -40,7 +40,7 @@ except Exception as _exc:  # noqa: BLE001 - reported in the preflight, not hidde
     _OS, _OS_ERR = None, f"{_exc.__class__.__name__}: {_exc}"
 
 _POLL_MS = 10000
-_DIM = "#9aa0a6"
+from ..helpers.palette import DIM as _DIM  # noqa: E402
 _SYNAPSE_BIN = "/opt/venvs/matrix-synapse/bin/synapse_homeserver"
 
 

@@ -29,7 +29,7 @@ from ..helpers import settings_io as S  # noqa: E402
 from ..helpers.background import Poller  # noqa: E402
 
 _POLL_MS = 3000
-_DIM = "#9aa0a6"
+from ..helpers.palette import DIM as _DIM  # noqa: E402
 
 
 def _kv(grid: Gtk.Grid, row: int, key: str) -> Gtk.Label:

@@ -25,7 +25,7 @@ hardware evidence in one command. After the first deck test, Suricata and
 Zeek run on any connected interface at Tier 1 and 2 and have Start/Stop
 switches, every Orion Tools entry shows its status and its switches,
 `nebula stop` frees the model's memory, and the header opens the Attack Map
-and the Workbench. gomuks and the `orionx-control-center` launcher are
+and the Workbench. After the second deck test, tiering survives an account rename in the first-boot wizard, the wizard's questions are no longer covered by kernel messages, the boot menu names its persistence modes, the Network tab carries the whole This network picture, the Workbench filters work, and a UI review for analyst use made selection, approval, posture changes and alarms safer. gomuks and the `orionx-control-center` launcher are
 removed. CI builds and gates the ISO from the tag, the owner
 signs (DEC-PHASE13-029).
 
@@ -40,6 +40,37 @@ boot; `sudo /opt/orionx/optional/deck-check.sh` collects all three. Idle RAM
 on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
 
 ### Added
+
+- **Named persistence modes in the boot menu (DEC-PHASE13-081).** UEFI and
+  BIOS menus: "Orion-X Live (persistence if set up)" (the default, unchanged),
+  "Orion-X Live (encrypted persistence)" (`persistence-encryption=luks`, no
+  more editing the kernel line) and "Orion-X Live (amnesic: no persistence)",
+  which ignores a persistence volume. Installing to a hard drive is planned
+  for v3.5.0 (#221).
+- **This network on the Cockpit's Network tab (DEC-PHASE13-086).** The whole
+  passive picture: hosts, local/internet split, Zeek and OUI state, the
+  WPAD/NetBIOS/LLMNR/mDNS/LDAP/DHCP/SSDP/IoT chatter with who was heard, the
+  neighbour table with vendors, and the gateway and upstream probes with the
+  posture gate's current answer. Same module and same gate as the Workbench
+  page, which stays.
+- **Changing the threat posture asks first (DEC-PHASE13-097).** Tier 2 names
+  the interfaces decoys will answer on; Tier 0 says Suricata and Zeek stop.
+  Cancel changes nothing, and arrow keys ask too. Clicking the header's tier
+  opens Settings at Threat posture.
+- **Approving a defensive action asks first (DEC-PHASE13-093).** In plain
+  words with the revert time ("block all traffic from 10.0.2.2 for 1 h?"),
+  with a warning for the gateway or the deck's own address, and only if that
+  action is still pending.
+- **At Tier 2, downloads ask first (DEC-PHASE13-098).** Orion Tools says
+  installs contact deb.debian.org from this network; Install, Retry and
+  Download Samples confirm (nothing is blocked).
+- **BLIND and ACTION NEEDED in the deck verdict (DEC-PHASE13-092).** BLIND when
+  the IDS has no rules or is down, the tier is not enforced, or Tier 2's decoys
+  are not armed; ACTION NEEDED when approvals wait. DEGRADED also covers a
+  wanted sensor not running, the firewall down and a broken healing chain.
+  CPU during an install reads BUSY.
+- **Keys:** `?`/F1 lists them, F3 opens the Attack Map, F4 the Workbench, `f`
+  shows threats only, and Esc or a click on the dimmed tab closes Settings.
 
 - **Start/Stop for Suricata and Zeek (DEC-PHASE13-073).** Orion Tools →
   Sensors has a tile for each with Start, Stop and Follow tier. The buttons
@@ -140,6 +171,18 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
 
 ### Changed
 
+- **One palette and one set of state words on every tab (DEC-PHASE13-094).**
+  STOPPED and NOT JOINED are grey, an inactive firewall is red everywhere, the
+  tier pill is red only when something is wrong, and status words are
+  readable (NOT INSTALLED 6.7:1, LIVE's oldest rows 5:1, the Workbench's faint
+  text 5.8:1).
+- **LIVE's stream folds repeats into one row ×N and tags the deck's own
+  messages SYS (DEC-PHASE13-095).** The header fits 1280 px with hostname and
+  address (DEC-PHASE13-096).
+- **Plain words on screen.** Auto-healing actions read "Block an attacking
+  address" with the class id on hover; decision IDs and test paths are gone
+  from the Workbench; the Settings drawer's duplicate Workbench button is gone.
+
 - **Ollama 0.30.7 → 0.40.17 (#163, DEC-PHASE13-068).** The new version
   stores each model tag as a link to a manifest blob (`manifests-v2/`), so
   the build's store consolidation learned that layout: it keeps the manifest
@@ -168,6 +211,61 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   catalogue at runtime, so the two surfaces cannot drift.
 
 ### Fixed
+
+- **After the first-boot wizard renamed the account, the threat-posture tier
+  and the sensor Start/Stop did nothing (DEC-PHASE13-076).** The deck stayed at
+  Tier 0. `orionx-postured` and `orionx-heald` found the operator by the
+  live-config name in their units (`ORIONX_OPERATOR_USER=orionx-operator`), so
+  after a rename they read requests from a home that no longer existed. Both
+  now find the operator as the account with uid 1000, using its real home, on
+  every read. Reproduced and fixed in QEMU with the account renamed to `john`:
+  Tier 1 starts Suricata and Zeek in 38 s, Tier 0 stops them in 9 s.
+- **A Start no longer reads "stopped by you … Tier 0" (DEC-PHASE13-077).** The
+  sensor tile joined the local request with the daemon's state. One table now
+  gives each state its own word and line: STARTING… / STOPPING… (button
+  disabled), NOT APPLIED (with where the daemon reads requests), REFUSED (with
+  its reason), FAILED kept apart from STARTING, and WAITING in amber. Nebula's
+  tile shows STARTING… / STOPPING… until `nebula start|stop` returns.
+- **The rest of the rename (DEC-PHASE13-099).** The wizard now repoints every
+  LightDM `autologin-user` (live-config also writes one into
+  `/etc/lightdm/lightdm.conf`, so the deck stopped at the login screen),
+  gives `nebula-mcp` the new home's `Analysis` folder through a drop-in, and
+  `orionx-diag` checks the operator by uid 1000. The wizard summary shows the
+  hostname actually set.
+- **Kernel and firewall messages covered the first-boot questions
+  (DEC-PHASE13-080).** While the wizard asks, kernel console output goes to
+  tty12 (Alt+F12 shows it, Alt+F1 returns); serial and the journal keep every
+  line. Each question starts on a cleared screen and warnings are repeated in
+  the summary.
+- **The Workbench filter chips seemed to do nothing (DEC-PHASE13-088).** They
+  filtered only the off-deck list, about 5,300 px below them. A **Show** row
+  now picks the section (the others hide) and an **Off-deck topic** row
+  narrows the links, with counts, a status line, **clear filters**, and `/`
+  and Esc in the search box.
+- **The Workbench's way back said "surface" (DEC-PHASE13-089).** The Attack
+  Map, This network and the GODSEYE preflight show **← Workbench** at the top
+  left (Alt+Left too); the preflight had no way back.
+- **Orion Tools' "This network" tile opened the Workbench launcher**, not the
+  page.
+- **The optional-tool install panel resized while an install ran
+  (DEC-PHASE13-084/085, -101).** It keeps one size, with Install, Pop out and
+  Dismiss at its top; neither stops the install, and a failure stays readable.
+  Tiles update in place instead of being rebuilt on every poll, toasts no
+  longer resize the tabs, and LIVE's TASKS strip keeps its place.
+- **The deck's own actions raised alarms (DEC-PHASE13-091).** Arming Tier 2
+  deception counted as a threat, and any warning, including CPU AMBER and the
+  posture request, flashed the screen red. Arming and disarming are now
+  `posture` events, and only threats flash; the deck's own warnings pulse the
+  verdict once.
+- **LIVE's selection followed a row, not an event (DEC-PHASE13-090).** New
+  events moved the selected row, so the detail view, squelch and tune could
+  act on an event the analyst had not read. Selection follows the event, and
+  the stream pauses while a row is selected ("PAUSED · N new — Home resumes").
+- **The header showed the requested tier as if it were in force.** It now shows
+  the enforced tier, and a pending request as "TIER 0 · PASSIVE → 1 requested".
+- **Stopping Suricata while it started left it "failed" (DEC-PHASE13-100).**
+  `suricatasc -c shutdown` exits 1 before the command socket exists; the stop
+  command's failure is now tolerated, so the unit ends inactive.
 
 - **Tier 1 and 2 ran no sensor on a quiet network (DEC-PHASE13-071).** Suricata
   and Zeek captured only on an interface that received 5 packets in 30

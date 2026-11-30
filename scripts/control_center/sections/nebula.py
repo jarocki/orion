@@ -40,6 +40,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # type: ignore[import]  # noqa: E402
 
 from ..helpers import style  # noqa: E402
+from ..helpers.palette import GREEN as _GREEN, RED as _RED  # noqa: E402
 from ..helpers.background import Poller, run_async  # noqa: E402
 
 logger = logging.getLogger("control_center.nebula")
@@ -218,11 +219,11 @@ class _NebulaSectionWidget:
         integrity_state = status.get("integrity_state", "UNKNOWN")
         integrity_detail = status.get("integrity_detail", "")
         if integrity_state == "OK":
-            # UX-30: the shared OK green (#34ff9e), not CSS "green" (3.7:1 on the dark theme).
-            self._integrity_label.set_markup('<span foreground="#34ff9e">Integrity: OK</span>')
+            # UX-30: the shared OK green, not CSS "green" (3.7:1 on the dark theme).
+            self._integrity_label.set_markup(f'<span foreground="{_GREEN}">Integrity: OK</span>')
         elif integrity_state == "FAIL":
             self._integrity_label.set_markup(
-                '<span foreground="#ff6a4a">Integrity: FAIL — '
+                f'<span foreground="{_RED}">Integrity: FAIL — '
                 f'{GLib.markup_escape_text(str(integrity_detail))}</span>'
             )
         else:

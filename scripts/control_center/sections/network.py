@@ -53,10 +53,7 @@ from ..helpers.background import Poller, run_async  # noqa: E402
 from . import net_picture as NPIC  # noqa: E402  (DEC-PHASE13-086: the This network picture)
 
 _POLL_MS = 2000
-_DIM = "#9aa0a6"
-_GREEN = "#34ff9e"
-_AMBER = "#ffb15c"
-_RED = "#ff6a50"
+from ..helpers.palette import AMBER as _AMBER, DIM as _DIM, GREEN as _GREEN, RED as _RED  # noqa: E402
 
 
 def _esc(text: object) -> str:
