@@ -46,6 +46,24 @@ from __future__ import annotations
 #   Workbench mirrors them read-only, so DEC-PHASE13-049's rule for the loopback
 #   page is unchanged.
 
+# @decision DEC-PHASE13-102
+# @title The drawer has one way in per job: no second Workbench button, a
+#   public way to open it at Threat posture, and a scrim the Cockpit lays under it
+# @status accepted
+# @date 2026-11-29
+# @category UX
+# @rationale UI/UX review F19 (P3): the drawer covered 380 px of the current
+#   tab with nothing marking it as a layer, Esc toggled fullscreen instead of
+#   closing it, and its "Open the Workbench" button duplicated the header's.
+#   The duplicate is gone. build_scrim() gives the Cockpit a dim layer that
+#   closes the drawer on a click; focus_posture() scrolls the drawer to
+#   Threat posture and focuses the requested tier, for the header's tier pill
+#   (F5). The key handler, the overlay and the drawer's open state are
+#   orionx-cockpit's (Cockpit.show_settings), so Esc and the scrim's wiring
+#   are made there; this module provides the parts and changes no state of
+#   the Cockpit's. Engine classes are shown in plain words, the engine id in
+#   the tooltip (F17).
+
 import subprocess
 import sys
 import time
@@ -86,7 +104,8 @@ _TIERS = [
     ("1", P.TIER_LABEL["1"],
      "IDS-style detection (Suricata + rules) with Nebula contextualising alerts."),
     ("2", P.TIER_LABEL["2"],
-     "Canaries / honeytokens / tarpits. Explicit opt-in (DEC-PHASE9-008)."),
+     "Decoy listeners, canary files and tarpits on this deck, on top of Tier 1. "
+     "Asks first: the decoys answer anyone who can reach this deck."),
 ]
 
 
@@ -143,15 +162,13 @@ class SettingsDrawer:
         title.get_style_context().add_class(style.PANEL_TITLE)
         title.set_halign(Gtk.Align.START)
         self.box.pack_start(title, False, False, 0)
+        # F19: the "Open the Workbench" button that stood here duplicated the
+        # header's Workbench button, which is on every tab.
         self.box.pack_start(_label(
             "What this deck enforces, sounds and shows, and what its engine may do on its "
-            "own. Optional tools are on the Orion Tools tab."), False, False, 0)
-        wb = Gtk.Button(label="Open the Workbench")
-        wb.get_style_context().add_class("orionx-tool")
-        wb.set_halign(Gtk.Align.START)
-        wb.set_tooltip_text("orionx-osint: the analyst's toolbox; its Engine cards mirror this drawer's Engine group")
-        wb.connect("clicked", lambda _b: ux.launch_detached(["orionx-osint"], friendly="the Workbench"))
-        self.box.pack_start(wb, False, False, 2)
+            "own. Optional tools are on the Orion Tools tab. F2 closes this drawer."),
+            False, False, 0)
+        self.scroller: Gtk.ScrolledWindow | None = None   # set by build_drawer()
         self._build_posture()
         self._build_engine()
         self._build_rain()
@@ -174,7 +191,8 @@ class SettingsDrawer:
     # ----------------------------------------------------------------- posture
     def _build_posture(self) -> None:
         self._sep()
-        self.box.pack_start(style.heading("<b>Threat posture</b>"), False, False, 2)
+        self._posture_heading = style.heading("<b>Threat posture</b>")
+        self.box.pack_start(self._posture_heading, False, False, 2)
         current = P.load_request()
         self._requested = current
         try:
@@ -212,15 +230,50 @@ class SettingsDrawer:
             ux.notify(v["text"], v["level"])
         return True
 
+    def focus_posture(self) -> None:
+        """Show the Threat posture group at the top of the drawer and focus its
+        selected tier (F5: the header's tier pill opens the drawer here).
+
+        The caller opens the drawer first (Cockpit.show_settings(True)); this
+        only scrolls and focuses, once GTK has allocated the drawer."""
+        tries = {"n": 0}
+
+        def _go() -> bool:
+            tries["n"] += 1
+            if not self._posture_heading.get_mapped() and tries["n"] < 20:
+                return True              # the drawer is still sliding out; try again in 50 ms
+            if self.scroller is not None:
+                alloc = self._posture_heading.get_allocation()
+                adj = self.scroller.get_vadjustment()
+                adj.set_value(max(adj.get_lower(), min(alloc.y - 8, adj.get_upper() - adj.get_page_size())))
+            self._radios[self._requested].grab_focus()
+            return False
+        GLib.timeout_add(50, _go)
+
+    def _revert_tier(self) -> None:
+        """Put the radio back on the tier actually requested; writes nothing."""
+        self._reverting = True
+        self._radios[self._requested].set_active(True)
+        self._reverting = False
+
+    def confirm_tier(self, tier_id: str, text: str) -> bool:
+        """Overridable in tests; asks before a tier that changes what the deck exposes or detects."""
+        return self._confirm(text)
+
     def _on_tier_toggled(self, rb: Gtk.RadioButton, tier_id: str) -> None:
-        if not rb.get_active() or self._reverting:
+        if not rb.get_active() or self._reverting or tier_id == self._requested:
+            return
+        # DEC-PHASE13-097: Tier 2 and Tier 0 ask first, whatever moved the
+        # radio (a click, an arrow key, Space). Cancel writes nothing.
+        question = P.tier_confirm(tier_id, P.up_ifaces())
+        if question and not self.confirm_tier(tier_id, question):
+            self._revert_tier()
+            ux.notify(f"Threat posture unchanged: still {P.TIER_LABEL[self._requested]}", ux.LEVEL_INFO)
             return
         ok, err = P.request_tier(tier_id)
         if not ok:
             # The request never reached postured: say so and put the control back.
-            self._reverting = True
-            self._radios[self._requested].set_active(True)
-            self._reverting = False
+            self._revert_tier()
             ux.notify(f"✗ Threat posture NOT changed — could not write {err}", ux.LEVEL_ERROR)
             return
         self._requested, self._requested_at, self._announced = tier_id, time.time(), False
@@ -362,9 +415,13 @@ class SettingsDrawer:
         self._consent_level: dict[str, str] = {}
         self._engine_quiet = False
         st = EV.engine_state()
+        self._consent_label: dict[str, str] = {}
         for row, cls in enumerate(st["autonomy"]["classes"]):
-            name = _label(cls["id"])
-            name.set_tooltip_text(cls["summary"])
+            # F17: plain words on screen; the engine's id is in the tooltip,
+            # where the operator finds it for `orionx-heal autonomy <class>`.
+            self._consent_label[cls["id"]] = cls.get("label") or cls["id"]
+            name = _label(self._consent_label[cls["id"]])
+            name.set_tooltip_text(f"{cls['summary']}\n\nclass: {cls['id']}")
             name.set_hexpand(True)
             combo = Gtk.ComboBoxText()
             for lvl in st["autonomy"]["levels"]:
@@ -438,17 +495,20 @@ class SettingsDrawer:
 
         def _done(res, err) -> None:
             rc, tail = res if err is None else (None, [str(err)])
+            what = self._consent_label.get(cls, cls)
             if rc == 0:
-                ux.notify(f"✓ auto-healing: {cls} {old} → {new}", ux.LEVEL_OK)
+                ux.notify(f"✓ auto-healing: {what}: {old} → {new}", ux.LEVEL_OK)
             else:
-                ux.notify(f"✗ auto-healing consent NOT changed ({cls}): {tail[0][:120]}", ux.LEVEL_ERROR)
+                ux.notify(f"✗ auto-healing consent NOT changed ({what}): {tail[0][:120]}", ux.LEVEL_ERROR)
             self._refresh_engine()
 
         run_async(_work, _done)
 
     def confirm_autonomous(self, cls: str) -> bool:
         """Overridable in tests; asks before a class may act without the operator."""
-        return self._confirm(f"Let auto-healing run {cls} WITHOUT asking?\n\nAutonomous actions happen as soon "
+        what = self._consent_label.get(cls, cls)
+        return self._confirm(f"Let auto-healing {what[:1].lower() + what[1:]} WITHOUT asking?\n\n"
+                             "Autonomous actions happen as soon "
                              "as the engine decides; every one is logged and announced, and can be undone.")
 
     def _on_warm_now(self, _btn) -> None:
@@ -533,6 +593,7 @@ def build_drawer() -> tuple[Gtk.Revealer, SettingsDrawer, Gtk.ScrolledWindow]:
     """(revealer, drawer, scroller): the drawer page in a vertical-only scroller, hidden."""
     drawer = SettingsDrawer()
     scrolled = Gtk.ScrolledWindow()
+    drawer.scroller = scrolled
     scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     scrolled.set_size_request(WIDTH, -1)
     scrolled.add(drawer.box)
@@ -542,3 +603,29 @@ def build_drawer() -> tuple[Gtk.Revealer, SettingsDrawer, Gtk.ScrolledWindow]:
     rev.add(scrolled)
     rev.set_reveal_child(False)
     return rev, drawer, scrolled
+
+
+SCRIM_ALPHA = 0.45     # how much of the tab behind an open drawer is dimmed
+
+
+def build_scrim(on_close) -> Gtk.EventBox:
+    """A dim layer for the Cockpit to lay under the open drawer (UI/UX review F19).
+
+    The drawer covers WIDTH px of the current tab with nothing marking it as
+    a layer above the tab; a scrim says "this is on top; click outside to
+    close". The Cockpit owns the overlay and the drawer's one state (its
+    Settings button), so it adds this to its Gtk.Overlay before the drawer's
+    revealer, shows it while the drawer is out, and passes a callback that
+    closes the drawer. A click on the scrim calls `on_close()` and is not
+    passed to the tab underneath. Hidden until shown; show_all() skips it."""
+    eb = Gtk.EventBox()
+    eb.set_visible_window(False)      # painted by _draw below, so the alpha blends over the tab
+
+    def _draw(_w, cr) -> bool:
+        cr.set_source_rgba(0.0, 0.0, 0.0, SCRIM_ALPHA)
+        cr.paint()
+        return False
+    eb.connect("draw", _draw)
+    eb.connect("button-press-event", lambda *_a: (on_close(), True)[1])
+    eb.set_no_show_all(True)
+    return eb

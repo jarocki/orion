@@ -47,7 +47,7 @@ def engine_state(wants: Path | None = None, log: Path | None = None) -> dict:
     wants = wants or WARMUP_WANTS
     log = log or WARMUP_LOG
     levels = healing_lib.load_autonomy()
-    classes = [{"id": p.name, "summary": p.summary,
+    classes = [{"id": p.name, "label": p.label or p.name, "summary": p.summary,
                 "level": healing_lib.level_for(levels, p.name), "set": p.name in levels}
                for p in healing_lib.REGISTRY]
     try:
