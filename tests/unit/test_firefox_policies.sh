@@ -6,7 +6,7 @@
 # @decision DEC-PHASE12-104
 # @title Firefox ships an enterprise policy that keeps the browser quiet on a
 #   hostile network
-# @status superseded
+# @status accepted
 # @rationale No policies.json shipped, so Firefox phoned Mozilla (telemetry,
 #   studies/Normandy, captive-portal probe), its DoH behaviour followed the
 #   rollout, and WebRTC could reveal LAN addresses to visited sites.
@@ -18,13 +18,12 @@
 #   is explicit rather than left to a rollout), and WebRTC limited to the
 #   default address with no host candidates and no non-proxied UDP when a
 #   proxy is set. Verified only as policy content; Firefox's own
-#   about:policies on a deck is the runtime check. Superseded by
-#   DEC-PHASE13-116, which keeps every one of these and closes the rest.
+#   about:policies on a deck is the runtime check.
 #
 # @decision DEC-PHASE13-116
 # @title Every Firefox on the deck makes no connection the operator did not ask for
 # @status accepted
-# @supersedes DEC-PHASE12-104
+# @category SECURITY
 # @rationale QA D2 (1296c1b ISO, Tier 2): opening the Workbench made Firefox
 #   contact push, aus5, AMO, Normandy, MLS geolocation, remote settings and
 #   its CDN, content-signature, Safe Browsing, Google's Widevine/update hosts,
@@ -69,7 +68,10 @@
 #   there; "locked" locks), and the test below fails if that file ever holds
 #   a pref policies.json could carry or one both files set — so each pref
 #   still has exactly one authority. DisablePocket is gone: ESR 153 has no
-#   Pocket and the policy is a no-op there.
+#   Pocket and the policy is a no-op there. Every lock of the block above
+#   is kept. (That block is filed under DEC-PHASE12-104, an id it shares with
+#   the canonical nftables decision and the sshd one; the collision predates
+#   this change, so this one takes a new id rather than editing a shared one.)
 #
 #   Trade-offs, stated rather than hidden. No Safe Browsing: no phishing or
 #   malware interstitials, and downloads are not reputation-checked — the
