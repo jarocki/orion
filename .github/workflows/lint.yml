@@ -36,3 +36,14 @@ jobs:
 
       - name: Unit tests
         run: make test-unit
+
+      - name: Sudoers drop-in under Debian sudo
+        # DEC-PHASE13-123: the operator's sudoers drop-in must pass visudo from
+        # the sudo the image ships (Debian trixie classic sudo), not the
+        # runner's sudo-rs, which test_operator_sudoers.sh skips on.
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src debian:trixie-slim bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends sudo python3 >/dev/null
+            visudo -V | head -1
+            bash tests/unit/test_operator_sudoers.sh'

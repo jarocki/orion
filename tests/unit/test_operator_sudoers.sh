@@ -42,6 +42,19 @@ mkdir -p "$REPO_ROOT/tmp"
 WORK="$(mktemp -d "$REPO_ROOT/tmp/operator-sudoers.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
+# The drop-in targets the image's sudo: Debian trixie's classic sudo 1.9.16
+# (regex arguments and per-command runcwd need classic sudo >= 1.9.10).
+# sudo-rs, which ubuntu-26.04 CI runners ship, rejects that syntax, so a
+# sudo-rs visudo would make this suite test the wrong sudo. On such a host the
+# suite skips as a whole and says so; lint.yml runs it again inside
+# debian:trixie-slim with Debian's own sudo, which is the check that counts.
+if command -v visudo >/dev/null 2>&1 \
+    && ! visudo -V 2>/dev/null | head -1 | grep -qi '^visudo version 1\.'; then
+    printf "  ${YELLOW}SKIP${NC}: whole suite -- visudo here is not classic sudo (%s); run in debian:trixie (lint.yml step 'Sudoers drop-in under Debian sudo')\n" \
+        "$(visudo -V 2>/dev/null | head -1)"
+    exit 0
+fi
+
 HAVE_VISUDO=0
 command -v visudo >/dev/null 2>&1 && HAVE_VISUDO=1
 
