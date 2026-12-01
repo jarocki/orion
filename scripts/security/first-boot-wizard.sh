@@ -82,6 +82,14 @@ CMDLINE_FILE="${ORIONX_CMDLINE_FILE:-/proc/cmdline}"
 # 1080-policykit); an account rename must repoint them (DEC-PHASE12-106).
 SUDOERS_LIVE="${ORIONX_SUDOERS_LIVE:-/etc/sudoers.d/live}"
 POLKIT_LIVE="${ORIONX_POLKIT_LIVE:-/usr/share/polkit-1/rules.d/sudo_on_live.rules}"
+# DEC-PHASE13-123: once the wizard has set the operator's password, sudo asks
+# for it except for the Orion-X commands in this drop-in. The template ships
+# beside this script (/opt/orionx/scripts/security). Overridable for tests.
+SUDOERS_OPERATOR="${ORIONX_SUDOERS_OPERATOR:-/etc/sudoers.d/zz-orionx-operator}"
+SUDOERS_TEMPLATE="${ORIONX_SUDOERS_TEMPLATE:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/orionx-operator.sudoers.in}"
+SUDOERS_MAIN="${ORIONX_SUDOERS_MAIN:-/etc/sudoers}"
+PASSWORD_SET=0         # 1 once chpasswd succeeded in this run
+SUDO_POLICY=""         # what the summary reports: restricted | open
 WIFI_KEYFILE_DIR="${ORIONX_NM_CONN_DIR:-/etc/NetworkManager/system-connections}"
 # DEC-PHASE13-099: every LightDM file that can name the autologin account.
 # live-config's 0085-lightdm writes autologin-user=<live user> into the main
@@ -384,6 +392,7 @@ step_set_user_credentials() {
         read_answer p2 -s
         if [[ "$p1" == "$p2" ]]; then
             if printf '%s:%s\n' "$PRIMARY_USER" "$p1" | chpasswd 2>/dev/null; then
+                PASSWORD_SET=1
                 log_info "Password set for '$PRIMARY_USER'"
             else
                 log_warn "Could not set password for '$PRIMARY_USER'"
@@ -429,6 +438,11 @@ _repoint_privileges() {
             log_info "sudo grant moved from '$old' to '$new' ($SUDOERS_LIVE)"
         fi
     fi
+    # An earlier run restricted sudo (DEC-PHASE13-123): the drop-in names the
+    # old account, so render it again for the new one.
+    if [[ -f "$SUDOERS_OPERATOR" ]]; then
+        _install_operator_sudoers "$(_operator_name)" || true
+    fi
     if [[ -f "$POLKIT_LIVE" ]]; then
         tmp="$(mktemp "${POLKIT_LIVE}.XXXXXX")"
         sed "s/\"${old}\"/\"${new}\"/g" "$POLKIT_LIVE" > "$tmp"
@@ -436,6 +450,165 @@ _repoint_privileges() {
         mv -f "$tmp" "$POLKIT_LIVE"
         log_info "polkit grant moved from '$old' to '$new' ($POLKIT_LIVE)"
     fi
+}
+
+# ---------------------------------------------------------------------------
+# Step 2b': once the operator has a password, sudo asks for it
+#
+# @decision DEC-PHASE13-123
+# @title After the wizard sets a password, sudo asks for it except for a
+#   reviewed list of Orion-X commands, and polkit stops approving everything
+# @status accepted
+# @date 2026-11-30
+# @category SECURITY
+# @rationale Owner decision on #203: "After the wizard sets a password:
+#   NOPASSWD only for a named command list. Known Orion-X actions stay
+#   prompt-free; arbitrary root needs the password." live-config gives the
+#   live user `NOPASSWD: ALL` (/etc/sudoers.d/live, 0040-sudo) and a polkit
+#   rule that returns YES for every action of that user in an active local
+#   session (sudo_on_live.rules, 1080-policykit), so anything running as the
+#   operator was root without asking.
+#   When chpasswd succeeds, and only then, the wizard renders
+#   orionx-operator.sudoers.in (beside this script) for the uid-1000 account's
+#   current name (DEC-PHASE13-076, never a hard-coded name), checks it with
+#   `visudo -cf`, moves it atomically into /etc/sudoers.d/zz-orionx-operator
+#   (0440 root:root), then checks the whole configuration with `visudo -c`
+#   and removes the file again if that fails. No visudo, no install: an
+#   unchecked sudoers file can lock everyone out of sudo. The file sorts after
+#   "live" and sudo applies the LAST matching rule, so its
+#   `<op> ALL=(ALL:ALL) ALL` overrides live's NOPASSWD: ALL and its NOPASSWD
+#   line for the reviewed alias overrides that in turn. live's file is not
+#   edited: 0040-sudo appends its line again whenever its marker
+#   (/var/lib/live/config/sudo) is missing, and the later file wins anyway.
+#   The allowlist, why each entry is safe without a password and what was
+#   left off, is in the template, next to the entries.
+#   polkit: without the second half, `pkexec /bin/sh` stayed root without a
+#   password and the decision would be cosmetic. polkit has no "fall through
+#   to the defaults" result, so a rule of ours placed before live-config's
+#   could only swap its YES for one fixed answer to every action; the wizard
+#   replaces that file's content with a comment instead. polkit's own defaults then
+#   apply: desktop actions an active session may take stay prompt-free, and
+#   an administrator prompt takes the operator's password (group sudo). The
+#   Cockpit's optional-tool action asks once per ~5 minutes as
+#   DEC-PHASE13-058 intended. 1080-policykit rewrites the file only when its
+#   marker is missing, which is the same /var that holds this wizard's
+#   completion flag, so the wizard runs again on that boot too.
+#   No password set (left blank, mismatched, chpasswd failed, the no-questions
+#   boot, --non-interactive): nothing changes and the summary and the journal
+#   say that sudo stays password-free. A drop-in from an earlier run (a
+#   persistent stick) is kept, and an account rename renders it again for the
+#   new name.
+# ---------------------------------------------------------------------------
+
+_operator_name() {
+    getent passwd "$OPERATOR_UID" 2>/dev/null | cut -d: -f1
+}
+
+_journal() {  # _journal PRIORITY MESSAGE
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "logger -t orionx-first-boot -p user.$1 $2"
+    else
+        logger -t orionx-first-boot -p "user.$1" "$2" 2>/dev/null || true
+    fi
+}
+
+# Render the template for USER, check it, install it. 0 = installed.
+_install_operator_sudoers() {
+    local user="$1" tmp
+    if [[ ! "$user" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+        log_warn "No usable operator name ('$user') - sudo restriction not installed"
+        return 1
+    fi
+    if [[ ! -r "$SUDOERS_TEMPLATE" ]]; then
+        log_warn "sudo restriction not installed: template $SUDOERS_TEMPLATE is missing"
+        return 1
+    fi
+    if ! command -v visudo >/dev/null 2>&1; then
+        log_warn "sudo restriction not installed: visudo is missing, so it cannot be checked"
+        return 1
+    fi
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "render $SUDOERS_TEMPLATE for '$user', visudo -cf, install 0440 root:root as $SUDOERS_OPERATOR"
+        return 0
+    fi
+    # A name with a '.' is skipped by sudo's includedir, so the half-written
+    # file is never read.
+    tmp="$(mktemp "$(dirname "$SUDOERS_OPERATOR")/.orionx-operator.XXXXXX" 2>/dev/null)" || {
+        log_warn "sudo restriction not installed: cannot write in $(dirname "$SUDOERS_OPERATOR")"; return 1; }
+    if ! sed "s/@OPERATOR@/${user}/g" "$SUDOERS_TEMPLATE" > "$tmp" || ! chmod 0440 "$tmp" ||
+       { [[ "${EUID:-$(id -u)}" -eq 0 ]] && ! chown 0:0 "$tmp"; }; then
+        rm -f "$tmp"
+        log_warn "sudo restriction not installed: could not prepare $tmp"
+        return 1
+    fi
+    if ! visudo -cf "$tmp" >/dev/null 2>&1; then
+        rm -f "$tmp"
+        log_warn "sudo restriction for '$user' failed visudo -cf - not installed; sudo stays password-free"
+        return 1
+    fi
+    mv -f "$tmp" "$SUDOERS_OPERATOR"
+    if [[ -r "$SUDOERS_MAIN" ]] && ! visudo -c -q -f "$SUDOERS_MAIN" >/dev/null 2>&1; then
+        rm -f "$SUDOERS_OPERATOR"
+        log_warn "sudo configuration did not check with $SUDOERS_OPERATOR in place - removed it; sudo stays password-free"
+        return 1
+    fi
+    log_info "sudo for '$user': password required except the Orion-X commands in $SUDOERS_OPERATOR (sudo -l lists them)"
+    return 0
+}
+
+# Replace live-config's approve-everything polkit rule with a comment.
+_neutralize_polkit_live() {
+    local tmp
+    [[ -f "$POLKIT_LIVE" ]] || return 0
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "replace $POLKIT_LIVE with a comment (polkit defaults apply)"
+        return 0
+    fi
+    tmp="$(mktemp "${POLKIT_LIVE}.XXXXXX" 2>/dev/null)" || return 1
+    if printf '%s\n' \
+        "// live-config's rule here (1080-policykit) approved every polkit action of" \
+        "// the live user without a prompt. The Orion-X first-boot wizard replaced it" \
+        "// with this comment when it set the operator's password (DEC-PHASE13-123):" \
+        "// polkit's own defaults apply, and an administrator prompt takes the" \
+        "// operator's password." > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$POLKIT_LIVE"; then
+        log_info "polkit: desktop privilege requests use polkit's defaults now ($POLKIT_LIVE)"
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+step_restrict_sudo() {
+    local op msg
+    if [[ "$PASSWORD_SET" -ne 1 ]]; then
+        if [[ -f "$SUDOERS_OPERATOR" ]]; then
+            SUDO_POLICY="restricted"
+            log_info "sudo asks for the password except for the Orion-X commands in $SUDOERS_OPERATOR (set by an earlier run)"
+        else
+            SUDO_POLICY="open"
+            msg="No new password was set, so sudo stays password-free for '$PRIMARY_USER' (live-config's NOPASSWD rule) and polkit approves its requests. Setting a password in this wizard restricts both."
+            log_info "$msg"
+            _journal notice "$msg"
+        fi
+        return 0
+    fi
+    op="$(_operator_name)"
+    if [[ -z "$op" || "$op" != "$PRIMARY_USER" ]]; then
+        SUDO_POLICY="open"
+        log_warn "sudo stays password-free: the password was set for '$PRIMARY_USER', but the operator (uid $OPERATOR_UID) is '${op:-nobody}'"
+        _journal warning "sudo stays password-free: the password was set for '$PRIMARY_USER', but the operator (uid $OPERATOR_UID) is '${op:-nobody}'"
+        return 0
+    fi
+    if ! _install_operator_sudoers "$op"; then
+        SUDO_POLICY="open"
+        _journal warning "sudo stays password-free for '$op': the restriction could not be installed (see the wizard's warnings)"
+        return 0
+    fi
+    SUDO_POLICY="restricted"
+    if ! _neutralize_polkit_live; then
+        log_warn "polkit still approves every request of '$op' without a password: could not rewrite $POLKIT_LIVE"
+    fi
+    _journal notice "sudo for '$op' now asks for the password except for the Orion-X commands in $SUDOERS_OPERATOR (DEC-PHASE13-123)"
 }
 
 # ---------------------------------------------------------------------------
@@ -879,6 +1052,7 @@ print_summary() {
 
   Hostname:        $hostname_display
   Account:         $PRIMARY_USER
+  sudo:            $(if [[ "$SUDO_POLICY" == "restricted" ]]; then echo "asks for the password, except listed Orion-X commands (sudo -l)"; else echo "no password asked (live-config default; a password set in this wizard restricts it)"; fi)
   Timezone:        ${APPLIED_TIMEZONE:-unchanged}
   Hardware clock:  $(if [[ "${APPLIED_RTC_LOCAL:-0}" -eq 1 ]]; then echo "local time (Windows dual-boot)"; else echo "UTC"; fi)
   Network time:    $(if [[ "${APPLIED_NTP:-0}" -eq 1 ]]; then echo "on (systemd-timesyncd)"; else echo "off (sudo timedatectl set-ntp true)"; fi)
@@ -1167,6 +1341,7 @@ main() {
     # Operator onboarding first (hostname → account → Wi-Fi), then node provisioning.
     step_set_hostname
     step_set_user_credentials
+    step_restrict_sudo
     step_setup_wifi
     step_set_clock
     step_set_matrix_creds

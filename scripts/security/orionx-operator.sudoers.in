@@ -1,0 +1,96 @@
+# /etc/sudoers.d/zz-orionx-operator: rendered from
+# /opt/orionx/scripts/security/orionx-operator.sudoers.in by the first-boot
+# wizard after it sets the operator's password (DEC-PHASE13-123, the decision
+# block in first-boot-wizard.sh). The wizard replaces the operator placeholder
+# with the CURRENT name of the uid-1000 account (DEC-PHASE13-076), checks the
+# result with `visudo -cf`, and moves it into place 0440 root:root.
+#
+# Why this file wins over live-config's /etc/sudoers.d/live
+# ("<user> ALL=(ALL) NOPASSWD: ALL"): sudo reads /etc/sudoers.d in lexical
+# order (files whose name contains '.' or ends in '~' are skipped) and, when
+# several rules match, the LAST one applies. "zz-orionx-operator" sorts after
+# "live", so for the operator:
+#   1. the ALL line below overrides live's NOPASSWD: ALL: every command needs
+#      the operator's password;
+#   2. the NOPASSWD line after it overrides (1) for the listed commands only.
+# The live file is left alone on purpose: if live-config's 0040-sudo runs
+# again (it only appends when its marker is gone), this file still wins.
+#
+# What may go on the list (review each entry before adding one):
+#   - an Orion-X command, by the /usr/bin path `sudo NAME` resolves to under
+#     secure_path (sudo matches the basename and the canonical directory, and
+#     the target through stat, so the /usr/bin symlink is the right name);
+#   - never an interpreter, a shell, an editor, a pager, a package manager,
+#     systemctl, or anything that writes a file it is given or runs code it
+#     is given;
+#   - arguments pinned: a literal list, "" for none, or a ^...$ regular
+#     expression (sudo >= 1.9.10; Debian 13 ships 1.9.16) that cannot express
+#     a path, an option the review did not cover, or a second word.
+# The environment is sudo's default: env_reset with secure_path (Debian's
+# /etc/sudoers). Nothing here sets SETENV or !env_reset, so `sudo VAR=x cmd`
+# is refused for these commands and HOME is root's. runcwd=/ starts every
+# listed command in /, so nothing the operator can write (a json.py or
+# yara.py beside a `python3 -c`, a .git directory) is ever in the
+# working directory of a root process started without a password.
+#
+# Reviewed 2026-11-30 (the scripts under /opt/orionx/scripts are root-owned
+# and 0755, DEC-PHASE12-108):
+#   orionx-mesh join|status|peers|leave|candidates [list]|psk status
+#       Subcommands with no further arguments. Left off: `--config FILE`
+#       (reads a file the caller chooses), `psk generate FILE` (creates a file
+#       anywhere as root), `psk install FILE` (reads one), `candidates approve`
+#       (a trust decision: admitting a peer asks for the password).
+#   orionx-capture start|stop IFACE, status, list
+#       IFACE is one interface-name word; the tool also refuses anything that
+#       is not an interface name. Left off: --dir/--state-dir/--to (paths
+#       written as root) and `export`: it copies into ~/Captures as root and
+#       chowns the directory, so a symlinked ~/Captures would be followed.
+#   orionx-diag [--json] [--verbose] [--category NAME]
+#       Read-only self-check. Lower-case words and dashes only; the tool
+#       rejects unknown options and checks NAME against its fixed list.
+#   orionx-freshen-intel [--status], orionx-freshen-yara, orionx-freshen-suricata
+#       Fixed sources, fixed root-owned destinations; no arguments (intel's
+#       --status reads only). Their ORIONX_* path overrides come from the
+#       environment, which sudo resets.
+#   orionx-heal status|verify|pending|list|log, confirm|deny|undo ID
+#       ID is the 12-hex-digit action handle; confirm runs only an action the
+#       engine already parked. Left off: `run PLAYBOOK --target X` (any
+#       target), `renew --ttl`, `autonomy`, and the global --state-dir.
+# Not listed, so they ask for the password: orionx-wizard (accounts and
+# passwords); orionx-optional, setup-matrix.sh and setup-wireguard.sh (install
+# software or services); run-lynis.sh (it writes its profile and report as
+# root under /var/log/orionx, which is 1777, so the operator could create the
+# lynis directory first and plant symlinks in it); nmcli, systemctl, apt and
+# every generic tool.
+
+Cmnd_Alias ORIONX_OPERATOR_NOPASSWD = \
+    /usr/bin/orionx-mesh join, \
+    /usr/bin/orionx-mesh status, \
+    /usr/bin/orionx-mesh peers, \
+    /usr/bin/orionx-mesh leave, \
+    /usr/bin/orionx-mesh candidates, \
+    /usr/bin/orionx-mesh candidates list, \
+    /usr/bin/orionx-mesh psk status, \
+    /usr/bin/orionx-capture ^start [A-Za-z0-9][A-Za-z0-9_.@-]*$, \
+    /usr/bin/orionx-capture ^stop [A-Za-z0-9][A-Za-z0-9_.@-]*$, \
+    /usr/bin/orionx-capture status, \
+    /usr/bin/orionx-capture list, \
+    /usr/bin/orionx-diag "", \
+    /usr/bin/orionx-diag ^[a-z -]*$, \
+    /usr/bin/orionx-freshen-intel "", \
+    /usr/bin/orionx-freshen-intel --status, \
+    /usr/bin/orionx-freshen-yara "", \
+    /usr/bin/orionx-freshen-suricata "", \
+    /usr/bin/orionx-heal status, \
+    /usr/bin/orionx-heal verify, \
+    /usr/bin/orionx-heal pending, \
+    /usr/bin/orionx-heal list, \
+    /usr/bin/orionx-heal log, \
+    /usr/bin/orionx-heal ^confirm [0-9a-f]*$, \
+    /usr/bin/orionx-heal ^deny [0-9a-f]*$, \
+    /usr/bin/orionx-heal ^undo [0-9a-f]*$
+
+Defaults!ORIONX_OPERATOR_NOPASSWD runcwd=/
+
+@OPERATOR@ ALL=(ALL:ALL) ALL
+@OPERATOR@ ALL=(root) NOPASSWD: ORIONX_OPERATOR_NOPASSWD
