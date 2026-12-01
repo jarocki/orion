@@ -289,12 +289,15 @@ step_set_hostname() {
             # `|| true` is load-bearing: under set -euo pipefail an empty grep
             # result would otherwise kill the wizard mid-step (no /sys on
             # non-Linux test hosts; only-lo systems on real hardware).
+            # sha1sum (coreutils) rather than shasum (perl): the same SHA-1,
+            # so the same 8 hex digits and the same hostname as before, without
+            # depending on perl being installed (debian:trixie-slim has none).
             local _mac
             _mac="$(cat /sys/class/net/*/address 2>/dev/null | grep -v '^00:00:00:00:00:00$' | head -1 || true)"
             if [[ -n "$_mac" ]]; then
-                hostname="orionx-$(printf '%s' "$_mac" | shasum | cut -c1-8)"
+                hostname="orionx-$(printf '%s' "$_mac" | sha1sum | cut -c1-8)"
             else
-                hostname="orionx-$(date +%s | shasum | cut -c1-8)"
+                hostname="orionx-$(date +%s | sha1sum | cut -c1-8)"
             fi
         else
             wizard_screen "Hostname"
