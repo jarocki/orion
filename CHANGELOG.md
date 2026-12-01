@@ -235,6 +235,15 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   mislabelled as Apache-2.0, without its licence files; each of those
   releases gets a licence note (DEC-PHASE13-121). v3.5.0 replaces the model
   with an Apache-2.0 one (#227).
+- **The default boot entry wrote to the computer's own disks (#223,
+  DEC-PHASE13-122).** The default, "no questions" and "failsafe" entries asked
+  for persistence without saying where to look, so live-boot mounted every
+  partition of the computer read-write while searching, which changed ext4
+  mount counts and mount times (and can replay a journal or set a FAT dirty
+  bit). Every persistence entry now carries `persistence-storage=filesystem`:
+  live-boot reads partition labels and mounts only a partition labelled
+  `persistence`. The QEMU gate now boots with a clean ext4 disk attached and
+  fails if its superblock or contents changed.
 - **The "encrypted persistence" entry booted amnesic without a word
   (DEC-PHASE13-104).** live-boot needs cryptsetup, its askpass and dm-crypt in
   the initramfs and silently drops the request without them; the image had no

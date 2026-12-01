@@ -3906,6 +3906,20 @@ else
     fail "46i: udisks hide rule shipped" "rule or helper missing / not executable in the squashfs"
 fi
 
+# 46j (DEC-PHASE13-122, #223): every shipped kernel line that asks for
+# persistence restricts live-boot to labelled partitions. Without
+# persistence-storage=filesystem, live-boot mounts the computer's own disks
+# read-write while probing for a persistence file.
+_46_p=0; _46_pfs=0; _46_bad=""
+while IFS= read -r _l; do
+    [[ " $_l " == *" persistence "* ]] || continue
+    _46_p=$((_46_p + 1))
+    if [[ " $_l " == *" persistence-storage=filesystem "* ]]; then _46_pfs=$((_46_pfs + 1)); else _46_bad="$_46_bad [$_l]"; fi
+done < <(sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p' "$ISO_GRUB_CFG" 2>/dev/null; sed -n 's/^[[:space:]]*append //p' "$ISO_ISOLINUX_CFG" 2>/dev/null)
+[[ "$_46_p" -gt 0 && "$_46_p" -eq "$_46_pfs" ]] \
+    && pass "46j: every shipped persistence entry carries persistence-storage=filesystem ($_46_pfs lines): no host disk is mounted to look for a persistence file" \
+    || fail "46j: persistence-storage=filesystem on every persistence entry (#223)" "$_46_pfs of $_46_p;${_46_bad:0:300}"
+
 # ===========================================================================
 # Summary
 # ===========================================================================

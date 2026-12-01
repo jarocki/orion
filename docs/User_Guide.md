@@ -307,7 +307,7 @@ Both menus list the same five entries:
 | **Orion-X Live (no questions)** | Like the default, but the first-boot wizard takes every default without asking (`orionx.wizard=0`). |
 | **Orion-X Live (failsafe)** | Minimal drivers and no splash, for hardware that will not boot otherwise. |
 
-None of the persistence entries creates a persistence volume; that is a one-time manual step (*Persistence Options*, below).
+None of the persistence entries creates a persistence volume; that is a one-time manual step (*Persistence Options*, below). They find a volume by reading partition labels and mount only a partition labelled `persistence`; they never mount the computer's own disks to search for one.
 
 After you choose an entry, the Plymouth **"Orion-X Phoenix"** splash is shown while the kernel and live system start. On the very first boot the splash is followed by the first-boot wizard on the console (next section); when it finishes, the desktop opens **already logged in** as the primary account. On later boots (persistence) the system goes straight to the desktop. The login screen appears only if you log out (there is no screen lock).
 
@@ -368,6 +368,8 @@ Orion-X runs in one of two ways, and the boot menu entry you pick decides which:
 | **Orion-X Live (amnesic: no persistence)** | amnesic | ignored, amnesic | ignored, amnesic |
 
 The default entry uses an unencrypted volume automatically; that is Debian live-boot's `persistence` option, which the default entry carries. The encrypted entry adds `persistence-encryption=luks`, which tells live-boot to look only for LUKS volumes and ask for the passphrase. The amnesic entry leaves `persistence` off the command line.
+
+Every entry that carries `persistence` also carries `persistence-storage=filesystem`: live-boot identifies the volume by its `persistence` label alone, read with `blkid`, and mounts nothing else. So the amnesic promise above, that nothing is written to the computer's disks, holds whichever entry you boot; with a persistence entry, the only thing written is the persistence volume itself. Before v3.2.0 the default, *no questions* and *failsafe* entries left that option off, and live-boot mounted each of the computer's partitions read-write while searching, which updated their metadata (issue #223).
 
 When a boot runs amnesic, the Cockpit's *survives reboot* line and `orionx-tune status` say so (`survives reboot: NO`).
 

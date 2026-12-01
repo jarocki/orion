@@ -1142,7 +1142,7 @@ generate_bootloader_configs() {
     #   section 3, "Persistence Options"); no tool for it ships in this change.
     # -----------------------------------------------------------------------
     local -a bootappend_tokens=()
-    local bootappend_amnesic="" bootappend_failsafe="" tok has_persistence=0
+    local bootappend_amnesic="" bootappend_failsafe="" tok has_persistence=0 has_fs_storage=0
     read -r -a bootappend_tokens <<< "$bootappend"
     for tok in "${bootappend_tokens[@]}"; do
         # DEC-PHASE13-106: failsafe means no splash. The plymouth initramfs
@@ -1154,12 +1154,28 @@ generate_bootloader_configs() {
             has_persistence=1
             continue
         fi
+        # DEC-PHASE13-122 (#223): persistence-storage= only means something
+        # next to `persistence`, so the amnesic entry drops it too and its
+        # kernel line names no persistence option at all.
+        if [[ "$tok" == persistence-storage=* ]]; then
+            [[ "$tok" == "persistence-storage=filesystem" ]] && has_fs_storage=1
+            continue
+        fi
         bootappend_amnesic="${bootappend_amnesic:+$bootappend_amnesic }$tok"
     done
     if [[ "$has_persistence" -ne 1 ]]; then
         log "ERROR: --bootappend-live has no 'persistence' token"
         log "       The default entry keeps auto-persistence (DEC-PHASE13-081);"
         log "       without it the amnesic entry would duplicate the default."
+        exit 1
+    fi
+    # DEC-PHASE13-122 (#223): without persistence-storage=filesystem, live-boot
+    # defaults to "filesystem,file" and mounts every disk of the computer
+    # read-write looking for a persistence FILE. Refuse to build that menu.
+    if [[ "$has_fs_storage" -ne 1 ]]; then
+        log "ERROR: --bootappend-live carries 'persistence' without 'persistence-storage=filesystem'"
+        log "       live-boot would then mount the computer's own partitions read-write"
+        log "       while probing for a persistence file (issue #223, DEC-PHASE13-122)."
         exit 1
     fi
     local bootappend_encrypted="$bootappend persistence-encryption=luks"
@@ -1208,6 +1224,9 @@ generate_bootloader_configs() {
 #   $bootappend
 # Persistence modes (DEC-PHASE13-081): live-encrypted appends
 #   persistence-encryption=luks; live-amnesic drops the persistence token.
+#   persistence-storage=filesystem (DEC-PHASE13-122, #223): live-boot only
+#   looks for a partition labelled "persistence" and never mounts the
+#   computer's own disks; live-amnesic drops this token as well.
 #
 # timeout: units are 1/10th second. timeout 50 = 5.0 seconds before auto-boot,
 #   long enough to see the themed menu. prompt 0: the 'ui' menu still displays;
@@ -1495,6 +1514,9 @@ fi
 #   persistence-encryption=luks (live-boot then uses only a LUKS volume and
 #   asks for its passphrase); "(amnesic: no persistence)" drops the
 #   persistence token, so no persistence volume is read or written.
+#   persistence-storage=filesystem (DEC-PHASE13-122, #223): live-boot only
+#   looks for a partition labelled "persistence" and never mounts the
+#   computer's own disks; the amnesic entry drops this token as well.
 #
 # set timeout=5: show the menu 5s (lets the operator pick failsafe), then
 #   auto-boot the default. set default=0: boot the first menuentry.

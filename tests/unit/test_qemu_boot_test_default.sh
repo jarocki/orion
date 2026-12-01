@@ -171,6 +171,43 @@ else
     pass "T-OVMF: neither ISO-gating workflow floats on ubuntu-latest"
 fi
 
+# T-WITNESS (DEC-PHASE13-122, #223): the QEMU gate boots with a clean ext4
+# disk attached and fails if the boot changed it. These keep the gate wired.
+_qy="${REPO_ROOT}/.github/workflows/qemu-test.yml"
+_boot_inv="$(awk '/bash scripts\/qemu-boot-test.sh/{f=1} f{print} f&&/OVMF_FLAG}/{exit}' "${_qy}")"
+if grep -q -- '--mode both' <<< "${_boot_inv}" && grep -q -- '--disk-witness' <<< "${_boot_inv}"; then
+    pass "T-WITNESS: qemu-test.yml's BIOS+UEFI boot passes --disk-witness"
+else
+    fail "T-WITNESS: qemu-test.yml's BIOS+UEFI boot must pass --disk-witness (#223); got: ${_boot_inv}"
+fi
+if grep -qE 'apt-get install .*\be2fsprogs\b' "${_qy}"; then
+    pass "T-WITNESS: qemu-test.yml installs e2fsprogs (mkfs.ext4, dumpe2fs)"
+else
+    fail "T-WITNESS: qemu-test.yml must install e2fsprogs for the disk witness"
+fi
+if grep -qF -- '--disk-witness' "${REPO_ROOT}/scripts/release/ci-local.sh"; then
+    pass "T-WITNESS: ci-local.sh mirrors the gate's --disk-witness"
+else
+    fail "T-WITNESS: ci-local.sh must pass --disk-witness like qemu-test.yml"
+fi
+if grep -qF 'if=virtio,media=disk' "${QEMU_SCRIPT}" && grep -qF 'issue #223' "${QEMU_SCRIPT}" \
+   && grep -qE "grep -E '\^\(Filesystem state\|Mount count\|Last mount time\|Last write time\)" "${QEMU_SCRIPT}"; then
+    pass "T-WITNESS: harness attaches the witness as a writable virtio disk and compares mount count / last mount time"
+else
+    fail "T-WITNESS: harness witness attachment or superblock comparison missing"
+fi
+# Behaviour: the witness is read after QEMU exits, so --keep-running with it is refused.
+tmp_repo="$(mktemp -d)"
+mkdir -p "${tmp_repo}/scripts"
+cp "${QEMU_SCRIPT}" "${tmp_repo}/scripts/qemu-boot-test.sh"
+_kr_out="$(bash "${tmp_repo}/scripts/qemu-boot-test.sh" --dry-run --mode bios --disk-witness --keep-running 2>&1 || true)"
+rm -rf "${tmp_repo}"
+if grep -q 'disk-witness cannot be combined with --keep-running' <<< "${_kr_out}"; then
+    pass "T-WITNESS: --disk-witness with --keep-running is refused in preflight"
+else
+    fail "T-WITNESS: --disk-witness --keep-running was not refused: $(tail -3 <<< "${_kr_out}")"
+fi
+
 echo "======================================="
 
 if [[ ${FAIL} -gt 0 ]]; then

@@ -1344,6 +1344,52 @@ else
     fail "T36.p2: generator accepted a cmdline without 'persistence'" "the amnesic entry would duplicate the default"
 fi
 
+# T36.p5 (DEC-PHASE13-122, #223): every kernel line that carries the
+# `persistence` token also carries persistence-storage=filesystem. Without it
+# live-boot defaults to "filesystem,file" and mounts every disk of the computer
+# read-write to look for a persistence FILE. Checked on the cmdline authority
+# (iso/auto/config) and on every generated GRUB and isolinux line (T36.b9 keeps
+# the committed copies equal to these). The amnesic entry carries neither.
+_t36_ps_bad=""; _t36_ps_n=0
+_t36_ps_auto="$(grep -- '--bootappend-live' "$REPO_ROOT/iso/auto/config" | grep -v '^[[:space:]]*#' | head -1 \
+    | sed -n 's/.*--bootappend-live[[:space:]]*"\([^"]*\)".*/\1/p')"
+while IFS='|' read -r _src _l; do
+    _t36_has_tok "$_l" persistence || continue
+    _t36_ps_n=$((_t36_ps_n + 1))
+    _t36_has_tok "$_l" persistence-storage=filesystem || _t36_ps_bad="$_t36_ps_bad [$_src: $_l]"
+done < <(printf 'auto/config|%s\n' "$_t36_ps_auto"
+         sed -n 's/^[[:space:]]*linux \/live\/vmlinuz /grub|/p' "$_G"
+         sed -n 's/^[[:space:]]*append /isolinux|/p' "$_I")
+_t36_ps_am_g="$(_t36_grub_line "$_G" "Orion-X Live (amnesic: no persistence)")"
+_t36_ps_am_i="$(_t36_iso_line "$_I" "live-amnesic")"
+for _l in "$_t36_ps_am_g" "$_t36_ps_am_i"; do
+    if [[ -z "$_l" ]] || _t36_has_tok "$_l" persistence || [[ "$_l" == *persistence-storage* ]]; then
+        _t36_ps_bad="$_t36_ps_bad [amnesic: ${_l:-missing}]"
+    fi
+done
+# 1 authority line + 4 GRUB + 4 isolinux persistence entries (default,
+# encrypted, no questions, failsafe).
+if [[ -z "$_t36_ps_bad" && "$_t36_ps_n" -eq 9 ]]; then
+    pass "T36.p5: all 9 persistence kernel lines (auto/config + 4 GRUB + 4 isolinux) carry persistence-storage=filesystem; amnesic carries neither (#223)"
+else
+    fail "T36.p5: persistence entry without persistence-storage=filesystem (#223)" "persistence lines=$_t36_ps_n$_t36_ps_bad"
+fi
+
+# T36.p6 (DEC-PHASE13-122): the generator refuses a --bootappend-live that
+# carries `persistence` but not persistence-storage=filesystem, so an edit to
+# the cmdline authority cannot quietly bring back the host-disk probe.
+mkdir -p "$_t36_tmp/nofsstorage/auto" "$_t36_tmp/nofsstorage/config/includes.chroot/usr/share/grub/themes/orionx"
+grep -- '--bootappend-live' "$REPO_ROOT/iso/auto/config" | grep -v '^[[:space:]]*#' | head -1 \
+    | sed 's/ persistence-storage=filesystem / /' > "$_t36_tmp/nofsstorage/auto/config"
+if grep -q 'persistence-storage=' "$_t36_tmp/nofsstorage/auto/config"; then
+    fail "T36.p6: could not build the test cmdline" "sed left persistence-storage= in place"
+elif ! bash -c 'set -uo pipefail; ISO_DIR="$1"; log() { :; }; . "$2"; generate_bootloader_configs' \
+        _ "$_t36_tmp/nofsstorage" "$_t36_tmp/fn.sh" >/dev/null 2>&1; then
+    pass "T36.p6: generator refuses 'persistence' without persistence-storage=filesystem (DEC-PHASE13-122)"
+else
+    fail "T36.p6: generator accepted 'persistence' without persistence-storage=filesystem" "the default entry would mount host disks read-write (#223)"
+fi
+
 # T36.p3 (DEC-PHASE13-104): a menu entry that asks for LUKS persistence is
 # only honest if the initramfs can open LUKS. live-boot needs cryptsetup,
 # askpass and dm-crypt INSIDE the initramfs, and only cryptsetup-initramfs's
