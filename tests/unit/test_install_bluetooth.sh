@@ -71,7 +71,7 @@ run() {  # run <installed-list> <args...>
 : > "$WORK/calls"
 out="$(run "" --check)"; rc=$?
 [[ $rc -eq 1 ]] && pass "--check exits 1 when absent" || fail "--check absent rc" "rc=$rc $out"
-echo "$out" | grep -q 'NOT installed' && pass "--check says plainly that it is absent" || fail "--check absent text" "$out"
+grep -q 'NOT installed' <<<"$out" && pass "--check says plainly that it is absent" || fail "--check absent text" "$out"
 out="$(run "bluez blueman pulseaudio-module-bluetooth" --check)"; rc=$?
 [[ $rc -eq 0 ]] && pass "--check exits 0 when installed" || fail "--check present rc" "rc=$rc $out"
 out="$(run "bluez" --check)"; rc=$?
@@ -82,8 +82,8 @@ for partial in "bluez blueman" "bluez pulseaudio-module-bluetooth" "blueman puls
     out="$(run "$partial" --check)"; rc=$?
     [[ $rc -eq 1 ]] && pass "partial set is incomplete: $partial" || fail "partial set falsely complete" "$partial: rc=$rc $out"
     out="$(run "$partial" --dry-run)"; rc=$?
-    [[ $rc -eq 0 ]] && echo "$out" | grep -q 'apt-get install' &&
-        ! echo "$out" | grep -q 'already installed' && [[ ! -s "$WORK/calls" ]] &&
+    [[ $rc -eq 0 ]] && grep -q 'apt-get install' <<<"$out" &&
+        ! grep -q 'already installed' <<<"$out" && [[ ! -s "$WORK/calls" ]] &&
         pass "partial set plans installation without side effects: $partial" || fail "partial set skipped installation" "$out"
 done
 out="$(run "" --wat)"; rc=$?
@@ -95,26 +95,26 @@ out="$(run "" --help)"; rc=$?
 : > "$WORK/calls"
 out="$(run "" --dry-run)"; rc=$?
 [[ $rc -eq 0 ]] && pass "--dry-run (no cache) exits 0 without root" || fail "--dry-run rc" "rc=$rc $out"
-echo "$out" | grep -q 'Source:   network' && pass "--dry-run names the network as the source when the cache is empty" || fail "dry-run network source" "$out"
+grep -q 'Source:   network' <<<"$out" && pass "--dry-run names the network as the source when the cache is empty" || fail "dry-run network source" "$out"
 echo "$out" | grep -q 'apt-get update && apt-get install -y --no-install-recommends bluez blueman pulseaudio-module-bluetooth' \
     && pass "--dry-run prints the exact apt plan" || fail "dry-run apt plan" "$out"
 grep -qE '^(apt-get|systemctl|rfkill)' "$WORK/calls" && fail "--dry-run called apt/systemctl/rfkill" "$(cat "$WORK/calls")" || pass "--dry-run calls neither apt nor systemctl nor rfkill"
-echo "$out" | grep -q 'turns the Bluetooth radio ON' && pass "banner says this turns a radio on" || fail "radio banner" "$out"
-echo "$out" | grep -q 'RAM overlay' && pass "banner states the persistence rule" || fail "persistence banner" "$out"
+grep -q 'turns the Bluetooth radio ON' <<<"$out" && pass "banner says this turns a radio on" || fail "radio banner" "$out"
+grep -q 'RAM overlay' <<<"$out" && pass "banner states the persistence rule" || fail "persistence banner" "$out"
 
 # --dry-run, cache present: plans the cache path and lists the debs.
 touch "$WORK/cache/bluez_5.82-1.1_amd64.deb" "$WORK/cache/blueman_2.4.4-1_amd64.deb" "$WORK/cache/README"
 : > "$WORK/calls"
 out="$(run "" --dry-run)"; rc=$?
-echo "$out" | grep -q 'Source:   on-ISO cache' && echo "$out" | grep -q '(2 debs' && pass "--dry-run prefers the on-ISO cache and counts its debs" || fail "dry-run cache source" "$out"
-echo "$out" | grep -q 'bluez_5.82-1.1_amd64.deb' && ! echo "$out" | grep -q 'README' && pass "--dry-run lists the cached .deb files only" || fail "dry-run deb list" "$out"
+grep -q 'Source:   on-ISO cache' <<<"$out" && grep -q '(2 debs' <<<"$out" && pass "--dry-run prefers the on-ISO cache and counts its debs" || fail "dry-run cache source" "$out"
+grep -q 'bluez_5.82-1.1_amd64.deb' <<<"$out" && ! grep -q 'README' <<<"$out" && pass "--dry-run lists the cached .deb files only" || fail "dry-run deb list" "$out"
 grep -qE '^apt-get' "$WORK/calls" && fail "--dry-run (cache) called apt" || pass "--dry-run (cache) calls no apt"
 
 # Idempotence without root: an installed deck in dry-run only re-asserts.
 out="$(run "bluez blueman pulseaudio-module-bluetooth" --dry-run)"; rc=$?
-[[ $rc -eq 0 ]] && echo "$out" | grep -q 'already installed' && echo "$out" | grep -q 're-assert' \
+[[ $rc -eq 0 ]] && grep -q 'already installed' <<<"$out" && echo "$out" | grep -q 're-assert' \
     && pass "installed deck: re-run only re-asserts service + radio (no apt)" || fail "idempotent re-run" "rc=$rc $out"
-echo "$out" | grep -q 'apt-get install' && fail "idempotent re-run planned apt" "$out" || pass "idempotent re-run never plans apt"
+grep -q 'apt-get install' <<<"$out" && fail "idempotent re-run planned apt" "$out" || pass "idempotent re-run never plans apt"
 
 section "Build wiring: the 0500 hook caches the debs from the installer's package list"
 grep -q 'bluetooth_pin BLUETOOTH_PACKAGES' "$HOOK" && pass "0500 reads BLUETOOTH_PACKAGES from the installer (one authority)" || fail "hook pin read"

@@ -111,8 +111,8 @@ then pass "detection logic assertions"; else fail "detection logic assertions" "
 
 section "End-to-end via --stdin"
 E2E="$(printf '[ORIONX-DROP] SRC=192.168.4.77 DST=192.168.4.42 PROTO=TCP DPT=%s SYN\n' $(seq 1 60) | python3 "$SW" --stdin --dry-run 2>&1)"
-if echo "$E2E" | grep -q 'port scan from 192.168.4.77'; then pass "stdin pipeline emits a scan alert"; else fail "stdin pipeline emits a scan alert" "$E2E"; fi
-if echo "$E2E" | grep -q 'critical'; then pass "full 60-port sweep reaches critical"; else fail "full 60-port sweep reaches critical" "$E2E"; fi
+if grep -q 'port scan from 192.168.4.77' <<<"$E2E"; then pass "stdin pipeline emits a scan alert"; else fail "stdin pipeline emits a scan alert" "$E2E"; fi
+if grep -q 'critical' <<<"$E2E"; then pass "full 60-port sweep reaches critical"; else fail "full 60-port sweep reaches critical" "$E2E"; fi
 
 section "Bus + build wiring"
 if grep -q '"orionx-event"' "$SW"; then pass "publishes via the orionx-event CLI (same as nucleotide)"; else fail "publishes via orionx-event CLI"; fi
@@ -162,7 +162,7 @@ then pass "per-source log rate is above tool_fingerprint.NMAP_RATE_BAND"; else f
 # A rate-limited fast scan (first 50 probes from the burst) still reaches critical.
 BURST="$(grep -oE 'saddr limit rate [0-9]+/second burst [0-9]+ packets' "$NFT" | head -1 | awk '{print $6}')"
 E2E_B="$(printf '[ORIONX-DROP] SRC=192.168.4.78 DST=192.168.4.42 PROTO=TCP DPT=%s SYN\n' $(seq 1000 $((1000 + BURST - 1))) | python3 "$SW" --stdin --dry-run 2>&1)"
-if [[ -n "$BURST" && "$BURST" -ge 50 ]] && echo "$E2E_B" | grep -q 'critical'; then
+if [[ -n "$BURST" && "$BURST" -ge 50 ]] && grep -q 'critical' <<<"$E2E_B"; then
     pass "the per-source burst ($BURST packets) alone reaches critical"
 else
     fail "burst reaches critical" "burst=$BURST out=$E2E_B"

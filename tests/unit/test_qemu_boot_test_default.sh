@@ -93,7 +93,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "T5: qemu-boot-test.sh --help prints glob pattern in usage text"
 help_output="$(bash "${QEMU_SCRIPT}" --help 2>&1 || true)"
-if echo "${help_output}" | grep -q 'orionx-phoenix-edition-\*\.iso'; then
+if grep -q 'orionx-phoenix-edition-\*\.iso' <<<"${help_output}"; then
     pass "T5: --help output contains glob pattern"
 else
     fail "T5: --help output does NOT contain glob pattern; output snippet: $(echo "${help_output}" | grep -i iso | head -3 || true)"
@@ -111,14 +111,14 @@ tmp_repo="$(mktemp -d)"
 mkdir -p "${tmp_repo}/scripts"
 cp "${QEMU_SCRIPT}" "${tmp_repo}/scripts/qemu-boot-test.sh"
 dry_run_output="$(bash "${tmp_repo}/scripts/qemu-boot-test.sh" --dry-run --mode bios 2>&1 || true)"
-if echo "${dry_run_output}" | grep -q '\[FAIL\].*ISO not found\|\[FAIL\] ISO not found'; then
+if grep -q '\[FAIL\].*ISO not found\|\[FAIL\] ISO not found' <<<"${dry_run_output}"; then
     pass "T6: graceful [FAIL] ISO not found when no build exists"
-elif echo "${dry_run_output}" | grep -q 'unbound variable\|bad substitution'; then
+elif grep -q 'unbound variable\|bad substitution' <<<"${dry_run_output}"; then
     fail "T6: script crashed with unbound-variable/substitution error: $(echo "${dry_run_output}" | tail -5)"
 else
     # If QEMU isn't installed the failure message differs; accept any non-zero exit
     # that doesn't contain a bash error as a graceful failure.
-    if echo "${dry_run_output}" | grep -q 'qemu-system-x86_64 not found\|\[FAIL\]'; then
+    if grep -q 'qemu-system-x86_64 not found\|\[FAIL\]' <<<"${dry_run_output}"; then
         pass "T6: graceful failure (QEMU missing or ISO missing) — no crash"
     else
         fail "T6: unexpected output — neither graceful [FAIL] nor expected QEMU-missing message: $(echo "${dry_run_output}" | tail -5)"

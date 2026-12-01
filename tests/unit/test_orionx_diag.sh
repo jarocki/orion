@@ -185,7 +185,7 @@ if [[ -f "$DIAG_SCRIPT" ]]; then
              "exited 0 — should exit 1 or 2 on unknown category"
     fi
 
-    if echo "$BAD_CAT_OUT" | grep -qi "unknown category"; then
+    if grep -qi "unknown category" <<<"$BAD_CAT_OUT"; then
         pass "T6d: error output contains 'unknown category'"
     else
         fail "T6d: error output contains 'unknown category'" \

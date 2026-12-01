@@ -58,7 +58,7 @@ export ORIONX_INSTALLER_LIB="$CHROOT/opt/orionx/optional/lib/orionx-installer-co
 FAKE_PREFIX="$WORK/zeekroot"
 out="$(ORIONX_ZEEK_PREFIX="$FAKE_PREFIX" "$INSTALLER" --check 2>&1)"; rc=$?
 if [[ $rc -eq 1 ]]; then pass "--check exits 1 when Zeek is absent"; else fail "--check exits 1 when absent" "rc=$rc"; fi
-if echo "$out" | grep -q 'NOT installed'; then pass "--check says plainly that Zeek is absent"; else fail "--check says absent" "$out"; fi
+if grep -q 'NOT installed' <<<"$out"; then pass "--check says plainly that Zeek is absent"; else fail "--check says absent" "$out"; fi
 
 mkdir -p "$FAKE_PREFIX/bin"
 printf '#!/bin/sh\necho "zeek version 9.0.0-0"\n' > "$FAKE_PREFIX/bin/zeek"
@@ -71,8 +71,8 @@ if [[ $rc -eq 0 ]]; then pass "--check exits 0 when Zeek is present"; else fail 
 # the preflight rather than merely surviving it.
 out="$(ORIONX_ZEEK_PREFIX="$FAKE_PREFIX" "$INSTALLER" 2>&1)"; rc=$?
 if [[ $rc -eq 0 ]]; then pass "re-run on an installed deck exits 0 (idempotent)"; else fail "idempotent re-run" "rc=$rc $out"; fi
-if echo "$out" | grep -q 'Nothing to do'; then pass "idempotent re-run says it did nothing"; else fail "idempotent re-run reports no-op" "$out"; fi
-if ! echo "$out" | grep -q 'apt-get'; then pass "idempotent re-run never reaches apt"; else fail "idempotent re-run reached apt" "$out"; fi
+if grep -q 'Nothing to do' <<<"$out"; then pass "idempotent re-run says it did nothing"; else fail "idempotent re-run reports no-op" "$out"; fi
+if ! grep -q 'apt-get' <<<"$out"; then pass "idempotent re-run never reaches apt"; else fail "idempotent re-run reached apt" "$out"; fi
 out="$(ORIONX_ZEEK_PREFIX="$FAKE_PREFIX" "$INSTALLER" --wat 2>&1)"; rc=$?
 if [[ $rc -eq 2 ]]; then pass "unknown argument is refused (exit 2)"; else fail "unknown argument refused" "rc=$rc"; fi
 
@@ -513,16 +513,16 @@ SYSFS="$WORK/sysclassnet"
 CAPARGS=(--sysfs "$SYSFS" --dir "$CAPDIR" --state-dir "$STATED")
 
 out="$("$CAP" list "${CAPARGS[@]}" 2>&1)"
-if echo "$out" | grep -q 'eth0'; then pass "list shows a capturable interface"; else fail "list shows interfaces" "$out"; fi
-if echo "$out" | grep -q 'dumpcap: .*dumpcap'; then pass "list reports dumpcap availability"; else fail "list reports dumpcap" "$out"; fi
+if grep -q 'eth0' <<<"$out"; then pass "list shows a capturable interface"; else fail "list shows interfaces" "$out"; fi
+if grep -q 'dumpcap: .*dumpcap' <<<"$out"; then pass "list reports dumpcap availability"; else fail "list reports dumpcap" "$out"; fi
 
 out="$("$CAP" plan wlan99 "${CAPARGS[@]}" 2>&1)"; rc=$?
 if [[ $rc -eq 1 ]]; then pass "CLI: a bogus interface exits non-zero"; else fail "bogus interface exit" "rc=$rc"; fi
-if echo "$out" | grep -q 'REFUSED (unknown-interface)'; then pass "CLI: bogus interface refused cleanly by name"; else fail "bogus interface refusal" "$out"; fi
+if grep -q 'REFUSED (unknown-interface)' <<<"$out"; then pass "CLI: bogus interface refused cleanly by name"; else fail "bogus interface refusal" "$out"; fi
 
 out="$("$CAP" run eth0 "${CAPARGS[@]}" --duration 5 --files 3 --max-file-mb 1 --dry-run 2>&1)"
-if echo "$out" | grep -q 'ring 3 x 1 MB'; then pass "dry-run announces the exact bound"; else fail "dry-run bound" "$out"; fi
-if echo "$out" | grep -q 'notice.*capture/capture'; then pass "dry-run emits a bus event for the start"; else fail "dry-run start event" "$out"; fi
+if grep -q 'ring 3 x 1 MB' <<<"$out"; then pass "dry-run announces the exact bound"; else fail "dry-run bound" "$out"; fi
+if grep -q 'notice.*capture/capture' <<<"$out"; then pass "dry-run emits a bus event for the start"; else fail "dry-run start event" "$out"; fi
 
 out="$("$CAP" run eth0 "${CAPARGS[@]}" --duration 5 --files 3 --max-file-mb 1 2>&1)"; rc=$?
 if [[ $rc -eq 0 ]]; then pass "a real bounded capture completes"; else fail "capture completes" "rc=$rc $out"; fi
@@ -549,7 +549,7 @@ m = SourceFileLoader('cap', '$CAP').load_module()
 print(len(m.active_captures(m.Path('$STATED'))))")"
 if [[ "$act" == "1" ]]; then pass "active_captures ignores the .request.json sidecar"; else fail "active capture listing" "got $act"; fi
 out="$("$CAP" status "${CAPARGS[@]}" 2>&1)"
-if echo "$out" | grep -q 'cap 512 MB'; then pass "status reports the bound a running capture is under"; else fail "status reports bound" "$out"; fi
+if grep -q 'cap 512 MB' <<<"$out"; then pass "status reports the bound a running capture is under"; else fail "status reports bound" "$out"; fi
 rm -f "$STATED"/eth0*.json
 
 section "Loud degradation"
@@ -752,10 +752,10 @@ PRUNE_OUT="$(ORIONX_ZEEK_ARCHIVE_MAX_BYTES=2500 python3 "$ZPRUNE" "$ZW/eth0/arch
     && pass "oldest files go first until the byte cap holds" || fail "byte cap oldest-first" "$(ls "$ZW/eth0/archive")"
 [[ -e "$ZW/eth0/archive/conn-2026-11-01-04-00-00.log" && -e "$ZW/eth0/archive/conn-2026-11-01-05-00-00.log" ]] && pass "newest files survive (2000 bytes <= 2500)" || fail "newest survive" "$(ls "$ZW/eth0/archive")"
 [[ -L "$ZW/eth0/archive/link.log" ]] && pass "symlinks are never touched" || fail "symlink removed"
-echo "$PRUNE_OUT" | grep -q 'removed 4 file' && pass "prune reports what it removed and why on stderr" || fail "prune report" "$PRUNE_OUT"
+grep -q 'removed 4 file' <<<"$PRUNE_OUT" && pass "prune reports what it removed and why on stderr" || fail "prune report" "$PRUNE_OUT"
 touch "$ZW/eth0/conn.log"
 REFUSE_OUT="$(python3 "$ZPRUNE" "$ZW/eth0/conn.log" 2>&1)"; REFUSE_RC=$?
-[[ $REFUSE_RC -eq 0 && -e "$ZW/eth0/conn.log" ]] && echo "$REFUSE_OUT" | grep -q "refusing" && pass "a path outside an 'archive' dir is refused, nothing deleted, exit 0" || fail "prune refusal" "rc=$REFUSE_RC $REFUSE_OUT"
+[[ $REFUSE_RC -eq 0 && -e "$ZW/eth0/conn.log" ]] && grep -q "refusing" <<<"$REFUSE_OUT" && pass "a path outside an 'archive' dir is refused, nothing deleted, exit 0" || fail "prune refusal" "rc=$REFUSE_RC $REFUSE_OUT"
 python3 "$ZPRUNE" >/dev/null 2>&1; [[ $? -eq 2 ]] && pass "no arguments -> usage, exit 2" || fail "prune usage exit"
 rm -rf "$ZW"
 
@@ -774,7 +774,7 @@ else
 fi
 MODE="$(stat -c '%a' "$COPY" 2>/dev/null || stat -f '%Lp' "$COPY")"
 [[ "$MODE" == "600" ]] && pass "the copy is mode 0600" || fail "the copy is mode 0600" "mode $MODE"
-echo "$OUT" | grep -q "wireshark -r $COPY" && pass "export says how to open the copy" || fail "export says how to open the copy" "$OUT"
+grep -q "wireshark -r $COPY" <<<"$OUT" && pass "export says how to open the copy" || fail "export says how to open the copy" "$OUT"
 find "$EXR/out" -name '*.part' | grep -q . && fail "no partial file left behind" "$(ls -a "$EXR/out")" || pass "no partial file left behind"
 python3 "$CAP" export eth1 --dir "$EXR/cap" --state-dir "$EXR/state" --to "$EXR/out" >/dev/null 2>&1
 [[ $? -eq 1 ]] && pass "an interface with no capture is refused (exit 1)" || fail "no-capture export" "did not exit 1"

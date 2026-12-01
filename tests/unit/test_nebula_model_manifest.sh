@@ -117,7 +117,7 @@ SENTINEL="TBD-VERIFY-AT-DOWNLOAD"
 if [[ "$SHA256" == "$SENTINEL" ]]; then
     fail "model_sha256 must be a pinned 64-char lowercase hex string" \
          "Got sentinel '$SENTINEL' — pin the real SHA-256 from CI build log (DEC-PHASE10-008, W11-2e, closes #67)"
-elif [[ ${#SHA256} -eq 64 ]] && echo "$SHA256" | grep -qE '^[0-9a-f]{64}$'; then
+elif [[ ${#SHA256} -eq 64 ]] && grep -qE '^[0-9a-f]{64}$' <<<"$SHA256"; then
     pass "model_sha256 is a 64-char lowercase hex string"
 else
     fail "model_sha256 is 64-char lowercase hex" \
@@ -231,12 +231,12 @@ URL_FALLBACK="$(python3 -c "import json; print(json.load(open('$MANIFEST'))['mod
 for url_label_pair in "model_url_primary:$URL_PRIMARY" "model_url_fallback:$URL_FALLBACK"; do
     label="${url_label_pair%%:*}"
     url="${url_label_pair#*:}"
-    if echo "$url" | grep -qE '^https://huggingface.co/'; then
+    if grep -qE '^https://huggingface.co/' <<<"$url"; then
         pass "$label is a HuggingFace HTTPS URL"
     else
         fail "$label is a HuggingFace HTTPS URL" "Got: $url"
     fi
-    if echo "$url" | grep -qi "qwen"; then
+    if grep -qi "qwen" <<<"$url"; then
         pass "$label URL references qwen model"
     else
         fail "$label URL references qwen model" "Got: $url — expected Qwen2.5-3B-Instruct (DEC-PHASE11-002)"
@@ -267,7 +267,7 @@ echo ""
 echo "[T9] DEC decision references present in manifest"
 MANIFEST_TEXT="$(cat "$MANIFEST")"
 for dec_ref in "DEC-PHASE11-002" "DEC-PHASE10-008"; do
-    if echo "$MANIFEST_TEXT" | grep -q "$dec_ref"; then
+    if grep -q "$dec_ref" <<<"$MANIFEST_TEXT"; then
         pass "manifest references $dec_ref"
     else
         fail "manifest references $dec_ref" \
@@ -283,13 +283,13 @@ echo ""
 echo "[T10] URL mirrors are non-gated bartowski (primary) and Qwen upstream (fallback)"
 URL_PRIMARY="$(python3 -c "import json; print(json.load(open('$MANIFEST'))['model_url_primary'])" 2>/dev/null)"
 URL_FALLBACK="$(python3 -c "import json; print(json.load(open('$MANIFEST'))['model_url_fallback'])" 2>/dev/null)"
-if echo "$URL_PRIMARY" | grep -q "bartowski"; then
+if grep -q "bartowski" <<<"$URL_PRIMARY"; then
     pass "model_url_primary uses bartowski mirror (non-gated)"
 else
     fail "model_url_primary uses bartowski mirror" \
          "Got: $URL_PRIMARY — expected bartowski/Qwen2.5-3B-Instruct-GGUF (DEC-PHASE11-002)"
 fi
-if echo "$URL_FALLBACK" | grep -qi "Qwen/Qwen"; then
+if grep -qi "Qwen/Qwen" <<<"$URL_FALLBACK"; then
     pass "model_url_fallback uses Qwen upstream mirror (non-gated)"
 else
     fail "model_url_fallback uses Qwen upstream mirror" \

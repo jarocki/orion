@@ -176,7 +176,7 @@ not_contains "script does not use stale rc4 default in functional code" "$STALE_
 # We verify that VERSION is not statically assigned to v2.0.0-rc9 in functional code.
 # (v2.0.0-rc9 may still appear in comments or README strings — those are allowed.)
 STALE_RC9_DEFAULT="VERSION.*v2.0.0-rc""9"  # split to prevent self-match in this file
-if echo "$SCRIPT_CODE_NOCOMMENTS" | grep -qE "$STALE_RC9_DEFAULT"; then
+if grep -qE "$STALE_RC9_DEFAULT" <<<"$SCRIPT_CODE_NOCOMMENTS"; then
     fail "script does not assign VERSION to hardcoded v2.0.0-rc9 default in functional code (DEC-PHASE11-VERSION-DEFAULT-001)"
 else
     pass "script does not assign VERSION to hardcoded v2.0.0-rc9 default in functional code (DEC-PHASE11-VERSION-DEFAULT-001)"
@@ -868,7 +868,7 @@ fi
 # top-level function definition), strip comment lines, then scan for curl usage.
 NEBULA_FUNC_BODY="$(awk '/^stage_nebula_model\(\)/{found=1} found{print} /^\}$/ && found && NR>1{found=0}' "$BUILD_SCRIPT" \
     | grep -v '^\s*#')"
-if echo "$NEBULA_FUNC_BODY" | grep -qE '\bcurl\b'; then
+if grep -qE '\bcurl\b' <<<"$NEBULA_FUNC_BODY"; then
     fail "stage_nebula_model() uses wget not curl (curl not in build container)" \
          "curl found in non-comment lines of stage_nebula_model() — must be converted to wget (CI run 27248174302)"
 else
@@ -876,7 +876,7 @@ else
 fi
 
 # Assert: stage_nebula_model() DOES use wget
-if echo "$NEBULA_FUNC_BODY" | grep -qE '\bwget\b'; then
+if grep -qE '\bwget\b' <<<"$NEBULA_FUNC_BODY"; then
     pass "stage_nebula_model() uses wget as the model downloader"
 else
     fail "stage_nebula_model() uses wget as the model downloader" \
@@ -944,7 +944,7 @@ fi
 # that no rsync call in it is followed by '|| true'.
 APP_FUNC_BODY="$(awk '/^stage_application_content\(\)/{found=1} found{print} /^\}$/ && found && NR>1{found=0}' "$BUILD_SCRIPT" \
     | grep -v '^\s*#')"
-if echo "$APP_FUNC_BODY" | grep -qE 'rsync.*\|\| true'; then
+if grep -qE 'rsync.*\|\| true' <<<"$APP_FUNC_BODY"; then
     fail "T34.d: stage_application_content() rsync calls not masked with '|| true'" \
          "A masked rsync would swallow staging errors; set -euo pipefail must be able to propagate"
 else
@@ -985,7 +985,7 @@ if [[ -f "$QEMU_WORKFLOW" ]]; then
     ' "$QEMU_WORKFLOW")"
 
     # T35.a: set -o pipefail must be present in the Build ISO run block
-    if echo "$BUILD_STEP_REGION" | grep -q 'set -o pipefail'; then
+    if grep -q 'set -o pipefail' <<<"$BUILD_STEP_REGION"; then
         pass "T35.a: set -o pipefail present in 'Build ISO' step run block"
     else
         fail "T35.a: set -o pipefail present in 'Build ISO' step run block" \

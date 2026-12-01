@@ -168,28 +168,28 @@ section "test-w7-6-failure-resilience.sh: channel discipline (host-side static o
 # Strip comment lines before checking for forbidden patterns
 INTEGRATION_CODE_ONLY="$(grep -vE '^\s*#' "${INTEGRATION_TEST}" || true)"
 
-if echo "${INTEGRATION_CODE_ONLY}" | grep -qE '\bsystemctl\b'; then
+if grep -qE '\bsystemctl\b' <<<"${INTEGRATION_CODE_ONLY}"; then
     fail "must NOT call systemctl (host-side static check only)" \
          "Found 'systemctl' in functional code — violates Option D channel discipline"
 else
     pass "does not call systemctl (host-side static check — no systemd runtime)"
 fi
 
-if echo "${INTEGRATION_CODE_ONLY}" | grep -qE '\bsystemd-analyze\b'; then
+if grep -qE '\bsystemd-analyze\b' <<<"${INTEGRATION_CODE_ONLY}"; then
     fail "must NOT call systemd-analyze (host-side static check only)" \
          "Found 'systemd-analyze' in functional code — violates Option D channel discipline"
 else
     pass "does not call systemd-analyze (host-side static check)"
 fi
 
-if echo "${INTEGRATION_CODE_ONLY}" | grep -qE 'qemu-boot-test\.sh'; then
+if grep -qE 'qemu-boot-test\.sh' <<<"${INTEGRATION_CODE_ONLY}"; then
     fail "must NOT invoke qemu-boot-test.sh (channel discipline)" \
          "W7-6 is host-side static inspection; must not trigger QEMU boot"
 else
     pass "does not invoke qemu-boot-test.sh (no active stimulation)"
 fi
 
-if echo "${INTEGRATION_CODE_ONLY}" | grep -qE 'docker-compose'; then
+if grep -qE 'docker-compose' <<<"${INTEGRATION_CODE_ONLY}"; then
     fail "must NOT invoke docker-compose (channel discipline)" \
          "W7-6 rejects Option C (Docker); per Phase 4 SKIP #21/#22 anti-pattern"
 else

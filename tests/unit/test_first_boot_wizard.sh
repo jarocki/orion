@@ -154,25 +154,25 @@ else
     fail "--help exits 0" "exit code: $help_rc"
 fi
 
-if echo "$help_output" | grep -qi 'usage'; then
+if grep -qi 'usage' <<<"$help_output"; then
     pass "--help prints usage text"
 else
     fail "--help prints usage text" "Output: $help_output"
 fi
 
-if echo "$help_output" | grep -q '\-\-non-interactive'; then
+if grep -q '\-\-non-interactive' <<<"$help_output"; then
     pass "--help mentions --non-interactive"
 else
     fail "--help mentions --non-interactive"
 fi
 
-if echo "$help_output" | grep -q '\-\-hostname'; then
+if grep -q '\-\-hostname' <<<"$help_output"; then
     pass "--help mentions --hostname"
 else
     fail "--help mentions --hostname"
 fi
 
-if echo "$help_output" | grep -q '\-\-skip-ssh'; then
+if grep -q '\-\-skip-ssh' <<<"$help_output"; then
     pass "--help mentions --skip-ssh"
 else
     fail "--help mentions --skip-ssh"
@@ -208,7 +208,7 @@ else
 fi
 
 # Check that summary is printed
-if echo "$wizard_output" | grep -qi 'summary\|complete\|setup'; then
+if grep -qi 'summary\|complete\|setup' <<<"$wizard_output"; then
     pass "Dry-run prints summary"
 else
     fail "Dry-run prints summary" "Output: $wizard_output"
@@ -233,7 +233,7 @@ else
     fail "Re-run with existing flag exits 0" "exit code: $rerun_rc"
 fi
 
-if echo "$rerun_output" | grep -qi 'already\|skip\|complet'; then
+if grep -qi 'already\|skip\|complet' <<<"$rerun_output"; then
     pass "Re-run detects existing flag file"
 else
     fail "Re-run detects existing flag file" "Output: $rerun_output"
@@ -260,7 +260,7 @@ else
     fail "--hostname flag accepted" "exit code: $hostname_rc"
 fi
 
-if echo "$hostname_output" | grep -q 'test-node-42'; then
+if grep -q 'test-node-42' <<<"$hostname_output"; then
     pass "--hostname value appears in output"
 else
     fail "--hostname value appears in output" "Output: $hostname_output"
@@ -286,7 +286,7 @@ else
     fail "--skip-ssh flag accepted" "exit code: $ssh_rc"
 fi
 
-if echo "$ssh_output" | grep -qi 'ssh.*disable\|disable.*ssh\|ssh.*skip'; then
+if grep -qi 'ssh.*disable\|disable.*ssh\|ssh.*skip' <<<"$ssh_output"; then
     pass "--skip-ssh referenced in output"
 else
     fail "--skip-ssh referenced in output" "Output: $ssh_output"
@@ -434,7 +434,7 @@ boot2_output=$(ORIONX_FIRST_BOOT_DRY_RUN=1 \
 boot2_rc=$?
 set -e
 
-if [[ $boot2_rc -eq 0 ]] && echo "$boot2_output" | grep -qi 'already\|skip\|complet'; then
+if [[ $boot2_rc -eq 0 ]] && grep -qi 'already\|skip\|complet' <<<"$boot2_output"; then
     pass "Second boot: wizard detects flag and skips"
 else
     fail "Second boot: wizard detects flag and skips" "rc=$boot2_rc, output: $boot2_output"
@@ -557,7 +557,7 @@ else
          "rc=$c_boot1_rc flag=$(test -f "$COMPOUND_FLAG" && echo yes || echo no) out=$c_boot1"
 fi
 
-if echo "$c_boot1" | grep -qi 'ssh'; then
+if grep -qi 'ssh' <<<"$c_boot1"; then
     pass "Compound: boot1 output reports the SSH posture"
 else
     fail "Compound: boot1 output reports the SSH posture" \
@@ -572,7 +572,7 @@ c_boot2=$(ORIONX_FIRST_BOOT_DRY_RUN=1 \
 c_boot2_rc=$?
 set -e
 
-if [[ $c_boot2_rc -eq 0 ]] && echo "$c_boot2" | grep -qi 'already\|skip\|complet'; then
+if [[ $c_boot2_rc -eq 0 ]] && grep -qi 'already\|skip\|complet' <<<"$c_boot2"; then
     pass "Compound: boot2 detects flag and skips all steps"
 else
     fail "Compound: boot2 detects flag and skips all steps" \
@@ -742,53 +742,53 @@ clk_blank="$(printf '\n\n\n\n\n' | clock_run blank)"
 set -e
 
 [[ $clk_default_rc -eq 0 ]] && pass "non-interactive run with no clock flags exits 0" || fail "non-interactive run exits 0" "rc=$clk_default_rc"
-if echo "$clk_default" | grep -q 'Timezone unchanged: UTC' && ! echo "$clk_default" | grep -q 'set-timezone'; then
+if grep -q 'Timezone unchanged: UTC' <<<"$clk_default" && ! grep -q 'set-timezone' <<<"$clk_default"; then
     pass "no --timezone: timezone left alone (UTC on the image)"
 else
     fail "no --timezone: timezone left alone" "$clk_default"
 fi
-if ! echo "$clk_default" | grep -qE '^\[DRY\] +timedatectl set-ntp true' && echo "$clk_default" | grep -q 'Network time sync stays off'; then
+if ! grep -qE '^\[DRY\] +timedatectl set-ntp true' <<<"$clk_default" && grep -q 'Network time sync stays off' <<<"$clk_default"; then
     pass "no --ntp: network time stays OFF (the image makes no outbound connection on its own)"
 else
     fail "no --ntp: network time stays OFF" "$clk_default"
 fi
-if ! echo "$clk_default" | grep -qE '^\[DRY\] +timedatectl set-local-rtc'; then
+if ! grep -qE '^\[DRY\] +timedatectl set-local-rtc' <<<"$clk_default"; then
     pass "no --rtc-local: hardware-clock convention untouched"
 else
     fail "no --rtc-local: hardware-clock convention untouched" "$clk_default"
 fi
 
 [[ $clk_flags_rc -eq 0 ]] && pass "--timezone/--rtc-local/--ntp accepted" || fail "--timezone/--rtc-local/--ntp accepted" "rc=$clk_flags_rc"
-echo "$clk_flags" | grep -qF 'timedatectl set-timezone America/Denver' && pass "--timezone America/Denver -> timedatectl set-timezone" || fail "--timezone -> timedatectl set-timezone" "$clk_flags"
-echo "$clk_flags" | grep -qF 'timedatectl set-local-rtc 1 --adjust-system-clock' && pass "--rtc-local -> set-local-rtc 1 --adjust-system-clock (re-reads the RTC as local time NOW)" || fail "--rtc-local -> set-local-rtc 1 --adjust-system-clock" "$clk_flags"
-echo "$clk_flags" | grep -qF 'timedatectl set-ntp true' && pass "--ntp -> timedatectl set-ntp true" || fail "--ntp -> set-ntp true" "$clk_flags"
-echo "$clk_flags" | grep -qE 'Timezone: +America/Denver' && pass "summary reports the timezone" || fail "summary reports the timezone" "$clk_flags"
-echo "$clk_flags" | grep -qE 'Hardware clock: +local time' && pass "summary reports the hardware-clock convention" || fail "summary reports the RTC convention" "$clk_flags"
-echo "$clk_flags" | grep -qE 'Network time: +on' && pass "summary reports network time on" || fail "summary reports network time" "$clk_flags"
+grep -qF 'timedatectl set-timezone America/Denver' <<<"$clk_flags" && pass "--timezone America/Denver -> timedatectl set-timezone" || fail "--timezone -> timedatectl set-timezone" "$clk_flags"
+grep -qF 'timedatectl set-local-rtc 1 --adjust-system-clock' <<<"$clk_flags" && pass "--rtc-local -> set-local-rtc 1 --adjust-system-clock (re-reads the RTC as local time NOW)" || fail "--rtc-local -> set-local-rtc 1 --adjust-system-clock" "$clk_flags"
+grep -qF 'timedatectl set-ntp true' <<<"$clk_flags" && pass "--ntp -> timedatectl set-ntp true" || fail "--ntp -> set-ntp true" "$clk_flags"
+grep -qE 'Timezone: +America/Denver' <<<"$clk_flags" && pass "summary reports the timezone" || fail "summary reports the timezone" "$clk_flags"
+grep -qE 'Hardware clock: +local time' <<<"$clk_flags" && pass "summary reports the hardware-clock convention" || fail "summary reports the RTC convention" "$clk_flags"
+grep -qE 'Network time: +on' <<<"$clk_flags" && pass "summary reports network time on" || fail "summary reports network time" "$clk_flags"
 
 [[ $clk_bad_rc -eq 0 ]] && pass "unknown timezone does not abort the wizard" || fail "unknown timezone does not abort" "rc=$clk_bad_rc"
-if echo "$clk_bad" | grep -q "Unknown timezone 'Mars/Olympus'" && ! echo "$clk_bad" | grep -q 'set-timezone'; then
+if grep -q "Unknown timezone 'Mars/Olympus'" <<<"$clk_bad" && ! grep -q 'set-timezone' <<<"$clk_bad"; then
     pass "unknown timezone is refused with a warning and nothing is applied"
 else
     fail "unknown timezone refused" "$clk_bad"
 fi
-if [[ $clk_trav_rc -eq 0 ]] && ! echo "$clk_trav" | grep -q 'set-timezone' && echo "$clk_trav" | grep -q 'Unknown timezone'; then
+if [[ $clk_trav_rc -eq 0 ]] && ! grep -q 'set-timezone' <<<"$clk_trav" && grep -q 'Unknown timezone' <<<"$clk_trav"; then
     pass "path traversal in --timezone is refused (zoneinfo-validated, never free text)"
 else
     fail "path traversal in --timezone is refused" "$clk_trav"
 fi
-echo "$clk_same" | grep -q 'Timezone unchanged: UTC' && pass "--timezone equal to the current zone is a no-op" || fail "--timezone equal to current is a no-op" "$clk_same"
+grep -q 'Timezone unchanged: UTC' <<<"$clk_same" && pass "--timezone equal to the current zone is a no-op" || fail "--timezone equal to current is a no-op" "$clk_same"
 
 [[ $clk_inter_rc -eq 0 ]] && pass "interactive run with clock answers exits 0" || fail "interactive run exits 0" "rc=$clk_inter_rc"
-echo "$clk_inter" | grep -q 'Timezone (Area/City' && pass "interactive: timezone prompt shown with the current zone as default" || fail "interactive: timezone prompt shown" "$clk_inter"
-echo "$clk_inter" | grep -qF 'timedatectl set-timezone America/Denver' && pass "interactive: typed timezone applied" || fail "interactive: typed timezone applied" "$clk_inter"
-echo "$clk_inter" | grep -qF 'set-local-rtc 1 --adjust-system-clock' && pass "interactive: 'y' to Windows dual-boot switches the RTC convention" || fail "interactive: RTC 'y' applied" "$clk_inter"
-if ! echo "$clk_inter" | grep -qE '^\[DRY\] +timedatectl set-ntp true'; then
+grep -q 'Timezone (Area/City' <<<"$clk_inter" && pass "interactive: timezone prompt shown with the current zone as default" || fail "interactive: timezone prompt shown" "$clk_inter"
+grep -qF 'timedatectl set-timezone America/Denver' <<<"$clk_inter" && pass "interactive: typed timezone applied" || fail "interactive: typed timezone applied" "$clk_inter"
+grep -qF 'set-local-rtc 1 --adjust-system-clock' <<<"$clk_inter" && pass "interactive: 'y' to Windows dual-boot switches the RTC convention" || fail "interactive: RTC 'y' applied" "$clk_inter"
+if ! grep -qE '^\[DRY\] +timedatectl set-ntp true' <<<"$clk_inter"; then
     pass "interactive: 'n' to network time leaves it off"
 else
     fail "interactive: 'n' to network time leaves it off" "$clk_inter"
 fi
-if ! echo "$clk_blank" | grep -qE '^\[DRY\] +timedatectl (set-ntp true|set-local-rtc|set-timezone)'; then
+if ! grep -qE '^\[DRY\] +timedatectl (set-ntp true|set-local-rtc|set-timezone)' <<<"$clk_blank"; then
     pass "interactive: blank/timeout answers change nothing (unattended boot never phones out)"
 else
     fail "interactive: blank answers change nothing" "$clk_blank"
