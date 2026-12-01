@@ -42,7 +42,9 @@ echo "[orionx-freshen-yara] Updating YARA rulesets to $YARA_DIR"
 
 # Read repo URLs from LOCKFILE via python3 (jq may not be installed on all
 # operator environments; python3 is always present in the Orion-X ISO).
-repos=$(python3 -c "
+# -I: this runs as root without a password (DEC-PHASE13-123); the caller's
+# working directory must not be on sys.path.
+repos=$(python3 -I -c "
 import json, sys
 with open('$LOCKFILE') as f:
     d = json.load(f)

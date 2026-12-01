@@ -309,11 +309,13 @@ disk is touched by booting Orion-X unless you mount or image it yourself.
   password, `live`), and Wi-Fi only if no wired network is found. Each question
   times out to its default after 30 s, so an unattended boot still completes
   (or pick **Orion-X Live (no questions)** in the boot menu).
-- Then the desktop opens **automatically logged in** as that account. It has
-  `sudo` rights **without a password prompt** — by design for a single-operator
-  deck, which means anything running as the operator can become root (see the
-  User Guide, §3 *The Live Account and Administrator Rights*). If you log out,
-  the login screen asks for the password you set, or `live`.
+- Then the desktop opens **automatically logged in** as that account. If you
+  set a password in the wizard, `sudo` asks for it except for a short list of
+  Orion-X commands (mesh, capture, self-check, rule refreshes, auto-healing
+  approvals); if you left it blank, `sudo` asks for no password, which means
+  anything running as the operator can become root (see the User Guide, §3
+  *The Live Account and Administrator Rights*). If you log out, the login
+  screen asks for the password you set, or `live`.
 
 ### 3. Verify the boot
 
@@ -430,10 +432,11 @@ Open for v3.2.0 (each links to its tracking issue):
   [#218](https://github.com/jarocki/orion/issues/218) tracks bringing it back
   under 1 GiB. On a 2 GB deck with no swap, loading the Nebula model (about
   2 GB) next to the desktop leaves little room.
-- **Passwordless administrator rights**
-  ([#203](https://github.com/jarocki/orion/issues/203)): whether the live
-  account keeps NOPASSWD sudo once the wizard has set a password is an open
-  owner decision (see below).
+- **Passwordless administrator rights until a password is set**
+  ([#203](https://github.com/jarocki/orion/issues/203)): a boot on which the
+  wizard sets no password (left blank, or the no-questions entry) keeps
+  live-config's password-free `sudo` and polkit; the wizard's summary says
+  so. Setting a password restricts both (DEC-PHASE13-123).
 
 The hardware findings from the HP Pavilion boot of v3.1.0 (#119–#128) are
 fixed in v3.1.1 and v3.1.5.

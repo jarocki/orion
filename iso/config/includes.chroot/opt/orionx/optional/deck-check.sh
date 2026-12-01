@@ -138,9 +138,11 @@ file to the tarball, or write it on the issue.
 
 [ ] Desktop: no password box after 10 minutes idle (#76/#78).
 [ ] Cockpit Tools tab: tools grouped (network, malware, comms, deck); each
-    shows installed/active/health; install and uninstall work from the tab and
-    run without a password prompt on the live account (live-config's polkit
-    rule approves it; #203) (#197-#199).
+    shows installed/active/health; install and uninstall work from the tab.
+    If the wizard set a password, they ask for it once (polkit remembers it
+    ~5 min); if not, they ask nothing (#197-#199, #203).
+[ ] Wizard set a password: `sudo -n true` fails, `sudo orionx-diag` runs
+    without a prompt, `pkexec true` asks (#203). Note which you saw.
 [ ] Cockpit header: the deck verdict (NOMINAL/BUSY/WATCH/...) changes while an
     optional install runs, and the TASKS strip shows it (#202).
 [ ] LIVE: memory/disk/battery marks; a resource crossing flashes (#202).

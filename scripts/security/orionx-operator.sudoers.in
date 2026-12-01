@@ -31,7 +31,10 @@
 # is refused for these commands and HOME is root's. runcwd=/ starts every
 # listed command in /, so nothing the operator can write (a json.py or
 # yara.py beside a `python3 -c`, a .git directory) is ever in the
-# working directory of a root process started without a password.
+# working directory of a root process started without a password. The tools
+# do not rely on that alone: their `python3 -c` / `python3 -` calls (diag,
+# freshen-yara, freshen-intel, mesh-lib) run with -I or -P, which keep the
+# working directory off sys.path.
 #
 # Reviewed 2026-11-30 (the scripts under /opt/orionx/scripts are root-owned
 # and 0755, DEC-PHASE12-108):

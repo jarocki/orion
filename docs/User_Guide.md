@@ -118,7 +118,7 @@ The "Phoenix" name symbolizes the toolkit's ability to help organizations rise f
 - Nothing you change survives a reboot unless you set up [persistence](#persistence-options).
 - It does not update itself: a new release means writing a new stick.
 - `radare2` and `bulk_extractor` are not on the image (no Debian 13 package; issue #85); Ghidra installs after boot from the Cockpit's Orion Tools tab or with `sudo orionx-optional install ghidra` (§15).
-- The operator account has administrator rights without a password prompt — by design for a single-operator deck; read [The Live Account and Administrator Rights](#the-live-account-and-administrator-rights) before you analyse anything hostile.
+- Until you set a password in the first-boot wizard, the operator account has administrator rights without a password prompt. Once you set one, `sudo` asks for it, except for a short list of Orion-X commands. Read [The Live Account and Administrator Rights](#the-live-account-and-administrator-rights) before you analyse anything hostile.
 - `/etc/orionx-version` names the exact build. If yours says `ISO_VERSION=v2.2.0-trixie-dev9`, you are running the earlier v2.2.0-beta; CHANGELOG.md lists what changed since.
 
 #### Words this guide uses
@@ -139,7 +139,7 @@ The "Phoenix" name symbolizes the toolkit's ability to help organizations rise f
 - **MCP tools** — the fixed set of local commands the Nebula assistant is allowed to run (MCP is the protocol it uses to call them).
 - **Persistence** — keeping changes between reboots on an extra partition you add to the stick.
 - **Terminal** — the window where you type commands. On the desktop: Applications → Terminal Emulator, or the terminal icon in the top panel.
-- **sudo** — prefix that runs one command as the administrator ("root"). The live account may use it without a password (§3, *The Live Account and Administrator Rights*).
+- **sudo** — prefix that runs one command as the administrator ("root"). It asks for the account's password once the first-boot wizard has set one, except for a short list of Orion-X commands; before that it asks for none (§3, *The Live Account and Administrator Rights*).
 - **Service** — a background program managed by `systemctl` (for example `nebula-runtime.service`, which runs the AI assistant).
 - **IDS** — intrusion detection system; here, Suricata, which inspects network traffic against rule files.
 
@@ -322,7 +322,7 @@ To edit kernel parameters for a single boot, press **e** in the GRUB menu (UEFI)
 Before the desktop appears, Orion-X pauses on the text console (tty1) and shows a full-screen banner: **"the boot has PAUSED — your input is needed."** This is the first-boot wizard, not a crash. It runs whenever its completion marker `/var/lib/orionx/.first-boot-done` is absent — on a plain (amnesic) stick that is **every boot**, because nothing is kept between boots; with persistence set up it runs once. The wizard asks, in order:
 
 1. **Hostname** for this deck — press Enter for the default `orionx-node`
-2. **Primary account** — the account name (default `orionx-operator`; if you change it, the live user is renamed, and autologin, `sudo`, polkit and Nebula's access to `~/Analysis` follow the new name) and a password. **Leave the password blank to keep the default password, `live`.** The account can use `sudo` without a password either way (next section).
+2. **Primary account** — the account name (default `orionx-operator`; if you change it, the live user is renamed, and autologin, `sudo`, polkit and Nebula's access to `~/Analysis` follow the new name) and a password. **Leave the password blank to keep the default password, `live`.** If you set a password, `sudo` asks for it from then on, except for the Orion-X commands listed in the next section; if you leave it blank, `sudo` asks for no password. The summary's `sudo:` line says which applies.
 3. **Wi-Fi** — network name (SSID) and password, asked **only** when no wired link is detected
 4. **Clock** — three short questions. **Timezone** as `Area/City` (for example `America/Denver`; Enter keeps UTC). **Does this machine also run Windows?** Answer `y` when the laptop dual-boots Windows: its hardware clock then keeps local time, and without this answer the deck reads it as UTC, shows a clock hours off and `apt install` fails with "Release file is not valid yet". The deck re-reads the clock at once and keeps writing it the way Windows expects. **Sync the clock from the internet?** `y` enables `systemd-timesyncd`, which corrects the clock within seconds of a link coming up. It is **off by default** so that the deck never reaches out on its own (§10); turn it on later with `sudo timedatectl set-ntp true`.
 
@@ -346,9 +346,25 @@ Orion-X runs as one account, `orionx-operator` (or the name you gave the wizard)
 
 - **Password:** `live`, unless you set another in the wizard.
 - **Autologin:** the desktop logs in automatically on every boot. The password is asked only after you log out.
-- **Administrator rights with no prompt:** the account may run any command as root with `sudo` and is never asked for a password, and desktop privilege requests (polkit) are approved for it automatically. Setting a password in the wizard does **not** change this.
+- **Administrator rights:** the account is an administrator (group `sudo`). What `sudo` asks depends on the wizard:
+  - **You set a password in the wizard:** `sudo` asks for that password for every command (and then not again in that terminal for 15 minutes, sudo's default), except for the Orion-X commands below, which run without a prompt so that the Cockpit's buttons and the field routine stay one step. Desktop privilege requests (polkit: `pkexec`, installing or removing a tool from the Cockpit's Orion Tools tab, the Nebula warm-up **at boot** switch, `nebula stop` and `nebula start`) ask for the password too, in a dialog; for the Orion Tools installs polkit remembers it for about five minutes.
+  - **You left the password blank, or booted "Orion-X Live (no questions)":** `sudo` never asks for a password and desktop privilege requests are approved automatically, as live-config sets up every Debian live system. The wizard's summary says `sudo: no password asked`, and the journal records it (`journalctl -t orionx-first-boot`).
 
-This is deliberate. Orion-X is a single-operator deck: the operator *is* the administrator, and parts of the desktop call `sudo` in the background. But be clear about what it means: **anything that runs as the operator can become root without asking.** A malicious document, a browser exploit, or a malware sample you run in `~/Analysis` gets full control of the deck, including any internal disk of the machine it is running on. Do not execute untrusted samples on the deck itself; analyse them statically, or detonate them in a separate, disposable machine. Do not hand the deck to a second person while it is unlocked.
+The commands that never ask, exactly as you type them:
+
+| Command | What it does |
+|---|---|
+| `sudo orionx-mesh join`, `leave`, `status`, `peers`, `candidates` (or `candidates list`), `psk status` | Mesh (§5) |
+| `sudo orionx-capture start IFACE`, `stop IFACE`, `status`, `list` | Bounded packet capture with the default limits |
+| `sudo orionx-diag` (with `--json`, `--verbose`, `--category NAME` if you like) | Self-check of the image |
+| `sudo orionx-freshen-intel` (or `--status`), `sudo orionx-freshen-yara`, `sudo orionx-freshen-suricata` | Refresh threat intel, YARA and Suricata rules (network) |
+| `sudo orionx-heal status`, `verify`, `pending`, `list`, `log`, `confirm ID`, `deny ID`, `undo ID` | Auto-healing (§4, *Auto-healing consent*) |
+
+Anything else asks for the password, including these Orion-X commands with options the table does not show (`sudo orionx-capture start eth0 --duration 300`, `sudo orionx-capture export eth0`, `sudo orionx-mesh join --config FILE`, `sudo orionx-mesh psk install FILE`, `sudo orionx-mesh candidates approve IP`, `sudo orionx-heal run ...`), and `sudo orionx-optional`, `sudo setup-matrix.sh`, `sudo setup-wireguard.sh`, `sudo run-lynis.sh` (the Cockpit's audit button), the Cockpit's WireGuard import, `sudo orionx-wizard`, `systemctl`, `apt` and every other program. The Cockpit and menu entries that use `sudo` open a terminal, so the prompt appears there. `sudo -l` lists the rules in force. A command that sets a variable in front of the program (`sudo NAME=value orionx-freshen-suricata`) is refused for the listed commands; use `sudo env NAME=value ...`, which asks for the password.
+
+The wizard writes these rules to `/etc/sudoers.d/zz-orionx-operator` for the account with uid 1000, whatever you named it; live-config's own `/etc/sudoers.d/live` is left in place and the later file overrides it. On a plain (amnesic) stick nothing is kept, so the wizard asks again on every boot and the rules apply only to boots on which you set a password. With persistence, the wizard runs once and the rules stay.
+
+This is deliberate. Orion-X is a single-operator deck: the operator *is* the administrator. But be clear about what it means: **until you set a password, anything that runs as the operator can become root without asking**, and even after, the commands in the table run as root without asking. A malicious document, a browser exploit, or a malware sample you run in `~/Analysis` runs as you, can read everything you can, and once you type your password into a terminal it controls, has the machine, including any internal disk of the machine it is running on. Do not execute untrusted samples on the deck itself; analyse them statically, or detonate them in a separate, disposable machine. Do not hand the deck to a second person while it is unlocked.
 
 ![Login screen](images/login_screen.png)
 
