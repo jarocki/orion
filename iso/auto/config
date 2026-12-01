@@ -119,6 +119,42 @@
 #   reads cleanly and the art is still visible below the entries.
 #   The failsafe and GRUB-colour parts live in generate_bootloader_configs()
 #   (scripts/build-iso.sh), which derives every entry from this string.
+#
+# @decision DEC-PHASE13-122
+# @title Persistence entries look only for a labelled partition
+#   (persistence-storage=filesystem); the QEMU gate proves the computer's own
+#   disks are not written during boot
+# @status accepted
+# @date 2026-11-30
+# @category BOOT
+# @rationale Issue #223. The default, "(no questions)" and "(failsafe)" boot
+#   entries passed `persistence` with no `persistence-storage=`. live-boot
+#   (trixie 1:20250815) then defaults PERSISTENCE_STORAGE to "filesystem,file"
+#   (components/9990-cmdline-old:320-323), and for `file` it mounts every
+#   block device that does not hold the live medium READ-WRITE
+#   (mount_persistence_media, mount_opts="rw,noatime",
+#   components/9990-misc-helpers.sh:793-830, 1026-1056) to look for a file
+#   named `persistence`. On the computer it boots on, that is an ext4
+#   superblock update (mount count, last mount time), a replayed journal, a
+#   FAT dirty bit: writes to disks the deck does not own, on a machine that
+#   may be under investigation, contradicting the User Guide's "nothing is
+#   written to the computer's disks". The encrypted entry skips unencrypted
+#   devices before probing; the amnesic entry has no `persistence`.
+#   Fix: --bootappend-live below, the one cmdline authority (DEC-PHASE11-012),
+#   carries persistence-storage=filesystem, so every entry generated from it,
+#   encrypted included, finds the volume by label with blkid only
+#   (probe_for_fs_label, :1011-1024) and mounts nothing it does not use.
+#   generate_bootloader_configs() refuses a cmdline with `persistence` but
+#   without it, and strips it from the amnesic entry. Orion-X never
+#   documented file-backed persistence, so no feature is lost.
+#   Owner decision 2026-11-30: fix in v3.2.0, with a QEMU superblock
+#   assertion that shows the bug on the current ISO and its absence on the
+#   fixed one, then keeps it fixed. scripts/qemu-boot-test.sh --disk-witness
+#   (passed by qemu-test.yml) attaches a clean ext4 disk to the BIOS and UEFI
+#   boots and fails a mode if its mount count, last mount/write time, state or
+#   contents changed. Gates: tests/unit/test_build_iso.sh T36.p5/p6,
+#   tests/unit/test_qemu_boot_test_default.sh T-WITNESS, and
+#   tests/integration/test-iso-content-presence.sh 46j on the shipped menus.
 
 # This script configures the live-build system for Orion-X.
 
@@ -175,7 +211,7 @@ lb config noauto \
     --debian-installer none \
     --debian-installer-distribution "$DISTRIBUTION" \
     --debian-installer-gui false \
-    --bootappend-live "boot=live components persistence splash noeject console=tty0 console=ttyS0,115200n8 apparmor=1 security=apparmor live-config.username=orionx-operator live-config.hostname=orionx" \
+    --bootappend-live "boot=live components persistence persistence-storage=filesystem splash noeject console=tty0 console=ttyS0,115200n8 apparmor=1 security=apparmor live-config.username=orionx-operator live-config.hostname=orionx" \
     --bootappend-install "locales=en_US.UTF-8" \
     --bootloader "syslinux,grub-efi" \
     --iso-application "Orion-X Phoenix Edition" \

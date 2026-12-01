@@ -63,6 +63,7 @@ bash scripts/qemu-boot-test.sh [options]
 | `--timeout <sec>` | Per-mode boot timeout in seconds | `300` |
 | `--post-boot-script <path>` | W7-4 attach point: host-side script run after boot marker is detected; receives `RUN_ID` and `SERIAL_LOG` as positional args | (none) |
 | `--keep-running` | W7-4 attach point: hold QEMU alive after marker detection so an external driver can attach | off |
+| `--disk-witness` | Attach a clean 64 MiB ext4 image to each boot as a writable virtio disk (a stand-in for the computer's own disk) and fail the mode if its superblock (`Filesystem state`, `Mount count`, `Last mount time`, `Last write time`, from `dumpe2fs -h`) or its SHA-256 changed. Needs `mkfs.ext4` and `dumpe2fs` (e2fsprogs); refused with `--keep-running`. CI passes it (issue #223, DEC-PHASE13-122) | off |
 | `--dry-run` | Validate prerequisites (ISO, QEMU, OVMF) without launching QEMU | off |
 | `--help` / `-h` | Show usage and exit | — |
 
@@ -152,6 +153,8 @@ tmp/qemu-artifacts/<run-id>/
   serial-bios.log              # Full BIOS-mode serial console capture
   serial-uefi.log              # Full UEFI-mode serial console capture
   OVMF_VARS.fd                 # Per-run writable UEFI variable store (UEFI mode only)
+  disk-witness-<mode>.img.before/.after  # --disk-witness: superblock fields + SHA-256 before/after
+  disk-witness-<mode>.img      # --disk-witness: kept only when the boot changed it
   qemu-boot-summary.json       # Per-mode status, timing, ISO SHA-256, OVMF path, KVM state
 ```
 
@@ -169,13 +172,14 @@ back-to-back runs never collide.
   "host_kvm": true,
   "ovmf_path": "/usr/share/OVMF/OVMF_CODE.fd",
   "timeout_sec": 300,
-  "bios": { "status": "PASS", "boot_seconds": 28 },
-  "uefi": { "status": "PASS", "boot_seconds": 31 }
+  "bios": { "status": "PASS", "boot_seconds": 28, "disk_witness": "PASS" },
+  "uefi": { "status": "PASS", "boot_seconds": 31, "disk_witness": "PASS" }
 }
 ```
 
 `status` values: `PASS`, `FAIL`, `SKIP`, `NOT_RUN`. `ovmf_path` is `null` when
-no UEFI mode ran.
+no UEFI mode ran. `disk_witness` is `OFF` without `--disk-witness`, otherwise
+`PASS` or `FAIL`; a witness `FAIL` also makes that mode's `status` `FAIL`.
 
 ## W7-4 attach contract
 
@@ -237,14 +241,14 @@ request to `develop`:
 - Timeout: `timeout-minutes: 90` on the job (the ISO build alone is well past
   the 10–15 min it took before the model import/consolidation step; each TCG
   boot is another 5–15 min, and the in-guest probes wait for the model hash)
-- Steps: checkout → install `qemu-system-x86 ovmf` → log QEMU/OVMF/KVM
+- Steps: checkout → install `qemu-system-x86 ovmf e2fsprogs` → log QEMU/OVMF/KVM
   state and detect the OVMF path → set up Python 3.13 → install
   `requirements.txt` → build the ISO with `bash scripts/build-iso.sh` inside a
   privileged `debian:trixie-slim` container (live-build must see a Debian host;
   the container matches `iso/auto/config`'s `DISTRIBUTION="trixie"`) → restore
   workspace ownership → upload the ISO → `tests/integration/test-iso-hooks-applied.sh`
   (#32) → `tests/integration/test-iso-content-presence.sh` on the built ISO
-  (#43 gate) → `scripts/qemu-boot-test.sh --mode both --timeout 900 [--ovmf …]`
+  (#43 gate) → `scripts/qemu-boot-test.sh --mode both --timeout 1200 --disk-witness [--ovmf …]`
   → W7-4-B runtime verification, W7-5 performance benchmark, W7-6
   failure-resilience check (all three are gates) → upload
   `tmp/qemu-artifacts/` as `qemu-artifacts-<github.run_id>` (always, even on
@@ -353,7 +357,7 @@ summaries:
 
 | Annotation location | Decisions |
 |---|---|
-| `scripts/qemu-boot-test.sh` (header) | DEC-PHASE7-017, 018, 019, 020, 021, 022 |
+| `scripts/qemu-boot-test.sh` (header) | DEC-PHASE7-017, 018, 019, 020, 021, 022; DEC-PHASE13-122 (host-disk witness) |
 | `.github/workflows/qemu-test.yml` (header) | DEC-PHASE7-019, 021 |
 | `Makefile` (`test-qemu-boot` target) | DEC-PHASE7-017 |
 

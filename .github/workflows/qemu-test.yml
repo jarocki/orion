@@ -75,7 +75,8 @@ jobs:
           # 45939173768) and apt-get update failed the job. Drop it first.
           sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update -q
-          sudo apt-get install -y -q qemu-system-x86 ovmf
+          # e2fsprogs: mkfs.ext4 + dumpe2fs for the host-disk witness (#223).
+          sudo apt-get install -y -q qemu-system-x86 ovmf e2fsprogs
 
       - name: Show QEMU and OVMF versions
         run: |
@@ -204,7 +205,11 @@ jobs:
       # finds firmware regardless of Ubuntu's package layout differences
       # from Debian. Empty OVMF_PATH falls back to the harness's default
       # search order and emits the canonical SKIP — never a silent pass.
-      - name: Run QEMU boot test (BIOS + UEFI)
+      # DEC-PHASE13-122 (#223): --disk-witness attaches a clean 64 MiB ext4
+      # disk to both boots (the default menu entry) and fails the mode if its
+      # superblock (mount count, last mount/write time, state) or contents
+      # changed: the live system must not write to the computer's own disks.
+      - name: Run QEMU boot test (BIOS + UEFI, host-disk witness)
         run: |
           OVMF_FLAG=""
           if [[ -n "${{ steps.ovmf.outputs.ovmf_path }}" ]]; then
@@ -213,6 +218,7 @@ jobs:
           bash scripts/qemu-boot-test.sh \
             --mode both \
             --timeout 1200 \
+            --disk-witness \
             ${OVMF_FLAG}
 
       # W7-4-B: Run in-guest runtime verification (mesh + Matrix + AppArmor).
