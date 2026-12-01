@@ -34,6 +34,27 @@ MC_DESKTOP = Path("/usr/share/applications/orionx-matrix-commander.desktop")
 # The package unit (lead decision, QA round 1: system.md P1-2 option b). The
 # orionx-specific unit was never installed; one constant, read by this tab only.
 SYNAPSE_UNIT = "matrix-synapse.service"
+# @decision DEC-PHASE13-124
+# @title gomuks is dropped from the Matrix clients and the optional catalogue;
+#   revisit when gomuks/gomuks#662 ships a terminal client with the backend
+#   embedded
+# @status accepted
+# @date 2026-11-30
+# @category COMMS
+# @rationale Owner decision on #206 (option c), confirming DEC-PHASE13-003,
+#   which 64d3693 carried out. install-gomuks.sh could never install: no
+#   SHA-256 pin (DEC-PHASE12-122) and a 404 URL, so links.json listed it as
+#   blocked. Neither replacement fits: legacy v0.3.1 is standalone but built
+#   on libolm, which its developers have deprecated, and the current
+#   gomuks-terminal needs a separate gomuks backend running beside it
+#   (upstream README, checked 2026-11-26). Element (GUI, optional installer)
+#   and matrix-commander (CLI, in the image) already cover Matrix, so this
+#   tuple is the whole client list and the catalogue (links.json
+#   `installable`) has one fewer blocked entry. Revisit when
+#   gomuks/gomuks#662 ships: a standalone terminal client can then be pinned
+#   like any other optional installer and added here and to links.json.
+#   Tests that hold the line: test_optional.py, test_optional_installer_pins.sh,
+#   test_osint_surface.sh, test_cockpit_tabs.sh.
 CLIENTS = (  # (id, label, probe path or command, installer command)
     ("matrix-commander", "Matrix chat (CLI)", "matrix-commander", None),
     ("element", "Element (desktop)", "/usr/bin/element-desktop", "sudo orionx-optional install element"),

@@ -11,8 +11,10 @@ DEC-PHASE11-006: Matrix-based team communications for incident response.
 
 - **element-desktop** (`sudo orionx-optional install element`, ~200 MB) — GUI Matrix client for operators who prefer graphical UX
 
-gomuks is not offered (DEC-PHASE13-003, #206): its legacy terminal client is
+gomuks is not offered (DEC-PHASE13-124, #206): its legacy terminal client is
 built on the deprecated libolm and the current one needs a separate backend.
+Element and matrix-commander cover Matrix. It will be reconsidered when
+gomuks ships a terminal client with the backend embedded (gomuks/gomuks#662).
 
 ## Usage
 

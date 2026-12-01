@@ -755,6 +755,23 @@ else
          "store.py consolidate must write MANIFEST.sha256 — integrity boot gate depends on it (DEC-PHASE12-016)"
 fi
 
+# (b2) The model's licence travels with it (DEC-PHASE13-120, #224): the Qwen
+#      Research License's section 3 requires the agreement and a Notice file in
+#      every redistributed copy. Both must sit next to the model and under
+#      /usr/share/doc/orionx/licenses/, byte-identical to the vendored files.
+# @decision DEC-PHASE13-120
+_lic_src="$REPO_ROOT/docs/licenses/Qwen2.5-3B-Instruct"
+for _lic_dst in "$NEBULA_MODELS_DIR" "$SQF/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct"; do
+    for _lic_f in LICENSE NOTICE; do
+        if [[ -f "$_lic_dst/$_lic_f" ]] && cmp -s "$_lic_src/$_lic_f" "$_lic_dst/$_lic_f"; then
+            pass "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file (DEC-PHASE13-120)"
+        else
+            fail "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file" \
+                 "Missing or modified — the image redistributes Qwen2.5-3B without the licence its section 3 requires (#224)"
+        fi
+    done
+done
+
 # (c) nebula dispatcher present and executable
 NEBULA_DISPATCHER="$SQF/opt/orionx/scripts/nebula/nebula"
 if [[ -f "$NEBULA_DISPATCHER" ]]; then
@@ -2179,7 +2196,7 @@ fi
 #   (c) /usr/share/applications/orionx-matrix-commander.desktop staged for XFCE
 #       application menu;
 #   (d) /usr/local/bin/matrix-commander symlink present when venv install succeeded;
-#   (e) /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — deferred to W11-5b).
+#   (e) /opt/orionx/comms/gomuks/ NOT present (gomuks dropped, DEC-PHASE13-124).
 # ===========================================================================
 section "23. W11-5 Layer A: matrix-commander comms skeleton (DEC-PHASE11-006)"
 
@@ -2247,16 +2264,15 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 23e. /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — W11-5b will flip)
+# 23e. /opt/orionx/comms/gomuks/ NOT present (gomuks dropped, DEC-PHASE13-124)
 # ---------------------------------------------------------------------------
-# Layer A intentionally ships NO gomuks binary; operators wait for W11-5b.
-# When W11-5b lands and stages the gomuks static binary, this assertion should
-# be inverted to REQUIRE its presence.
+# gomuks is not shipped: Element and matrix-commander cover Matrix. Revisit
+# when gomuks/gomuks#662 ships a terminal client with the backend embedded.
 if [[ ! -d "$SQF/opt/orionx/comms/gomuks" ]]; then
-    pass "23e: /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — deferred to W11-5b)"
+    pass "23e: /opt/orionx/comms/gomuks/ NOT present (DEC-PHASE13-124)"
 else
     fail "23e: /opt/orionx/comms/gomuks/ NOT present" \
-         "gomuks directory found — Layer A should not include gomuks. If W11-5b has landed, invert this assertion."
+         "gomuks directory found — gomuks was dropped (DEC-PHASE13-124, #206)"
 fi
 
 # ===========================================================================
@@ -2627,7 +2643,7 @@ fi
 # 26c. All 5 new installer stubs present + executable + source the library
 # ---------------------------------------------------------------------------
 echo "  [26c] Verifying 5 new installer stubs present, executable, and sourcing library"
-# install-gomuks.sh was removed (DEC-PHASE13-003, #206).
+# install-gomuks.sh was removed (DEC-PHASE13-003, DEC-PHASE13-124, #206).
 for stub in install-ghidra.sh install-element.sh install-floss.sh install-trid.sh; do
     STUB_SRC="$OPTIONAL_SRC/$stub"
     STUB_SQF="$OPTIONAL_SQF/$stub"

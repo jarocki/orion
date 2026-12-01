@@ -15,7 +15,8 @@
     { "name": "Matrix Client (Element)", "version": "1.11.34", "license": "Apache 2.0", "website": "https://element.io" },
     { "name": "Lynis", "version": "3.0.0", "license": "GPLv3", "website": "https://cisofy.com/lynis" },
     { "name": "Cowrie Honeypot", "version": "2.3.0", "license": "MIT", "website": "https://github.com/cowrie/cowrie" },
-    { "name": "OpenWrt Firmware Image", "version": "19.07.8", "license": "GPLv2", "source": "OpenWrt Project" }
+    { "name": "OpenWrt Firmware Image", "version": "19.07.8", "license": "GPLv2", "source": "OpenWrt Project" },
+    { "name": "Qwen2.5-3B-Instruct (Nebula model, Q4_K_M GGUF)", "license": "Qwen RESEARCH LICENSE AGREEMENT (research and evaluation use only; LICENSE and NOTICE in /usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct/)", "website": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct" }
   ],
   "history": [
     { "version": "1.0.0", "codename": "Squirrel Edition", "date": "2024-01-15", "summary": "Initial prototype with basic IR tools and simple UI." },

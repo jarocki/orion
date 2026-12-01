@@ -651,7 +651,7 @@ check_prerequisites() {
 # @decision DEC-PHASE10-008
 # @title Nebula model staging: HuggingFace download + SHA-256 verify + rsync into chroot
 # @status accepted
-# @rationale W11-1 swaps the bundled model to Qwen2.5-3B-Instruct Q4_K_M (~1.9 GB, Apache-2.0)
+# @rationale W11-1 swaps the bundled model to Qwen2.5-3B-Instruct Q4_K_M (~1.9 GB; licence: DEC-PHASE13-120)
 #   per DEC-PHASE11-002 (Mistral-7B-Instruct-v0.3 Q4_K_M retired). The model is bundled
 #   directly into the ISO so the system works fully offline on first boot (DEC-006 LOCAL-ONLY).
 #   The model is NOT committed to git (~1.9 GB would still bloat every clone); instead
@@ -806,6 +806,59 @@ stage_nebula_model() {
     log "  Generating MANIFEST.sha256..."
     (cd "$models_dir" && sha256sum "$model_filename" > MANIFEST.sha256)
     log "  MANIFEST.sha256: $(cat "$models_dir/MANIFEST.sha256")"
+
+    # -----------------------------------------------------------------------
+    # @decision DEC-PHASE13-120
+    # @title The bundled Qwen2.5-3B ships with its Qwen Research licence and
+    #   NOTICE; labels say so; replaced in v3.5.0
+    # @status accepted
+    # @date 2026-11-30
+    # @category NEBULA
+    # @rationale #224: Qwen2.5-3B-Instruct, bundled since W11-1
+    #   (DEC-PHASE11-002), is under the Qwen RESEARCH LICENSE AGREEMENT
+    #   (2024-09-19), not Apache-2.0 as the manifest, README and the T5 test
+    #   claimed. It grants use and distribution for non-commercial purposes
+    #   only (research or evaluation), and section 3 lets us redistribute only
+    #   if every copy carries the agreement and a Notice file with the exact
+    #   attribution sentence. v3.0.0-v3.1.6 shipped neither. Owner decision:
+    #   comply now and replace the model in v3.5.0 (#227). Correct labels plus
+    #   a shipped LICENSE and NOTICE make v3.2.0 a lawful redistribution
+    #   without changing Nebula's behaviour. This supersedes the licence claim
+    #   in DEC-PHASE11-002; its model choice stands.
+    #   The manifest is the authority: model_license names the licence,
+    #   model_license_dir holds LICENSE (vendored verbatim from upstream) and
+    #   NOTICE, and model_license_sha256 pins the LICENSE text. This step
+    #   refuses to build if either file is missing or the text drifted, then
+    #   copies both next to the model. The same files reach
+    #   /usr/share/doc/orionx/licenses/ through stage_application_content's
+    #   docs/ rsync. store.py consolidate deletes only orphan blobs and the
+    #   source GGUF, and integrity.py checks only MANIFEST.sha256 entries, so
+    #   both files survive hook 0510 and do not affect the boot gate.
+    #   tests/unit/test_nebula_model_manifest.sh T5 pins the repo side and
+    #   test-iso-content-presence.sh section 15 checks the image.
+    # -----------------------------------------------------------------------
+    local license_dir license_sha256 license_computed
+    license_dir="$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['model_license_dir'])" "$manifest")"
+    license_sha256="$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['model_license_sha256'])" "$manifest")"
+    local f
+    for f in LICENSE NOTICE; do
+        if [[ ! -s "$REPO_ROOT/$license_dir/$f" ]]; then
+            log "ERROR: model licence file missing: $REPO_ROOT/$license_dir/$f"
+            log "       The model's licence requires it in every copy (DEC-PHASE13-120)."
+            exit 1
+        fi
+    done
+    license_computed="$(sha256sum "$REPO_ROOT/$license_dir/LICENSE" | awk '{print $1}')"
+    if [[ "$license_computed" != "$license_sha256" ]]; then
+        log "ERROR: $license_dir/LICENSE does not match model_license_sha256"
+        log "       Expected: $license_sha256"
+        log "       Got:      $license_computed"
+        log "       The licence must ship verbatim (DEC-PHASE13-120)."
+        exit 1
+    fi
+    install -m 0644 "$REPO_ROOT/$license_dir/LICENSE" "$models_dir/LICENSE"
+    install -m 0644 "$REPO_ROOT/$license_dir/NOTICE" "$models_dir/NOTICE"
+    log "  Model LICENSE + NOTICE staged next to the model (DEC-PHASE13-120)"
 
     log "Nebula model staged: $dest_file ($(du -sh "$dest_file" | cut -f1))"
 }

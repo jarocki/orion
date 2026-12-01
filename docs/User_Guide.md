@@ -832,7 +832,9 @@ GODSEYE (Apache-2.0, vendored at a pinned upstream commit under `/opt/orionx/osi
 
 ## 8. Nebula AI
 
-Nebula is Orion-X's on-device assistant: ollama serving **Qwen2.5-3B-Instruct** (a 1.9 GB open-source language model, stored in a compact "Q4_K_M" form), run by `nebula-runtime.service`. It answers questions, explains tool output, and can call a fixed set of local tools.
+Nebula is Orion-X's on-device assistant: ollama serving **Qwen2.5-3B-Instruct** (a 1.9 GB open-weight language model, stored in a compact "Q4_K_M" form), run by `nebula-runtime.service`. It answers questions, explains tool output, and can call a fixed set of local tools.
+
+**Licence: research and evaluation use only.** The bundled model is not open source in the usual sense. Alibaba Cloud licenses Qwen2.5-3B-Instruct under the **Qwen RESEARCH LICENSE AGREEMENT**, which permits use, copying and redistribution for research or evaluation purposes only; any other use needs a separate licence from Alibaba Cloud. The agreement and its NOTICE ship with the model in `/opt/orionx/nebula/models/` and in [`/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct/`](licenses/Qwen2.5-3B-Instruct/LICENSE) (upstream: <https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE>). Orion-X v3.0.0 to v3.1.6 shipped the same model labelled Apache-2.0, which was wrong, and without these files ([#224](https://github.com/jarocki/orion/issues/224)). v3.5.0 replaces it with an Apache-2.0 model (see [#227](https://github.com/jarocki/orion/issues/227)).
 
 **What "local" means here.** The model and everything you type stay on this machine: ollama listens on `127.0.0.1:11434` only, `nebula-runtime.service` pins it to loopback at the kernel (`IPAddressDeny=any`, `IPAddressAllow=localhost`), and its AppArmor profile confines what it can touch on disk (model files read-only, no writes to your home directory, no launching of system programs). Nebula never needs the internet. Network egress is **not** blocked by policy, though — on a disconnected deck nothing can leave; on a connected deck treat ollama like any other local service.
 

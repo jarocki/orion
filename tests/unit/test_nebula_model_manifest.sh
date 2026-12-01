@@ -141,15 +141,72 @@ fi
 echo ""
 
 # ===========================================================================
-# T5: model_license is Apache-2.0
+# T5: model_license is the Qwen Research licence, and its LICENSE + NOTICE are
+#     vendored in the repo (DEC-PHASE13-120, #224). Qwen2.5-3B-Instruct is NOT
+#     Apache-2.0: research and evaluation use only, and section 3 of the
+#     agreement requires both files in every redistributed copy.
 # ===========================================================================
-echo "[T5] model_license is Apache-2.0"
-LICENSE="$(python3 -c "import json; print(json.load(open('$MANIFEST'))['model_license'])" 2>/dev/null)"
-if [[ "$LICENSE" == "Apache-2.0" ]]; then
-    pass "model_license == Apache-2.0"
+echo "[T5] model_license is Qwen-Research; LICENSE + NOTICE vendored (DEC-PHASE13-120)"
+mf() { python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],''))" "$MANIFEST" "$1" 2>/dev/null; }
+LICENSE="$(mf model_license)"
+if [[ "$LICENSE" == "Qwen-Research" ]]; then
+    pass "model_license == Qwen-Research"
 else
-    fail "model_license == Apache-2.0" \
-         "Got: $LICENSE — Qwen2.5-3B-Instruct is Apache-2.0 (DEC-PHASE11-002)"
+    fail "model_license == Qwen-Research" \
+         "Got: $LICENSE — Qwen2.5-3B-Instruct is under the Qwen RESEARCH LICENSE AGREEMENT, not Apache-2.0 (DEC-PHASE13-120)"
+fi
+LICENSE_URL="$(mf model_license_url)"
+if [[ "$LICENSE_URL" == "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE" ]]; then
+    pass "model_license_url points at the upstream Qwen2.5-3B-Instruct LICENSE"
+else
+    fail "model_license_url points at the upstream Qwen2.5-3B-Instruct LICENSE" "Got: '$LICENSE_URL'"
+fi
+# _license_note may name Apache-2.0 to say the model is NOT under it; no
+# other field may mention it.
+APACHE_FIELDS="$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(' '.join(k for k,v in d.items() if k!='_license_note' and 'apache' in str(v).lower()))" "$MANIFEST")"
+if [[ -z "$APACHE_FIELDS" ]]; then
+    pass "no manifest field (other than _license_note) claims Apache for the model"
+else
+    fail "no manifest field (other than _license_note) claims Apache for the model" \
+         "Apache mentioned in: $APACHE_FIELDS"
+fi
+
+# Upstream LICENSE as fetched 2026-11-30 from
+# https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/raw/main/LICENSE
+EXPECTED_LICENSE_SHA="ef52482bb785733093dc9a2e8edd8e764c77d12d8e9d8f10a80c9b547d32d0f9"
+LICENSE_DIR="$REPO_ROOT/$(mf model_license_dir)"
+LICENSE_SHA_PIN="$(mf model_license_sha256)"
+if [[ "$LICENSE_SHA_PIN" == "$EXPECTED_LICENSE_SHA" ]]; then
+    pass "model_license_sha256 == $EXPECTED_LICENSE_SHA"
+else
+    fail "model_license_sha256 == $EXPECTED_LICENSE_SHA" "Got: '$LICENSE_SHA_PIN'"
+fi
+if [[ -f "$LICENSE_DIR/LICENSE" ]]; then
+    LICENSE_FILE_SHA="$(python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$LICENSE_DIR/LICENSE")"
+    if [[ "$LICENSE_FILE_SHA" == "$EXPECTED_LICENSE_SHA" ]]; then
+        pass "$(mf model_license_dir)/LICENSE is the verbatim upstream text (sha256 pinned)"
+    else
+        fail "$(mf model_license_dir)/LICENSE is the verbatim upstream text" \
+             "sha256 $LICENSE_FILE_SHA != $EXPECTED_LICENSE_SHA — the licence must ship unmodified (stage_nebula_model refuses it)"
+    fi
+    if head -1 "$LICENSE_DIR/LICENSE" | grep -qx 'Qwen RESEARCH LICENSE AGREEMENT'; then
+        pass "LICENSE is the Qwen RESEARCH LICENSE AGREEMENT"
+    else
+        fail "LICENSE is the Qwen RESEARCH LICENSE AGREEMENT" "first line: $(head -1 "$LICENSE_DIR/LICENSE")"
+    fi
+else
+    fail "model licence file exists" "Not found: $LICENSE_DIR/LICENSE"
+fi
+EXPECTED_NOTICE="Qwen is licensed under the Qwen RESEARCH LICENSE AGREEMENT, Copyright (c) Alibaba Cloud. All Rights Reserved."
+if [[ -f "$LICENSE_DIR/NOTICE" ]]; then
+    if [[ "$(cat "$LICENSE_DIR/NOTICE")" == "$EXPECTED_NOTICE" ]]; then
+        pass "NOTICE carries exactly the section 3c attribution sentence"
+    else
+        fail "NOTICE carries exactly the section 3c attribution sentence" \
+             "Got: '$(cat "$LICENSE_DIR/NOTICE")'"
+    fi
+else
+    fail "model NOTICE file exists" "Not found: $LICENSE_DIR/NOTICE"
 fi
 echo ""
 
