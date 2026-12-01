@@ -1,7 +1,7 @@
 # Orion-X Phoenix Edition — Cyberdeck for the Good Guys
 
 **Source version:** v3.2.0 (the Cockpit installs and removes optional tools in place, and auto-healing consent and Nebula warm-up are Cockpit controls; resource alarms and where-it-is-heading trends on LIVE; Ollama 0.40.17; the QEMU job's in-guest checks gate again; a one-command hardware check, `deck-check.sh`; includes v3.0.1 through v3.1.6). **Latest ISO:** [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) — CI-built and gated from the tag, signed by the owner (2026-11-19), not yet booted on hardware; previous: [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
-**Base:** Debian 13 "trixie" live (kernel 6.12, Python 3.13, XFCE 4.20) | **Runtime:** Qwen2.5-3B-Instruct (Apache-2.0)
+**Base:** Debian 13 "trixie" live (kernel 6.12, Python 3.13, XFCE 4.20) | **Runtime:** Qwen2.5-3B-Instruct (Qwen Research License: research and evaluation use only)
 **Previous line:** v2.1.0-bullseye-rain (final Debian 11 build, kept as a known-good fallback)
 
 **In plain words:** Orion-X is a complete Linux system that you copy onto a USB
@@ -124,8 +124,10 @@ the supported reverse-engineering option and installs post-boot via
 
 ### AI Copilot — Nebula Runtime
 
-- **Ollama 0.40.17** serving **Qwen2.5-3B-Instruct Q4_K_M** locally (1.9 GB, Apache-2.0,
-  approximately 2-3x faster than Mistral-7B on CPU — see DEC-PHASE11-002)
+- **Ollama 0.40.17** serving **Qwen2.5-3B-Instruct Q4_K_M** locally (1.9 GB,
+  approximately 2-3x faster than Mistral-7B on CPU — see DEC-PHASE11-002).
+  The model is under the Qwen Research License: research and evaluation use
+  only (see [License and Attribution](#license-and-attribution))
 - **Integrity check** — the model blob ollama loads is SHA-256-verified at every
   boot by `nebula-integrity-check.service`; on mismatch the runtime is not started
   (DEC-PHASE10-009, DEC-PHASE12-016)
@@ -373,7 +375,7 @@ particular), "What's on the ISO" above is authoritative.
 
 | Slice | What |
 |---|---|
-| W11-1 | Nebula Qwen2.5-3B model swap (−2.5 GB, Apache-2.0) |
+| W11-1 | Nebula Qwen2.5-3B model swap (−2.5 GB) |
 | W11-2 | Debloat (14 packages removed) + bootloader single-authority generator |
 | W11-2b | SC2001 shellcheck hotfix |
 | W11-2c | CI content-presence 4-failure hotfix |
@@ -469,8 +471,17 @@ fixed in v3.1.1 and v3.1.5.
 Orion-X Phoenix Edition is distributed under **GPL-3.0**. Third-party components
 carry their own licenses — see `manifest.json` for the full inventory.
 
+Bundled model (not a permissive licence):
+- Qwen2.5-3B-Instruct, Nebula's model, is under the **Qwen RESEARCH LICENSE
+  AGREEMENT**: use and redistribution for research or evaluation purposes
+  only. The agreement and its NOTICE ship next to the model
+  (`/opt/orionx/nebula/models/LICENSE`, `NOTICE`) and in
+  `/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct/`; the repo copy is
+  [docs/licenses/Qwen2.5-3B-Instruct/](docs/licenses/Qwen2.5-3B-Instruct/).
+  v3.0.0 to v3.1.6 shipped the same model labelled Apache-2.0 and without
+  these files (#224). v3.5.0 replaces it with an Apache-2.0 model (#227).
+
 Key permissive dependencies:
-- Qwen2.5-3B-Instruct (Apache-2.0)
 - Hack font (MIT/Expat + Bitstream Vera, per Debian's fonts-hack copyright)
 - ET-Open Suricata rules (BSD-2-Clause)
 - YARA rules (licensing split documented in `/opt/orionx/yara/README.md`)

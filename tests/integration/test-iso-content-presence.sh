@@ -755,6 +755,23 @@ else
          "store.py consolidate must write MANIFEST.sha256 — integrity boot gate depends on it (DEC-PHASE12-016)"
 fi
 
+# (b2) The model's licence travels with it (DEC-PHASE13-120, #224): the Qwen
+#      Research License's section 3 requires the agreement and a Notice file in
+#      every redistributed copy. Both must sit next to the model and under
+#      /usr/share/doc/orionx/licenses/, byte-identical to the vendored files.
+# @decision DEC-PHASE13-120
+_lic_src="$REPO_ROOT/docs/licenses/Qwen2.5-3B-Instruct"
+for _lic_dst in "$NEBULA_MODELS_DIR" "$SQF/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct"; do
+    for _lic_f in LICENSE NOTICE; do
+        if [[ -f "$_lic_dst/$_lic_f" ]] && cmp -s "$_lic_src/$_lic_f" "$_lic_dst/$_lic_f"; then
+            pass "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file (DEC-PHASE13-120)"
+        else
+            fail "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file" \
+                 "Missing or modified — the image redistributes Qwen2.5-3B without the licence its section 3 requires (#224)"
+        fi
+    done
+done
+
 # (c) nebula dispatcher present and executable
 NEBULA_DISPATCHER="$SQF/opt/orionx/scripts/nebula/nebula"
 if [[ -f "$NEBULA_DISPATCHER" ]]; then
