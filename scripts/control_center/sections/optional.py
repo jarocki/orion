@@ -168,11 +168,11 @@ class OptionalPanel:
         self.box.pack_start(top, False, False, 0)
         note = Gtk.Label(xalign=0)
         note.set_line_wrap(True)
-        # Measured on the v3.2.0 image: live-config's polkit rule approves every
-        # action for the live account, so no password is asked (DEC-PHASE13-058;
-        # issue #203 tracks whether it should). The issue number is not for the screen (F17).
+        # live-config's polkit rule approves every action for the live account
+        # until the first-boot wizard sets a password and replaces that rule
+        # (DEC-PHASE13-123); then polkit asks, remembered ~5 min (DEC-PHASE13-058).
         note.set_markup(f'<span foreground="{V.DIM}" size="small">runs as root through polkit; '
-                        'the live account is approved without a password</span>')
+                        'asks for your password once the first-boot wizard has set one</span>')
         self.box.pack_start(note, False, False, 0)
 
         body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)

@@ -432,7 +432,7 @@ run_packages_checks() {
     if dpkg -l python3-pefile 2>/dev/null | grep -q "^ii"; then
         check_pass "$cat" "pefile available (dpkg python3-pefile)" ""
     elif [[ -f "/opt/orionx/venv/re/bin/python3" ]] && \
-         /opt/orionx/venv/re/bin/python3 -c "import pefile" 2>/dev/null; then
+         /opt/orionx/venv/re/bin/python3 -I -c "import pefile" 2>/dev/null; then
         check_pass "$cat" "pefile available (venv pip install)" ""
     else
         check_fail "$cat" "pefile available (dpkg python3-pefile or venv pip)" \
@@ -706,8 +706,11 @@ run_python_checks() {
     # working install and was filed as issue #66 ("module missing from
     # sys.path"). Mirror what the Cockpit does; SECTIONS is the tab authority
     # it reads (#192 removed the launcher's run_app).
+    # -P / -I: `sudo orionx-diag` runs as root with no password
+    # (DEC-PHASE13-123), so the caller's working directory must not be on
+    # sys.path, where a planted yara.py or json.py would run as root.
     cc_out="$(PYTHONPATH="/opt/orionx/scripts${PYTHONPATH:+:$PYTHONPATH}" \
-              python3 -c 'from control_center.app import SECTIONS' 2>&1)" || cc_exit=$?
+              python3 -P -c 'from control_center.app import SECTIONS' 2>&1)" || cc_exit=$?
     if [[ $cc_exit -eq 0 ]]; then
         check_pass "$cat" "control_center.app importable" ""
     else
@@ -717,7 +720,7 @@ run_python_checks() {
 
     # 6b: python3 yara binding loads
     local yara_exit=0
-    python3 -c 'import yara' 2>/dev/null || yara_exit=$?
+    python3 -I -c 'import yara' 2>/dev/null || yara_exit=$?
     if [[ $yara_exit -eq 0 ]]; then
         check_pass "$cat" "python3 'import yara' loads" ""
     else

@@ -149,7 +149,9 @@ fi
 # recorded fetch looks like.
 # ---------------------------------------------------------------------------
 log "Transforming the catalog and recording the fetch time"
-ORIONX_LOGQUERY_INTEL_DIR="$CACHE_DIR" python3 - "$tmp" "$CACHE_DIR" "$KEV_URL" "$SCRIPT_DIR" <<'PY'
+# -I: runs as root without a password (DEC-PHASE13-123); `python3 -` would
+# otherwise put the caller's working directory first on sys.path.
+ORIONX_LOGQUERY_INTEL_DIR="$CACHE_DIR" python3 -I - "$tmp" "$CACHE_DIR" "$KEV_URL" "$SCRIPT_DIR" <<'PY'
 import json
 import sys
 from pathlib import Path

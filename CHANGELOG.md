@@ -199,6 +199,31 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   The content gate checks the shipped store (section 45). Not yet verified on
   a deck with AppArmor enforcing; that is the v3.2.0 boot test.
 
+### Security
+
+- **Once the first-boot wizard has set a password, `sudo` asks for it except
+  for a reviewed list of Orion-X commands (#203, DEC-PHASE13-123).** The
+  wizard installs `/etc/sudoers.d/zz-orionx-operator` (checked with
+  `visudo` before and after it is moved into place) for the uid-1000
+  account: full `sudo` with the password, and no password for
+  `orionx-mesh join|status|peers|leave|candidates|psk status`,
+  `orionx-capture start|stop IFACE|status|list`, `orionx-diag`,
+  `orionx-freshen-intel|yara|suricata` and
+  `orionx-heal status|verify|pending|list|log|confirm|deny|undo ID`, with
+  their arguments pinned and started in `/` (and their inline `python3 -c`
+  calls now run with `-I`/`-P`, so a planted module in the caller's directory
+  is never imported as root). It also replaces live-config's
+  polkit rule that approved every desktop privilege request with a comment,
+  so `pkexec` and the Cockpit's optional-tool installs ask for the password
+  too. Everything else asks: `orionx-optional`, `setup-matrix.sh`,
+  `setup-wireguard.sh`, `run-lynis.sh`, `orionx-capture export`, the
+  WireGuard import, `orionx-wizard`, `systemctl`, `apt`. Every Cockpit and
+  menu launch that uses `sudo` runs in a terminal, so the prompt can
+  appear. Without a new password (left blank, the no-questions boot) nothing
+  changes, and the wizard's summary and the journal say `sudo` stays
+  password-free. Checked with visudo 1.9.13 on a rendered file; not yet run
+  against sudo 1.9.16 and polkit on a booted image.
+
 ### Removed
 
 - **The `orionx-control-center` launcher and its menu entry (#192).** Since

@@ -24,7 +24,10 @@
     rules override these defaults. pkcheck authorizes this action for
     orionx-operator with no prompt (exit 0). auth_admin_keep therefore applies
     only to other accounts, or once #203 removes that rule; the Cockpit and the
-    User Guide say so instead of promising a prompt.
+    User Guide say so instead of promising a prompt. Amended 2026-11-30: #203
+    is decided (DEC-PHASE13-123). When the first-boot wizard sets the
+    operator's password it replaces sudo_on_live.rules with a comment, so this
+    action's auth_admin_keep applies to the operator from then on.
 -->
 <policyconfig>
   <vendor>Orion-X Phoenix Edition</vendor>

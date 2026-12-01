@@ -237,7 +237,7 @@ main() {
         echo "ERROR: suricata.yaml default-rule-path is '$cfg_path' but this" >&2
         echo "       script installs into '$RULES_DIR'. Suricata would not read" >&2
         echo "       what we wrote. Re-run with:" >&2
-        echo "         sudo ORIONX_SURICATA_RULES_DIR=$cfg_path orionx-freshen-suricata" >&2
+        echo "         sudo env ORIONX_SURICATA_RULES_DIR=$cfg_path orionx-freshen-suricata" >&2
         exit 1
     fi
 
