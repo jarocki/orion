@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from control_center.helpers import netpic_view as N  # noqa: E402
+from cockpit_tabs.helpers import netpic_view as N  # noqa: E402
 
 FX = ROOT / "tests" / "fixtures"
 NOW = 1790658600.0
@@ -167,12 +167,12 @@ class Probes(unittest.TestCase):
 
 class Surfaces(unittest.TestCase):
     def test_this_network_tile_opens_the_page_not_the_launcher(self):
-        from control_center.helpers import tools_data as T  # noqa: PLC0415
+        from cockpit_tabs.helpers import tools_data as T  # noqa: PLC0415
         self.assertEqual(T.launch_argv({"id": "network", "kind": "page", "launch": "/network/"}),
                          ("detached", ["orionx-osint", "--page", "network"]))
 
     def test_a_shipped_zeek_is_listed_only_under_sensors(self):
-        from control_center.helpers import optional_view as V  # noqa: PLC0415
+        from cockpit_tabs.helpers import optional_view as V  # noqa: PLC0415
         shipped = {"id": "zeek", "state": "active", "can_uninstall": False}
         absent_zeek = {"id": "zeek", "state": "not_installed", "can_install": True}
         ours = {"id": "zeek", "state": "installed", "can_uninstall": True}
@@ -197,7 +197,7 @@ class QaRound1(unittest.TestCase):
         self.assertTrue(S.page_url(8765, "network", 3600).endswith("/network/?window=3600"))
         self.assertTrue(S.page_url(8765, "network").endswith("/network/"))
         self.assertTrue(S.page_url(8765, "pewpew", 3600).endswith("/pewpew/"), "only the network page takes it")
-        src = (ROOT / "scripts/control_center/sections/net_picture.py").read_text()
+        src = (ROOT / "scripts/cockpit_tabs/sections/net_picture.py").read_text()
         self.assertIn('"--network-window", str(int(self.window))', src)
         js = (ROOT / "iso/config/includes.chroot/opt/orionx/osint/network/network.js").read_text()
         self.assertIn('URLSearchParams(window.location.search).get("window")', js)

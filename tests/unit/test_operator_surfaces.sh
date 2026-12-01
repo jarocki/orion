@@ -109,7 +109,7 @@ cp "$INC"/usr/share/applications/*.desktop "$APPS_DIR/"
 MESH_CMDS="$(ORIONX_SKIP_ROOT_CHECK=1 bash "$REPO_ROOT/scripts/mesh/orionx-mesh" help 2>/dev/null \
     | awk '/^Commands:/{f=1;next} /^$/{f=0} f{print $1}' | tr '\n' ' ')"
 DESKTOP_REPORT="$(python3 "$SCRIPT_DIR/lib/check_desktop_entries.py" "$APPS_DIR" "$INC" "$H0700" \
-    "$REPO_ROOT/scripts/control_center/app.py" "$MESH_CMDS" "$INC/etc/xdg/autostart")"
+    "$REPO_ROOT/scripts/cockpit_tabs/app.py" "$MESH_CMDS" "$INC/etc/xdg/autostart")"
 if [[ "$DESKTOP_REPORT" == OK* ]]; then
     pass "menu + autostart entries: unique names, no retired names or jargon, Exec/Icon resolve (${DESKTOP_REPORT#OK })"
 else

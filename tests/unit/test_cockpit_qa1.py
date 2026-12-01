@@ -23,8 +23,8 @@ POSTURED = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(POSTURED)
 
 import cockpit_lib as L  # noqa: E402
-from control_center.helpers import net_data as N  # noqa: E402
-from control_center.helpers import posture_data as PD  # noqa: E402
+from cockpit_tabs.helpers import net_data as N  # noqa: E402
+from cockpit_tabs.helpers import posture_data as PD  # noqa: E402
 
 
 # ------------------------------------------------- defect 1/4: one staleness rule (DEC-PHASE13-109)
@@ -111,13 +111,13 @@ def test_the_network_tab_uses_the_same_rule(tmp_path):
     assert not N.capture_state(p, now=now)["known"], "net_data kept a private 60 s rule"
     p.write_text(json.dumps({"ts": now - 3, "publish_every": 2.0, "capture": []}))
     assert N.capture_state(p, now=now)["known"]
-    assert "STATUS_STALE_S" not in (ROOT / "scripts/control_center/helpers/net_data.py").read_text()
+    assert "STATUS_STALE_S" not in (ROOT / "scripts/cockpit_tabs/helpers/net_data.py").read_text()
 
 
 def test_no_reader_keeps_its_own_posture_staleness_constant():
     # Every freshness decision about posture-status.json goes through posture_data.
-    for rel in ("scripts/cockpit/orionx-cockpit", "scripts/control_center/sections/ir.py",
-                "scripts/control_center/settings_drawer.py", "scripts/control_center/helpers/net_data.py"):
+    for rel in ("scripts/cockpit/orionx-cockpit", "scripts/cockpit_tabs/sections/ir.py",
+                "scripts/cockpit_tabs/settings_drawer.py", "scripts/cockpit_tabs/helpers/net_data.py"):
         src = (ROOT / rel).read_text()
         assert "now - float(status.get(\"ts\")" not in src and "STALE_S =" not in src, rel
 
@@ -188,7 +188,7 @@ def _ir():
     import types  # noqa: PLC0415
     # ir.py needs GTK only to draw; its pure helpers are tested without it when gi is absent.
     try:
-        from control_center.sections import ir  # noqa: PLC0415
+        from cockpit_tabs.sections import ir  # noqa: PLC0415
         return ir
     except (ImportError, ValueError):
         return types.SimpleNamespace(skip=True)
@@ -217,7 +217,7 @@ def test_sensor_buttons_are_always_the_same_three_slots():
 # present. (apt-cache in debian:trixie, 2026-11-29; every other pkg: name in
 # the catalogue is a real package.)
 def test_a_virtual_package_name_is_found_through_its_provider(tmp_path):
-    from control_center.helpers import tools_data as T  # noqa: PLC0415
+    from cockpit_tabs.helpers import tools_data as T  # noqa: PLC0415
     (tmp_path / "bind9-dnsutils:amd64.list").write_text("/usr/bin/dig\n")
     assert T.pkg_installed("dnsutils", tmp_path)
     assert not T.pkg_installed("nmap", tmp_path)
@@ -226,7 +226,7 @@ def test_a_virtual_package_name_is_found_through_its_provider(tmp_path):
 
 # ------------------------------------------------- D11: a mesh never set up is not a fault
 def test_a_mesh_never_joined_reads_not_joined_on_the_mesh_tab_too():
-    from control_center.helpers import mesh_data as M  # noqa: PLC0415
+    from cockpit_tabs.helpers import mesh_data as M  # noqa: PLC0415
     s = M.mesh_summary(None, 1000.0, wg_up=False)
     assert s["text"].startswith("Mesh: not joined") and "timer" not in s["text"], s
     assert L.mesh_state(s["state"], False) == "not_joined"

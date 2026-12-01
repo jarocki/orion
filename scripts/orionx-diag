@@ -81,7 +81,7 @@ Categories:
   packages          dpkg -l for expected Phase 11 packages; clamav ABSENT gate
   files             Nebula model, comms, yara, suricata, optional, branding assets
   systemd           nebula-integrity-check, nebula-runtime.service, suricata, NM, lightdm
-  python            control_center.app importable; yara Python binding loads
+  python            cockpit_tabs.app importable; yara Python binding loads
   nebula            ollama binary + model SHA match + last-run status
   branding          Plymouth theme + plymouthd.conf, GTK theme, MOTD wordmark
   freshen           orionx-freshen-yara + orionx-freshen-suricata on PATH
@@ -698,9 +698,9 @@ run_systemd_checks() {
 run_python_checks() {
     local cat="python"
 
-    # 6a: control_center.app importable
+    # 6a: cockpit_tabs.app importable
     local cc_out cc_exit=0
-    # control_center lives at /opt/orionx/scripts/control_center, which is not
+    # cockpit_tabs lives at /opt/orionx/scripts/cockpit_tabs, which is not
     # on the default sys.path — orionx-cockpit inserts its parent directory
     # before importing. A bare `python3 -c` does not, so this failed on a
     # working install and was filed as issue #66 ("module missing from
@@ -710,11 +710,11 @@ run_python_checks() {
     # (DEC-PHASE13-123), so the caller's working directory must not be on
     # sys.path, where a planted yara.py or json.py would run as root.
     cc_out="$(PYTHONPATH="/opt/orionx/scripts${PYTHONPATH:+:$PYTHONPATH}" \
-              python3 -P -c 'from control_center.app import SECTIONS' 2>&1)" || cc_exit=$?
+              python3 -P -c 'from cockpit_tabs.app import SECTIONS' 2>&1)" || cc_exit=$?
     if [[ $cc_exit -eq 0 ]]; then
-        check_pass "$cat" "control_center.app importable" ""
+        check_pass "$cat" "cockpit_tabs.app importable" ""
     else
-        check_fail "$cat" "control_center.app importable" \
+        check_fail "$cat" "cockpit_tabs.app importable" \
             "import failed (exit $cc_exit): $(echo "$cc_out" | head -3)"
     fi
 

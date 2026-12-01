@@ -44,12 +44,12 @@ sys.path.insert(0, str(_here.parent.parent / "awareness"))
 import deck_vitals as V  # noqa: E402  (DEC-PHASE12-049: one authority for hostname/IP/vitals)
 import network_picture as NP  # noqa: E402  (DEC-PHASE13-046: the NETWORK panel's host count and local/internet split, #93)
 sys.path.insert(0, str(_here.parent.parent))
-from control_center import app as CC  # noqa: E402  (DEC-PHASE12-053: the tab authority)
-from control_center import settings_drawer as SD  # noqa: E402  (#95: the environment controls)
-from control_center.helpers import ux as CCUX  # noqa: E402
-from control_center.helpers import mesh_data as MD  # noqa: E402  (DEC-PHASE12-067)
-from control_center.helpers import posture_data as PD  # noqa: E402  (is_fresh, verdict: the request/enforcement authority)
-from control_center.helpers.background import Poller, run_async  # noqa: E402  (DEC-PHASE12-068)
+from cockpit_tabs import app as CC  # noqa: E402  (DEC-PHASE12-053: the tab authority)
+from cockpit_tabs import settings_drawer as SD  # noqa: E402  (#95: the environment controls)
+from cockpit_tabs.helpers import ux as CCUX  # noqa: E402
+from cockpit_tabs.helpers import mesh_data as MD  # noqa: E402  (DEC-PHASE12-067)
+from cockpit_tabs.helpers import posture_data as PD  # noqa: E402  (is_fresh, verdict: the request/enforcement authority)
+from cockpit_tabs.helpers.background import Poller, run_async  # noqa: E402  (DEC-PHASE12-068)
 
 try:
     import gi
@@ -1547,7 +1547,7 @@ def main(argv=None) -> int:
                     help="with --tab tools: select this optional tool (the Workbench's Manage in Cockpit, #200)")
     args = ap.parse_args(argv)
     if args.focus:
-        from control_center.sections import optional as _OPT  # noqa: PLC0415
+        from cockpit_tabs.sections import optional as _OPT  # noqa: PLC0415
         _OPT.FOCUS = args.focus
     try:
         win = Cockpit(fullscreen=args.fullscreen, demo=args.demo, tab=args.tab, settings=args.settings)

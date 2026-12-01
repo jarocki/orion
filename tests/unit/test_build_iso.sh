@@ -665,14 +665,14 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# T24: scripts/control_center/orionx-control-center entry script exists (W9-2)
+# T24: scripts/cockpit_tabs/orionx-control-center entry script exists (W9-2)
 #
 # stage_application_content rsyncs scripts/ — the entry script must exist
 # in the source tree so it gets staged into the ISO automatically.
 # ---------------------------------------------------------------------------
 echo "[T24] the orionx-control-center launcher is gone (#192)"
-CC_ENTRY="$REPO_ROOT/scripts/control_center/orionx-control-center"
-run_test "scripts/control_center/orionx-control-center removed (#192)" "[[ ! -e '$CC_ENTRY' ]]"
+CC_ENTRY="$REPO_ROOT/scripts/cockpit_tabs/orionx-control-center"
+run_test "scripts/cockpit_tabs/orionx-control-center removed (#192)" "[[ ! -e '$CC_ENTRY' ]]"
 echo ""
 
 # ---------------------------------------------------------------------------

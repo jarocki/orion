@@ -14,7 +14,7 @@ echo "[settings_io]"
 if python3 - "$ROOT" <<'PY'
 import os, sys, tempfile, pathlib
 root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root/"scripts"))
-from control_center.helpers import settings_io as S
+from cockpit_tabs.helpers import settings_io as S
 def ck(c, m):
     print(("  ok   " if c else "  FAIL ") + m)
     if not c: raise SystemExit(1)
@@ -42,7 +42,7 @@ echo "[posture verdict: requested until orionx-postured confirms (UX-01)]"
 if python3 - "$ROOT" <<'PY'
 import sys, pathlib
 root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root/"scripts"))
-from control_center.helpers import posture_data as P
+from cockpit_tabs.helpers import posture_data as P
 def ck(c, m):
     print(("  ok   " if c else "  FAIL ") + m)
     if not c: raise SystemExit(1)

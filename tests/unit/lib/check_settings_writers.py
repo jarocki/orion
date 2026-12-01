@@ -5,7 +5,7 @@ Driven by tests/unit/test_settings_writers.sh; usable alone:
 
     python3 tests/unit/lib/check_settings_writers.py [ROOT] [--json]
 
-DEC-PHASE13-048 (scripts/control_center/settings_drawer.py): one writer per
+DEC-PHASE13-048 (scripts/cockpit_tabs/settings_drawer.py): one writer per
 settings file. This proves it statically, from the code that ships, without
 importing any of it:
 
@@ -50,9 +50,9 @@ from pathlib import Path
 REGISTRY: dict[str, tuple[str | None, str]] = {
     "autonomy.json": ("scripts/healing/healing_lib.py",
                       "auto-healing consent; `orionx-heal autonomy` (Cockpit → Settings → Engine)"),
-    "threat-posture": ("scripts/control_center/helpers/posture_data.py",
+    "threat-posture": ("scripts/cockpit_tabs/helpers/posture_data.py",
                        "requested posture tier; Cockpit → Settings (request_tier)"),
-    "sensors": ("scripts/control_center/helpers/posture_data.py",
+    "sensors": ("scripts/cockpit_tabs/helpers/posture_data.py",
                 "manual Suricata/Zeek start/stop; Cockpit → Orion Tools → Sensors (request_sensor, DEC-PHASE13-073)"),
     "rain.json": ("scripts/rain/rain_lib.py",
                   "R.A.I.N. settings; Cockpit → Settings and `orionx-rain` (save_config)"),

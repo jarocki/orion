@@ -9,7 +9,7 @@ Surfaces:
 
 The threat-posture selector and the R.A.I.N. controls that used to sit below
 these moved to the Cockpit settings drawer (#95, DEC-PHASE13-048:
-control_center/settings_drawer.py), so they are one click away on every tab.
+cockpit_tabs/settings_drawer.py), so they are one click away on every tab.
 
 Probes run in a worker thread (helpers/background, DEC-PHASE12-068). Only the
 two alertable service probes keep running while the tab is hidden, so a
@@ -22,7 +22,7 @@ degraded firewall still sounds while the operator watches LIVE.
   with the live health monitor the operator asked for. (The tier selector it
   also carried is in the settings drawer since #95; its writer is
   posture_data.request_tier.) No privileged calls, no third-party imports
-  (test_control_center.sh import invariant).
+  (test_cockpit_tabs_package.sh import invariant).
 
 @decision DEC-PHASE9-019
 @title from __future__ import annotations required in all Phase 10 Python modules

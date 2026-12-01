@@ -165,7 +165,7 @@ No `systemctl unmask` step is needed; the gate is the sentinel file.
 
 ### 6. `python`
 
-- `from control_center.app import run_app` succeeds (the W9-2 import-path fix)
+- `from cockpit_tabs.app import SECTIONS` succeeds with `/opt/orionx/scripts` on `PYTHONPATH` (the W9-2 import-path fix)
 - `import yara` succeeds in the system Python (`python3-yara`)
 
 ### 7. `nebula`

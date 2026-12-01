@@ -10,7 +10,7 @@ Output format: "▲ wlan0" (up with interface name) or "▼ down" (no NM conns).
 @decision DEC-PHASE9-019
 @title Bullseye Python 3.9 + PEP-563 (from __future__ import annotations)
 @status accepted
-@rationale See control_center/helpers/subprocess_runner.py for full rationale.
+@rationale See cockpit_tabs/helpers/subprocess_runner.py for full rationale.
 """
 from __future__ import annotations
 

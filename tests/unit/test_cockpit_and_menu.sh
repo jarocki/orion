@@ -16,7 +16,7 @@ CH="$REPO_ROOT/iso/config/includes.chroot"
 HOOK="$REPO_ROOT/iso/config/hooks/live/0700-orionx-setup.hook.chroot"
 PKGS="$REPO_ROOT/iso/config/package-lists/orionx.list.chroot"
 CK="$REPO_ROOT/scripts/cockpit"
-APP="$REPO_ROOT/scripts/control_center/app.py"
+APP="$REPO_ROOT/scripts/cockpit_tabs/app.py"
 
 section "Orion application menu (DEC-PHASE12-006)"
 D="$CH/usr/share/desktop-directories/orionx.directory"

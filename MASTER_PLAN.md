@@ -4836,7 +4836,7 @@ them before merge.
 ### Phase 13 — Control Center demotion (#95)
 
 v3.1.5. Operator decision 2026-10-05, recorded as DEC-PHASE13-048
-(`scripts/control_center/settings_drawer.py`): the **Orion Cockpit** is for
+(`scripts/cockpit_tabs/settings_drawer.py`): the **Orion Cockpit** is for
 seeing, hearing and changing the immediate environment; the **Orion
 Workbench** is the analyst's toolbox; every settings file has exactly one
 writer. The demotion is DEC-PHASE13-049 (`scripts/control_center/moved.py`).

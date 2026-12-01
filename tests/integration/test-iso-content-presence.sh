@@ -557,7 +557,7 @@ fi
 #        sections define the plug-in surfaces for W10-1 through W10-6.
 # @status accepted
 # @rationale stage_application_content rsyncs scripts/ → /opt/orionx/scripts/
-#   so the control_center/ module lands in the ISO automatically. The 0700
+#   so the cockpit_tabs/ module lands in the ISO automatically. The 0700
 #   hook creates the /usr/bin/orionx-control-center symlink and copies the
 #   .desktop launcher. Package presence is asserted via dpkg/status (same
 #   pattern as section 8). DEC-PHASE9-014 pipefail guard applied to any
@@ -566,25 +566,25 @@ fi
 section "14. W9-2: Control Center — GTK app + GTK/genmon packages staged"
 
 # (a) #192: the orionx-control-center launcher is gone (the Cockpit is the window)
-if [[ ! -e "$SQF/opt/orionx/scripts/control_center/orionx-control-center" ]]; then
+if [[ ! -e "$SQF/opt/orionx/scripts/cockpit_tabs/orionx-control-center" ]]; then
     pass "orionx-control-center launcher not shipped (#192)"
 else
-    fail "orionx-control-center launcher not shipped" "scripts/control_center/orionx-control-center is back"
+    fail "orionx-control-center launcher not shipped" "scripts/cockpit_tabs/orionx-control-center is back"
 fi
 
 # (b) Python module present (app.py + at least one section file)
-if [[ -f "$SQF/opt/orionx/scripts/control_center/app.py" ]]; then
-    pass "/opt/orionx/scripts/control_center/app.py staged"
+if [[ -f "$SQF/opt/orionx/scripts/cockpit_tabs/app.py" ]]; then
+    pass "/opt/orionx/scripts/cockpit_tabs/app.py staged"
 else
-    fail "/opt/orionx/scripts/control_center/app.py staged" \
-         "control_center/ Python package must be staged via stage_application_content"
+    fail "/opt/orionx/scripts/cockpit_tabs/app.py staged" \
+         "cockpit_tabs/ Python package must be staged via stage_application_content"
 fi
 
-if [[ -f "$SQF/opt/orionx/scripts/control_center/sections/nebula.py" ]]; then
-    pass "/opt/orionx/scripts/control_center/sections/nebula.py staged"
+if [[ -f "$SQF/opt/orionx/scripts/cockpit_tabs/sections/nebula.py" ]]; then
+    pass "/opt/orionx/scripts/cockpit_tabs/sections/nebula.py staged"
 else
-    fail "/opt/orionx/scripts/control_center/sections/nebula.py staged" \
-         "control_center/sections/ not fully staged — check rsync in stage_application_content"
+    fail "/opt/orionx/scripts/cockpit_tabs/sections/nebula.py staged" \
+         "cockpit_tabs/sections/ not fully staged — check rsync in stage_application_content"
 fi
 
 # (c, d) #192: neither the /usr/bin link nor the menu entry ships
@@ -1047,12 +1047,12 @@ fi
 # ---------------------------------------------------------------------------
 # 16e. W9-2 wrapper + Python module present at expected squashfs paths
 # ---------------------------------------------------------------------------
-echo "  [16e] Verifying W9-2 wrapper + control_center module present in squashfs"
+echo "  [16e] Verifying W9-2 wrapper + cockpit_tabs module present in squashfs"
 # stage_application_content() rsyncs scripts/ → /opt/orionx/scripts/ inside the squashfs.
 # 0700-orionx-setup.hook.chroot symlinks /usr/bin/orionx-control-center → the staged wrapper.
 
 CC_WRAPPER="$SQF/usr/bin/orionx-control-center"
-CC_MODULE_DIR="$SQF/opt/orionx/scripts/control_center"
+CC_MODULE_DIR="$SQF/opt/orionx/scripts/cockpit_tabs"
 CC_INIT="$CC_MODULE_DIR/__init__.py"
 CC_APP="$CC_MODULE_DIR/app.py"
 
@@ -1063,42 +1063,42 @@ else
 fi
 
 if [[ -d "$CC_MODULE_DIR" ]]; then
-    pass "16e: /opt/orionx/scripts/control_center/ directory present in squashfs"
+    pass "16e: /opt/orionx/scripts/cockpit_tabs/ directory present in squashfs"
 else
-    fail "16e: /opt/orionx/scripts/control_center/ directory present in squashfs" \
+    fail "16e: /opt/orionx/scripts/cockpit_tabs/ directory present in squashfs" \
          "Module directory missing — stage_application_content() may not have staged scripts/ (issue #66)"
 fi
 
 if [[ -f "$CC_INIT" ]]; then
-    pass "16e: control_center/__init__.py present in squashfs"
+    pass "16e: cockpit_tabs/__init__.py present in squashfs"
 else
-    fail "16e: control_center/__init__.py present in squashfs" \
+    fail "16e: cockpit_tabs/__init__.py present in squashfs" \
          "$CC_INIT not found — module package incomplete (issue #66)"
 fi
 
 if [[ -f "$CC_APP" ]]; then
-    pass "16e: control_center/app.py present in squashfs"
+    pass "16e: cockpit_tabs/app.py present in squashfs"
 else
-    fail "16e: control_center/app.py present in squashfs" \
+    fail "16e: cockpit_tabs/app.py present in squashfs" \
          "$CC_APP not found — module package incomplete (issue #66)"
 fi
 # #95: the Cockpit's settings drawer ships; the retired Auto-Healing tab does
 # not (no fallback copy on the image). moved.py went with the launcher (#192).
 if [[ -f "$CC_MODULE_DIR/settings_drawer.py" ]]; then
-    pass "16e: control_center/settings_drawer.py present in squashfs (#95)"
+    pass "16e: cockpit_tabs/settings_drawer.py present in squashfs (#95)"
 else
-    fail "16e: control_center/settings_drawer.py present in squashfs" "#95: stage_application_content incomplete"
+    fail "16e: cockpit_tabs/settings_drawer.py present in squashfs" "#95: stage_application_content incomplete"
 fi
 if [[ ! -e "$CC_MODULE_DIR/sections/auto_healing.py" ]]; then
-    pass "16e: control_center/sections/auto_healing.py absent (consent is the Workbench's, #95)"
+    pass "16e: cockpit_tabs/sections/auto_healing.py absent (consent is the Workbench's, #95)"
 else
-    fail "16e: control_center/sections/auto_healing.py absent" "a retired tab shipped beside its replacement"
+    fail "16e: cockpit_tabs/sections/auto_healing.py absent" "a retired tab shipped beside its replacement"
 fi
 
 # ---------------------------------------------------------------------------
 # 16f. W11-2d structural check: def run_app symbol + wrapper import wire
 # ---------------------------------------------------------------------------
-# W11-2c used PYTHONPATH+python3 -c to import control_center.app at test time.
+# W11-2c used PYTHONPATH+python3 -c to import cockpit_tabs.app at test time.
 # On Ubuntu 24.04 GHA runners python3-gi (a C-extension gobject-introspection
 # binding) is not available via pip and the system package installs into the
 # wrong prefix relative to the runner's python3, causing the import to fail
@@ -1109,26 +1109,26 @@ fi
 # requiring C-extension availability on the host runner:
 #
 #   1. grep -qE "^def run_app\b" app.py  — symbol is defined in the module
-#   2. grep -qE "from control_center\.app import run_app" wrapper — wire is present
+#   2. grep -qE "from cockpit_tabs\.app import run_app" wrapper — wire is present
 #
 # The actual module-import at runtime is exercised by the first-boot service on
 # hardware and in the QEMU T6 integration test (DEC-PHASE11-012).
-echo "  [16f] structural: the Cockpit imports its tab authority from control_center.app"
+echo "  [16f] structural: the Cockpit imports its tab authority from cockpit_tabs.app"
 
 CC_SCRIPTS_PARENT="$SQF/opt/orionx/scripts"
 if [[ -d "$CC_SCRIPTS_PARENT" ]]; then
-    APP_PY="$CC_SCRIPTS_PARENT/control_center/app.py"
+    APP_PY="$CC_SCRIPTS_PARENT/cockpit_tabs/app.py"
     COCKPIT="$CC_SCRIPTS_PARENT/cockpit/orionx-cockpit"
     # #192: run_app (the launcher's entry point) is gone; SECTIONS is the tab list.
     if [[ -f "$APP_PY" ]] && grep -qE "^SECTIONS = \[" "$APP_PY" && ! grep -qE "^def run_app\b" "$APP_PY"; then
-        pass "16f: control_center.app defines SECTIONS and no launcher entry point (#192)"
+        pass "16f: cockpit_tabs.app defines SECTIONS and no launcher entry point (#192)"
     else
-        fail "16f: control_center.app defines SECTIONS, no run_app" "check $APP_PY"
+        fail "16f: cockpit_tabs.app defines SECTIONS, no run_app" "check $APP_PY"
     fi
-    if [[ -f "$COCKPIT" ]] && grep -qE "from control_center import app as CC" "$COCKPIT"; then
-        pass "16f: orionx-cockpit imports control_center.app (the tab authority)"
+    if [[ -f "$COCKPIT" ]] && grep -qE "from cockpit_tabs import app as CC" "$COCKPIT"; then
+        pass "16f: orionx-cockpit imports cockpit_tabs.app (the tab authority)"
     else
-        fail "16f: orionx-cockpit imports control_center.app" "wire missing in $COCKPIT"
+        fail "16f: orionx-cockpit imports cockpit_tabs.app" "wire missing in $COCKPIT"
     fi
 else
     fail "16f: /opt/orionx/scripts/ present in squashfs" \
