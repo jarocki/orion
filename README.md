@@ -461,7 +461,7 @@ fixed in v3.1.1 and v3.1.5.
   duckdb/GeoIP pinning, the old demo recorder) are listed in the CHANGELOG under
   v3.0.0 "Known issues", each with its owner decision DEC-PHASE13-001 … 012 for
   a later patch line. Two of them are settled in v3.2.0: gomuks is removed
-  (DEC-PHASE13-003, #206) and TrID's definitions are shape-checked rather
+  (DEC-PHASE13-124, #206) and TrID's definitions are shape-checked rather
   than pinned (DEC-PHASE13-059).
 
 ---

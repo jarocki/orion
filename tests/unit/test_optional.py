@@ -236,7 +236,7 @@ class Installers(unittest.TestCase):
         ghidra = (OPTIONAL / "install-ghidra.sh").read_text()
         self.assertNotIn("orionx_apt_install openjdk-17", ghidra)
         self.assertIn("orionx_apt_install openjdk-21-jdk", ghidra)
-        self.assertFalse((OPTIONAL / "install-gomuks.sh").exists())  # DEC-PHASE13-003, #206
+        self.assertFalse((OPTIONAL / "install-gomuks.sh").exists())  # DEC-PHASE13-124, #206
         trid = (OPTIONAL / "install-trid.sh").read_text()
         self.assertNotIn("TRID_DEF_SHA256", trid)
         self.assertIn('TRID_BIN_SHA256="3fb9ccfed650123f7bb5fc5a93ccbfcbc6ff98876cc659c8958c03a582467aa9"', trid)

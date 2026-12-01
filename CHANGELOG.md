@@ -210,6 +210,15 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   (the loopback page never writes) moved with its rule to `osint_server.py`.
   The Orion Tools tab already lists on-deck tools from the Workbench
   catalogue at runtime, so the two surfaces cannot drift.
+- **gomuks (#206, DEC-PHASE13-124).** Its optional installer could never
+  install (no pinned artifact, and the old download URL returned 404), so the
+  catalogue listed it as blocked. The legacy terminal client is built on the
+  deprecated libolm, and the current one needs a separate gomuks backend
+  running beside it, so the owner dropped it; DEC-PHASE13-003 (2026-10-18)
+  had decided the same but was never carried out. Element (GUI, optional) and
+  matrix-commander (CLI, in the image) are the Matrix clients. gomuks will be
+  reconsidered when gomuks/gomuks#662 ships a terminal client with the
+  backend embedded.
 
 ### Fixed
 
@@ -442,11 +451,7 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   `openjdk-21-jdk`. TrID's definitions pin had gone stale because upstream
   replaces `triddefs.zip` in place; the definitions are now checked for shape
   (one `triddefs.trd`, under 64 MB) and their hash logged, while the TrID
-  program stays pinned (DEC-PHASE13-059). gomuks is removed (DEC-PHASE13-003 of
-  2026-10-18, recorded but never carried out; reconfirmed 2026-11-26, #206):
-  its legacy terminal client is built on the deprecated libolm and the
-  current one needs a separate backend. Element (GUI) and matrix-commander
-  (CLI, in the image) are the Matrix clients.
+  program stays pinned (DEC-PHASE13-059). gomuks is removed (see Removed).
 - **Release staging asks for the gpg passphrase first, and recovers from a
   failed signature by itself (#193, DEC-PHASE13-056).** `owner-release.sh`
   points gpg-agent's pinentry at the owner's terminal and asks once before it

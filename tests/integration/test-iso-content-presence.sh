@@ -2196,7 +2196,7 @@ fi
 #   (c) /usr/share/applications/orionx-matrix-commander.desktop staged for XFCE
 #       application menu;
 #   (d) /usr/local/bin/matrix-commander symlink present when venv install succeeded;
-#   (e) /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — deferred to W11-5b).
+#   (e) /opt/orionx/comms/gomuks/ NOT present (gomuks dropped, DEC-PHASE13-124).
 # ===========================================================================
 section "23. W11-5 Layer A: matrix-commander comms skeleton (DEC-PHASE11-006)"
 
@@ -2264,16 +2264,15 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 23e. /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — W11-5b will flip)
+# 23e. /opt/orionx/comms/gomuks/ NOT present (gomuks dropped, DEC-PHASE13-124)
 # ---------------------------------------------------------------------------
-# Layer A intentionally ships NO gomuks binary; operators wait for W11-5b.
-# When W11-5b lands and stages the gomuks static binary, this assertion should
-# be inverted to REQUIRE its presence.
+# gomuks is not shipped: Element and matrix-commander cover Matrix. Revisit
+# when gomuks/gomuks#662 ships a terminal client with the backend embedded.
 if [[ ! -d "$SQF/opt/orionx/comms/gomuks" ]]; then
-    pass "23e: /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — deferred to W11-5b)"
+    pass "23e: /opt/orionx/comms/gomuks/ NOT present (DEC-PHASE13-124)"
 else
     fail "23e: /opt/orionx/comms/gomuks/ NOT present" \
-         "gomuks directory found — Layer A should not include gomuks. If W11-5b has landed, invert this assertion."
+         "gomuks directory found — gomuks was dropped (DEC-PHASE13-124, #206)"
 fi
 
 # ===========================================================================
@@ -2644,7 +2643,7 @@ fi
 # 26c. All 5 new installer stubs present + executable + source the library
 # ---------------------------------------------------------------------------
 echo "  [26c] Verifying 5 new installer stubs present, executable, and sourcing library"
-# install-gomuks.sh was removed (DEC-PHASE13-003, #206).
+# install-gomuks.sh was removed (DEC-PHASE13-003, DEC-PHASE13-124, #206).
 for stub in install-ghidra.sh install-element.sh install-floss.sh install-trid.sh; do
     STUB_SRC="$OPTIONAL_SRC/$stub"
     STUB_SQF="$OPTIONAL_SQF/$stub"
