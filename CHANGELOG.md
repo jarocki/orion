@@ -198,6 +198,14 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   three blobs; installed size 77.1 MB after the GPU prune (65.9 MB before).
   The content gate checks the shipped store (section 45). Not yet verified on
   a deck with AppArmor enforcing; that is the v3.2.0 boot test.
+- **The Cockpit's tab package is `scripts/cockpit_tabs/` (DEC-PHASE13-126).**
+  It was `scripts/control_center/`, the last use of the Control Center's name
+  after #192. The image path moves with it (`/opt/orionx/scripts/cockpit_tabs/`),
+  as do the panel widgets' genmon commands; nothing else changes. A home
+  directory kept on a persistence volume from an earlier release still points
+  its four panel widgets at the old path: copy
+  `/etc/skel/.config/xfce4/panel/genmon-{4,5,6,7}.rc` into
+  `~/.config/xfce4/panel/` and run `xfce4-panel -r`.
 
 ### Security
 

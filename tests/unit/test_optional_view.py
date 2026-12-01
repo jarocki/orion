@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from control_center.helpers import optional_view as V  # noqa: E402
+from cockpit_tabs.helpers import optional_view as V  # noqa: E402
 
 
 def tool(**kw):

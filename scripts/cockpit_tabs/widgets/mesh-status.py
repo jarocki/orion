@@ -20,7 +20,7 @@ up because `sudo orionx-mesh status` failed silently every 5 s.
 @decision DEC-PHASE9-019
 @title Bullseye Python 3.9 + PEP-563 (from __future__ import annotations)
 @status accepted
-@rationale See control_center/helpers/subprocess_runner.py for full rationale.
+@rationale See cockpit_tabs/helpers/subprocess_runner.py for full rationale.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ import time
 
 # realpath: genmon may call us through a symlink (same rule as the launcher).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
-from control_center.helpers import mesh_data as M  # noqa: E402
+from cockpit_tabs.helpers import mesh_data as M  # noqa: E402
 
 
 def render(snap_path=M.SNAPSHOT, now: float | None = None) -> str:

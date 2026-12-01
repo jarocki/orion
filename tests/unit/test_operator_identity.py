@@ -32,7 +32,7 @@ LOADER.exec_module(PD)
 
 import healing_lib as HL  # noqa: E402
 import tuning_lib as T  # noqa: E402
-from control_center.helpers import posture_data as PDATA  # noqa: E402
+from cockpit_tabs.helpers import posture_data as PDATA  # noqa: E402
 
 UNITS = ROOT / "iso/config/includes.chroot/usr/share/orionx/systemd"
 

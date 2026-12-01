@@ -43,7 +43,7 @@ from ..helpers import style  # noqa: E402
 from ..helpers.palette import GREEN as _GREEN, RED as _RED  # noqa: E402
 from ..helpers.background import Poller, run_async  # noqa: E402
 
-logger = logging.getLogger("control_center.nebula")
+logger = logging.getLogger("cockpit_tabs.nebula")
 
 # How often to poll the runtime status (milliseconds).
 # 10 seconds is frequent enough to react to nebula-runtime.service changes
@@ -178,7 +178,7 @@ class _NebulaSectionWidget:
         # Per-launch session id so multi-turn context persists across turns. Each
         # turn shells out to `nebula chat --session <id>` — the CLI is the single
         # chat authority; the Control Center never imports the nebula package,
-        # keeping it stdlib + gi only (test_control_center.sh import invariant).
+        # keeping it stdlib + gi only (test_cockpit_tabs_package.sh import invariant).
         self._chat_sid = f"cc-{os.getpid()}"
         self._chat_proc: subprocess.Popen | None = None
         self._chat_started = False

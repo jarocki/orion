@@ -88,8 +88,8 @@ def shot(win, name: str) -> None:
 
 
 stub("orionx-event", 'echo "$*" >> "$HOME/events.log"; exit 0')
-from control_center.helpers import ux  # noqa: E402
-from control_center.helpers import optional_view as OV  # noqa: E402
+from cockpit_tabs.helpers import ux  # noqa: E402
+from cockpit_tabs.helpers import optional_view as OV  # noqa: E402
 
 
 def _opt(tid, group, state, **kw):
@@ -133,7 +133,7 @@ def last_toast() -> tuple[str, str]:
 
 # ---------------------------------------------------------------- settings drawer
 print("[settings drawer: posture is a request; a failed write reverts and says why (#95)]")
-from control_center import settings_drawer as SDR  # noqa: E402
+from cockpit_tabs import settings_drawer as SDR  # noqa: E402
 
 win = Gtk.Window()
 aw = SDR.SettingsDrawer()
@@ -346,10 +346,10 @@ from importlib.machinery import SourceFileLoader  # noqa: E402
 
 from gi.repository import Gdk  # noqa: E402
 
-from control_center.helpers.background import Poller  # noqa: E402
+from cockpit_tabs.helpers.background import Poller  # noqa: E402
 
 CK = SourceFileLoader("orionx_cockpit", str(ROOT / "scripts/cockpit/orionx-cockpit")).load_module()
-CCAPP = sys.modules["control_center.app"]
+CCAPP = sys.modules["cockpit_tabs.app"]
 stub("systemctl", "sleep 3; echo inactive")      # a slow probe: must not stall the loop
 Poller.instances.clear()
 t0 = time.time()
@@ -1276,7 +1276,7 @@ ck("--severity info --source cockpit --category tooling" in ev_after[len(ev_befo
 
 # ---------------------------------------------------------------- Tools tab: the install panel holds still (DEC-PHASE13-084/085)
 print("[tools tab: the install panel is one fixed size while it runs; tiles update in place (DEC-PHASE13-084/085)]")
-OPTM = sys.modules["control_center.sections.optional"]
+OPTM = sys.modules["cockpit_tabs.sections.optional"]
 grow = WORK / "fake-helper-grow.sh"
 grow.write_text("#!/bin/sh\ni=1\nwhile [ $i -le 12 ]; do\n"
                 "  echo \"PROGRESS $i/12 step $i $(printf '%*s' $((i*9)) '' | tr ' ' x)\"\n"
@@ -1501,7 +1501,7 @@ ck("NOT INSTALLED" in P.tiles["duckdb"]["name"].get_label() and OPTM.V.DIM in P.
 
 # ---------------------------------------------------------------- Tools tab: one tile everywhere (DEC-PHASE13-073/074)
 print("[tools tab: sensors, services, guided actions and on-this-deck are status tiles with switches (DEC-PHASE13-073/074)]")
-IR = sys.modules["control_center.sections.ir"]
+IR = sys.modules["cockpit_tabs.sections.ir"]
 IR.T.load_catalogue = lambda *_a, **_k: ([
     {"id": "pewpew", "name": "Orion-X Attack Map", "kind": "page", "launch": "/pewpew/", "blurb": "tracers",
      "runtime_path": str(ROOT / "scripts")},
@@ -1703,7 +1703,7 @@ ck(tab_min <= 1366 - 2 * 24, f"the rebuilt Orion Tools tab still fits a 1366 px 
 print("[network tab: the whole This network picture and its two probes, from network_picture (DEC-PHASE13-086)]")
 import json as _json  # noqa: E402
 
-NPV = sys.modules["control_center.helpers.netpic_view"]
+NPV = sys.modules["cockpit_tabs.helpers.netpic_view"]
 GP = NPV.GP
 FXD = ROOT / "tests" / "fixtures"
 _NEIGH = ("192.168.4.1 dev wlan0 lladdr 3c:37:86:aa:bb:cc router REACHABLE\n"
@@ -1787,7 +1787,7 @@ net_min = net_page.get_preferred_width()[0]
 ck(net_min <= 754, f"the Network tab can shrink to {net_min} px (<= 754, the Orion Tools tab's minimum)")
 # QA (v3.2.0 candidate): the Interfaces columns shifted ~32 px as the rates
 # changed width. Rates, totals and packet rates are fixed-width cells now.
-_npl = next(x for x in Poller.instances if getattr(x.apply, "__module__", "") == "control_center.sections.network"
+_npl = next(x for x in Poller.instances if getattr(x.apply, "__module__", "") == "cockpit_tabs.sections.network"
             and id(x.owner) in set(map(id, walk(net_box))))
 _nd = _npl.collect(True)
 if _nd.get("interfaces"):
@@ -1806,7 +1806,7 @@ else:
 NPV.collect = _real_collect
 
 print("[awareness: an ordinary Nebula start or stop is not 'degraded' (QA D4)]")
-AWS = sys.modules["control_center.sections.awareness"]
+AWS = sys.modules["cockpit_tabs.sections.awareness"]
 _real_svc = AWS._svc_state
 _emitted = []
 _real_emit = AWS.ux.emit_event

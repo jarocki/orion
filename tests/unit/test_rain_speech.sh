@@ -1166,7 +1166,7 @@ fi
 section "WIRING — owned by another file, cannot be fixed from scripts/rain/"
 PENDING=0
 pending() { PENDING=$((PENDING+1)); printf "  ${RED}WIRING PENDING${NC}: %s — %s\n" "$1" "$2"; }
-CC_DRAWER="$REPO_ROOT/scripts/control_center/settings_drawer.py"
+CC_DRAWER="$REPO_ROOT/scripts/cockpit_tabs/settings_drawer.py"
 # The Cockpit's R.A.I.N. controls (the settings drawer since #95) must save
 # rain.json as a MERGE over rain_lib.load_config(), so keys they do not own
 # survive, and must own "speech" themselves (DEC-PHASE12-046). A fresh dict
@@ -1184,7 +1184,7 @@ CCPY
         pass "the settings drawer merges over rain_lib.load_config() and owns the speech key"
     else
         pending "the settings drawer clobbers rain.json keys it does not know" \
-"scripts/control_center/settings_drawer.py:_rain_cfg_from_widgets() must start from rain_lib.load_config() \
+"scripts/cockpit_tabs/settings_drawer.py:_rain_cfg_from_widgets() must start from rain_lib.load_config() \
 and set \"speech\" from its toggle (DEC-PHASE12-046). rain.json's authority is scripts/rain/rain_lib.py."
     fi
 else

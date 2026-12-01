@@ -22,7 +22,7 @@ printf '#!/usr/bin/env bash\n[[ "$1 $2 $3" == "link show wg0" ]] && exit 0; exit
 printf '{\n  "interface": "wg0",\n  "vpn_ip": "10.0.99.85",\n  "mode": "discovery",\n  "start_time": "%s",\n  "pubkey": "9i3m5aW6xyz"\n}\n' "$(( $(date +%s) - 3600 ))" > "$TMP/state.json"
 OUT="$(cd "$ROOT" && PATH="$TMP/bin:$PATH" MESH_STATE_FILE="$TMP/state.json" MESH_SNAPSHOT_FILE="$TMP/run/mesh-status.json" MESH_EVENT_CLI=/nonexistent bash -c 'source scripts/mesh/mesh-lib.sh; mesh_snapshot_write' 2>&1)"
 if [[ -f "$TMP/run/mesh-status.json" ]]; then pass "snapshot written (dir created)"; else fail "snapshot written" "$OUT"; fi
-python3 - "$TMP/run/mesh-status.json" "$ROOT/scripts/control_center/helpers" <<'PY' && pass "snapshot JSON parses and carries identity + peers; Cockpit loader reads it" || fail "snapshot content" "see above"
+python3 - "$TMP/run/mesh-status.json" "$ROOT/scripts/cockpit_tabs/helpers" <<'PY' && pass "snapshot JSON parses and carries identity + peers; Cockpit loader reads it" || fail "snapshot content" "see above"
 import json, sys, time
 sys.path.insert(0, sys.argv[2]); import mesh_data as M
 d = json.load(open(sys.argv[1]))
@@ -41,7 +41,7 @@ python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['active'] 
 mkdir -p "$TMP/sys/wg0/statistics"; echo 5000 > "$TMP/sys/wg0/statistics/rx_bytes"; echo 7000 > "$TMP/sys/wg0/statistics/tx_bytes"
 python3 -c "
 import sys, pathlib; sys.path.insert(0, sys.argv[1]); import mesh_data as M
-assert M.sysfs_bytes('wg0', pathlib.Path(sys.argv[2])) == (5000, 7000) and M.sysfs_bytes('wg9', pathlib.Path(sys.argv[2])) is None" "$ROOT/scripts/control_center/helpers" "$TMP/sys" && pass "kernel counters read from sysfs without privilege" || fail "sysfs reader" "mismatch"
+assert M.sysfs_bytes('wg0', pathlib.Path(sys.argv[2])) == (5000, 7000) and M.sysfs_bytes('wg9', pathlib.Path(sys.argv[2])) is None" "$ROOT/scripts/cockpit_tabs/helpers" "$TMP/sys" && pass "kernel counters read from sysfs without privilege" || fail "sysfs reader" "mismatch"
 
 echo "[wiring]"
 grep -q '^        snapshot)' "$ROOT/scripts/mesh/orionx-mesh" && pass "orionx-mesh snapshot subcommand" || fail "subcommand" "missing"
@@ -106,8 +106,8 @@ for d in "$ROOT"/iso/config/includes.chroot/etc/systemd/system/matrix-synapse.se
     [[ -z "$bad" ]] && pass "drop-in ${d##*/}: ExecStart uses the venv python" || fail "drop-in ${d##*/}" "$bad"
     grep -v '^[[:space:]]*#' "$d" | grep -q 'wg0.conf' && fail "drop-in ${d##*/}" "references wg0.conf" || pass "drop-in ${d##*/}: no wg0.conf"
 done
-grep -q '/opt/venvs/matrix-synapse/bin/synapse_homeserver' "$ROOT/scripts/control_center/sections/comms.py" && pass "Comms installed-probe follows the venv path" || fail "comms probe" "missing"
-grep -q 'once it is active, clients will connect to' "$ROOT/scripts/control_center/sections/comms.py" && pass "Comms does not imply a running server when inactive" || fail "comms wording" "missing"
+grep -q '/opt/venvs/matrix-synapse/bin/synapse_homeserver' "$ROOT/scripts/cockpit_tabs/sections/comms.py" && pass "Comms installed-probe follows the venv path" || fail "comms probe" "missing"
+grep -q 'once it is active, clients will connect to' "$ROOT/scripts/cockpit_tabs/sections/comms.py" && pass "Comms does not imply a running server when inactive" || fail "comms wording" "missing"
 
 echo "[keyring]"
 grep -qE '^gnome-keyring$' "$ROOT/iso/config/package-lists/orionx.list.chroot" && pass "gnome-keyring on the image (DEC-PHASE12-061)" || fail "gnome-keyring" "not in package list"

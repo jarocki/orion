@@ -24,7 +24,7 @@ PD = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(PD)
 
 import suricata_capture as capture  # noqa: E402
-from control_center.helpers import posture_data as PDATA  # noqa: E402
+from cockpit_tabs.helpers import posture_data as PDATA  # noqa: E402
 
 
 # ---------------------------------------------------------------- DEC-072

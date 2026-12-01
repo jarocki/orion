@@ -37,7 +37,7 @@ quiet deck, never "?": a real zero is information, a placeholder is not.
   exclusion is applied BEFORE either positive arm, so it cannot be routed
   around by source. The policy itself is owned by cockpit_lib.py; this file
   carries a copy only because the Control Center import allowlist is
-  json/pathlib/subprocess and cannot reach it. test_control_center.sh asserts
+  json/pathlib/subprocess and cannot reach it. test_cockpit_tabs_package.sh asserts
   the two sets are identical, so the copy cannot silently drift.
 
 @decision DEC-PHASE12-010
@@ -66,7 +66,7 @@ _SCAN_SOURCES = {"suricata", "zeek", "nucleotide"}
 # the single authority since DEC-PHASE12-040. cockpit_lib derives from the
 # same place; this is a copy only because the Control Center widget import
 # allowlist is json/pathlib/subprocess. The invariant test in
-# tests/unit/test_control_center.sh fails if they diverge — edit the
+# tests/unit/test_cockpit_tabs_package.sh fails if they diverge — edit the
 # authority, not this line.
 _SELF_STATUS_CATEGORIES = {"health", "posture", "service", "tooling", "heal",
                            "capture", "intel", "general"}

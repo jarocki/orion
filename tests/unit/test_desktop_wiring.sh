@@ -20,7 +20,7 @@ section() { printf "\n[%s]\n" "$1"; }
 WP="$REPO_ROOT/scripts/set-wallpaper.sh"
 AUTOSTART="$REPO_ROOT/iso/config/includes.chroot/etc/xdg/autostart/orionx-wallpaper.desktop"
 HOOK="$REPO_ROOT/iso/config/hooks/normal/0100-create-user.hook.chroot"
-WIDGETS="$REPO_ROOT/scripts/control_center/widgets"
+WIDGETS="$REPO_ROOT/scripts/cockpit_tabs/widgets"
 
 section "Wallpaper: monitor-name-agnostic (DEC-PHASE12-004)"
 if [[ -x "$WP" ]]; then pass "set-wallpaper.sh present + executable"; else fail "set-wallpaper.sh present+exec" "missing/not +x"; fi

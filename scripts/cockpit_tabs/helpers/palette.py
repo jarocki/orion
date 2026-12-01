@@ -1,4 +1,4 @@
-"""The Cockpit palette for control_center sections: a re-export, not a copy.
+"""The Cockpit palette for cockpit_tabs sections: a re-export, not a copy.
 
 cockpit_lib.HEX is the one palette (DEC-PHASE13-094). Sections that only need
 colours import them from here so they do not each repeat the sys.path set-up

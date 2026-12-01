@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/cockpit"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import cockpit_lib as L  # noqa: E402
-from control_center.helpers import posture_data as PD  # noqa: E402
+from cockpit_tabs.helpers import posture_data as PD  # noqa: E402
 
 _POSTURED: list = []
 
@@ -376,7 +376,7 @@ class F16F20Keys(unittest.TestCase):
         self.assertEqual(L.ATTACK_MAP_PANELS, ("gauge",))
 
     def test_tab_count_and_the_user_guide(self):
-        app = (ROOT / "scripts/control_center/app.py").read_text()
+        app = (ROOT / "scripts/cockpit_tabs/app.py").read_text()
         sections = re.search(r"^SECTIONS = \[(.*?)^\]", app, re.S | re.M).group(1)
         n_tabs = 1 + len(re.findall(r"^\s+\(\"", sections, re.M))
         self.assertEqual(n_tabs, 7)

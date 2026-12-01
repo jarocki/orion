@@ -38,7 +38,7 @@ sudo orionx-diag --verbose
 | `packages`       | 8         | dpkg presence of RE toolkit, YARA, Suricata; clamav ABSENT gate (W11-7) |
 | `files`          | 12        | Nebula model, comms/yara/suricata skeletons, optional lib, branding assets |
 | `systemd`        | 5         | nebula-integrity-check, nebula-runtime.socket, suricata lazy-start, NetworkManager, lightdm |
-| `python`         | 2         | `from control_center.app import run_app`, `import yara` |
+| `python`         | 2         | `from cockpit_tabs.app import SECTIONS`, `import yara` |
 | `nebula`         | 4         | ollama binary, version check, model SHA-256 vs MANIFEST.sha256, last integrity-check result |
 | `branding`       | 4         | Plymouth theme, GTK theme wiring, GRUB cfg directive, MOTD wordmark |
 | `freshen`        | 2         | `orionx-freshen-yara` and `orionx-freshen-suricata` symlinks + targets executable |

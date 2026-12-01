@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# Unit tests for scripts/control_center/ (W9-2 GTK Control Center)
+# Unit tests for scripts/cockpit_tabs/, the Cockpit's tab package (renamed from the
+# W9-2 Control Center package in v3.2.0; see its __init__.py)
 #
-# Validates structural and content properties of the Control Center Python
+# Validates structural and content properties of the cockpit_tabs Python
 # package without requiring a GTK display, a running ISO, or chroot access.
 #
 # @decision DEC-PHASE9-019
@@ -31,10 +32,10 @@
 # Production sequence:
 #   1. stage_application_content rsyncs scripts/ → includes.chroot/opt/orionx/scripts/
 #   2. live-build copies includes.chroot/ into the chroot filesystem
-#   3. orionx-cockpit imports control_center.app (SECTIONS) and builds its tabs
+#   3. orionx-cockpit imports cockpit_tabs.app (SECTIONS) and builds its tabs
 #   (#192 removed the orionx-control-center launcher; the Cockpit is the window)
 #
-# Usage: bash tests/unit/test_control_center.sh
+# Usage: bash tests/unit/test_cockpit_tabs_package.sh
 
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
@@ -42,7 +43,7 @@ export PYTHONDONTWRITEBYTECODE=1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-CC_DIR="$REPO_ROOT/scripts/control_center"
+CC_DIR="$REPO_ROOT/scripts/cockpit_tabs"
 ENTRY="$CC_DIR/orionx-control-center"
 
 # ---------------------------------------------------------------------------
@@ -84,7 +85,7 @@ else
 fi
 
 # ===========================================================================
-# 2. Python compile check on entry script and every .py in control_center/
+# 2. Python compile check on entry script and every .py in cockpit_tabs/
 # ===========================================================================
 section "Python syntax check (ast.parse — writes no bytecode into scripts/)"
 
@@ -136,7 +137,7 @@ section "no retired names in user-visible strings (UX-40, P3-1)"
 if python3 - "$REPO_ROOT" <<'PY'
 import ast, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
-files = sorted((root/"scripts/control_center").rglob("*.py")) + [
+files = sorted((root/"scripts/cockpit_tabs").rglob("*.py")) + [
          root/"scripts/cockpit/orionx-cockpit", root/"scripts/cockpit/cockpit_lib.py"]
 bad = []
 rx = re.compile(r"control center|\bIR Tools\b|investigation surface|situational awareness", re.I)
@@ -210,7 +211,7 @@ done
 if [[ ! -e "$SECTIONS_DIR/auto_healing.py" ]] && ! grep -rq 'auto_healing' "$CC_DIR" "$REPO_ROOT/scripts/cockpit"; then
     pass "no Auto-Healing tab module and nothing imports one (consent is the Workbench's)"
 else
-    fail "Auto-Healing tab removed" "auto_healing.py or a reference to it is still in scripts/control_center or scripts/cockpit"
+    fail "Auto-Healing tab removed" "auto_healing.py or a reference to it is still in scripts/cockpit_tabs or scripts/cockpit"
 fi
 
 # ===========================================================================
@@ -220,7 +221,7 @@ fi
 # ===========================================================================
 section "No third-party imports (stdlib + gi.repository only)"
 
-_ALLOWED_PREFIXES="(os|sys|subprocess|shutil|typing|argparse|gi|__future__|control_center|\\.\\.)"
+_ALLOWED_PREFIXES="(os|sys|subprocess|shutil|typing|argparse|gi|__future__|cockpit_tabs|\\.\\.)"
 
 _found_violation=0
 while IFS= read -r -d '' pyfile; do
@@ -246,7 +247,7 @@ while IFS= read -r -d '' pyfile; do
         # The stdlib is asked, not listed: a hand-kept regex failed six times on
         # 2026-10-06 for re/shlex/time/collections (all stdlib). In-repo sibling
         # modules under scripts/ are ours, not third-party (DEC-PHASE12-053).
-        if ! [[ "$top" =~ ^(gi|__future__|control_center|deck_vitals|osint_server|pewpew_feed|tuning_lib|cockpit_lib|rain_lib|engine_view|network_picture|gateway_probes|runtime_ctl)$ ]] \
+        if ! [[ "$top" =~ ^(gi|__future__|cockpit_tabs|deck_vitals|osint_server|pewpew_feed|tuning_lib|cockpit_lib|rain_lib|engine_view|network_picture|gateway_probes|runtime_ctl)$ ]] \
            && ! python3 -c 'import sys; raise SystemExit(0 if sys.argv[1] in sys.stdlib_module_names else 1)' "$top"; then
             fail "no third-party import: ${pyfile#"$REPO_ROOT/"} imports '$top'" \
                  "Only stdlib + gi.repository allowed in shipped Python"
@@ -256,7 +257,7 @@ while IFS= read -r -d '' pyfile; do
 done < <(find "$CC_DIR" -name "*.py" -print0 | sort -z)
 
 if [[ "$_found_violation" -eq 0 ]]; then
-    pass "no third-party imports found in scripts/control_center/"
+    pass "no third-party imports found in scripts/cockpit_tabs/"
 fi
 
 # ===========================================================================
@@ -283,9 +284,9 @@ section "ruff check --select E4,E7,E9,F (DEC-PHASE9-020)"
 
 if command -v ruff >/dev/null 2>&1; then
     if ruff check --select E4,E7,E9,F "$CC_DIR/" 2>&1; then   # pinned rule set: CI installs the latest ruff
-        pass "ruff check --select E4,E7,E9,F scripts/control_center/ passes clean"
+        pass "ruff check --select E4,E7,E9,F scripts/cockpit_tabs/ passes clean"
     else
-        fail "ruff check --select E4,E7,E9,F scripts/control_center/ passes clean" \
+        fail "ruff check --select E4,E7,E9,F scripts/cockpit_tabs/ passes clean" \
              "Fix all ruff errors before committing (DEC-PHASE9-020)"
     fi
 else

@@ -119,7 +119,7 @@ CATEGORY_BY_PATH: tuple[tuple[str, str], ...] = (
     (".github/workflows/release.yml", "RELEASE"),
     (".github", "CI"),
     ("scripts/cockpit", "COCKPIT"),
-    ("scripts/control_center", "COCKPIT"),
+    ("scripts/cockpit_tabs", "COCKPIT"),
     ("scripts/healing", "HEALING"),
     ("scripts/rain", "RAIN"),
     ("scripts/logquery", "LOGQUERY"),
