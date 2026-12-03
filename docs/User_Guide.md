@@ -127,7 +127,7 @@ These are missing or unfinished in this release. Each has an issue, and all are 
 
 - **No screenshot tool.** Nothing on the image takes a screenshot, and the Print Screen key does nothing ([#236](https://github.com/jarocki/orion/issues/236)).
 - **No lock screen**, even after the first-boot wizard sets a password. The desktop never locks on idle or suspend, so do not leave a logged-in deck unattended ([#229](https://github.com/jarocki/orion/issues/229)).
-- **No light theme.** The desktop, the Cockpit and the Workbench are dark only, which is hard to read in bright light; the theme toggle switches the terminal colours, not this ([#237](https://github.com/jarocki/orion/issues/237)).
+- **No light theme.** The desktop, the Cockpit and the Workbench are dark only, which is hard to read in bright light; the theme toggle switches between two dark themes (amber and green) ([#237](https://github.com/jarocki/orion/issues/237)).
 - **Persistence is set up by hand.** The persistence partition is created with `fdisk` and `mkfs` ([Persistence Options](#persistence-options)); one-step persistence from the Cockpit is planned ([#225](https://github.com/jarocki/orion/issues/225)).
 - **No off-deck evidence archive.** Copy evidence off the deck yourself (§12); a command that sends organised archives off the deck is planned ([#238](https://github.com/jarocki/orion/issues/238)).
 - **The Cockpit's text size is fixed.** There is no zoom or text-size control ([#230](https://github.com/jarocki/orion/issues/230)).
