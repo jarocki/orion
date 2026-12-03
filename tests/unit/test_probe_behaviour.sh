@@ -33,7 +33,12 @@ mkdir -p "$B"
 cat > "$B/systemctl" <<'EOF'
 #!/bin/bash
 # is-active / is-enabled <unit>; show -p ActiveEnterTimestampMonotonic --value <unit>; cat <unit>
+if [[ "$1" == is-active && -f "$S/is-active.$2.flip" ]]; then
+    n=$(( $(cat "$S/flip-count") + 1 )); echo "$n" > "$S/flip-count"
+    (( n >= 3 )) && echo active > "$S/is-active.$2"
+fi
 case "$1" in
+    list-jobs) exit 0 ;;
     is-active|is-enabled) f="$S/$1.$2" ;;
     show) f="$S/mono.${*: -1}" ;;
     *) exit 1 ;;
@@ -88,7 +93,7 @@ reset_state() {
 verify() {
     S="$S" PATH="$B:$PATH" ORIONX_PROBE_LIB="$LIB/probe-lib.sh" ORIONX_AA_KERNEL_PROFILES="$T/aa" \
         ORIONX_PROBE_SYSFS_NET="$T/net" ORIONX_PROBE_CMDLINE="$T/cmdline" \
-        ORIONX_PROBE_SESSION_WAIT=1 ORIONX_PROBE_POLL=0.2 bash "$LIB/runtime-verify.sh" 2>&1
+        ORIONX_PROBE_SESSION_WAIT=1 ORIONX_PROBE_TARGET_WAIT=1 ORIONX_PROBE_POLL=0.2 bash "$LIB/runtime-verify.sh" 2>&1
 }
 
 echo "[runtime-verify.sh]"
@@ -117,7 +122,22 @@ check "a running xscreensaver fails" "$OUT" "no_screen_locker=FAIL (found: xscre
 
 reset_state; rm -f "$S/session.orionx-operator"; echo inactive > "$S/is-active.graphical.target"; OUT="$(verify)"
 check "no desktop by the deadline fails, saying how long it waited" "$OUT" "desktop_session=FAIL (no xfce4-session for orionx-operator after 1s)"
-check "graphical.target not reached fails" "$OUT" "graphical_target=FAIL (inactive)"
+check "graphical.target not reached fails, saying how long it waited" "$OUT" "graphical_target=FAIL (inactive after 1s; queued jobs: none)"
+
+# DEC-PHASE13-129: the target is reached a few seconds after the probe starts
+# (CI run 47030456599: multi-user at 298 s, display manager at ~311 s). The
+# stub flips it to active on the third is-active call.
+reset_state; echo inactive > "$S/is-active.graphical.target"; echo 0 > "$S/flip-count"
+cat > "$S/is-active.graphical.target.flip" <<'FLIP'
+FLIP
+OUT="$(S="$S" PATH="$B:$PATH" ORIONX_PROBE_LIB="$LIB/probe-lib.sh" ORIONX_AA_KERNEL_PROFILES="$T/aa" \
+    ORIONX_PROBE_SYSFS_NET="$T/net" ORIONX_PROBE_CMDLINE="$T/cmdline" \
+    ORIONX_PROBE_SESSION_WAIT=1 ORIONX_PROBE_TARGET_WAIT=5 ORIONX_PROBE_POLL=0.2 bash "$LIB/runtime-verify.sh" 2>&1)"
+check "graphical.target reached during the wait passes" "$OUT" "graphical_target=PASS (active after waiting"
+[[ "$(cat "$S/flip-count")" -ge 3 ]] && pass "... after polling (is-active read $(cat "$S/flip-count") times)" || fail "polling" "is-active read $(cat "$S/flip-count") times"
+order="$(grep -oE 'ORIONX_VERIFY: (desktop_session|graphical_target)' <<<"$OUT" | tr '\n' ' ')"
+[[ "$order" == "ORIONX_VERIFY: desktop_session ORIONX_VERIFY: graphical_target " ]] \
+    && pass "graphical_target is read after the desktop wait" || fail "assertion order" "$order"
 
 reset_state; echo "boot=live live-config.username=alice quiet" > "$T/cmdline"; OUT="$(verify)"
 check "the session is looked for under live-config.username" "$OUT" "desktop_session=FAIL (no xfce4-session for alice"
