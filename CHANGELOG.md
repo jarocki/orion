@@ -214,6 +214,12 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   30-minute timeout; and a new push to a PR or release branch cancels the run
   it supersedes (never on `develop`, never for a tag build).
   `tests/unit/test_ci_workflows.sh` keeps all four.
+- **The QEMU gate's `graphical_target` check no longer races the display
+  manager (DEC-PHASE13-129).** It read `graphical.target` once, the moment
+  the probe started (right after `multi-user.target`); on a slow boot that is
+  before LightDM is up, so one of two runs on the same commit failed
+  (47030456599). It now runs after the desktop wait and polls for up to
+  300 s; a failure names the jobs systemd still has queued.
 
 ### Security
 
