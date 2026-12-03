@@ -1,16 +1,50 @@
 name: Lint & Test
 
+# @decision DEC-PHASE13-128
+# @category CI
+# @title Every workflow runs on a pinned runner, Node 24 actions, a timeout,
+#   and (except the release) cancels superseded runs
+# @status accepted
+# @date 2026-12-02
+# @rationale v3.2.0 CI pass. (1) Lint and E2E floated on ubuntu-latest; when
+#   the label moved to 26.04 the Lint job silently switched to sudo-rs and the
+#   sudoers test broke (fixed by running it in debian:trixie, 4d692f3).
+#   DEC-PHASE13-037 had already pinned the two ISO-gating workflows; now no
+#   workflow floats, so an image change is always a deliberate edit. Lint and
+#   E2E pin ubuntu-26.04, the image they last passed on (no behaviour change).
+#   (2) Every run warned "Node.js 20 is deprecated ... forced to run on
+#   Node.js 24" for checkout@v4, setup-python@v5 and upload-artifact@v4.
+#   Bumped to the current majors whose action.yml says `using: node24`
+#   (checked 2026-12-02): checkout v7, setup-python v7, upload-artifact v7,
+#   action-gh-release v3, ghaction-import-gpg v7. Their release notes show no
+#   input change these workflows depend on (setup-python v7 drops pip-install
+#   and EOL Pythons: we use neither; upload-artifact v7 adds an opt-in
+#   archive=false; the default stays zipped, which owner-release's
+#   `gh run download` expects). (3) Lint had no timeout (GitHub default 6 h);
+#   it takes ~9 min, so 30. (4) concurrency: a new push to a PR or release
+#   branch cancels the run it supersedes (each push used to run QEMU's ~35 min
+#   ISO build to completion even when stale). develop is exempt, and
+#   release.yml has no cancel at all: a tag build is never cancelled.
+#   tests/unit/test_ci_workflows.sh holds all four.
+
 on:
   push:
     branches: [develop, 'release/**']
   pull_request:
     branches: [develop, 'release/**']
 
+# Superseded runs on the same branch/PR are cancelled; runs for develop are
+# never cancelled, so every merge keeps its own result (DEC-PHASE13-128).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04  # pinned, DEC-PHASE13-128
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Full history: tests/unit/test_decision_log.sh compares MASTER_PLAN's
           # generated Decision Log with the generator, whose row dates come from
@@ -22,7 +56,7 @@ jobs:
         run: sudo apt-get install -y shellcheck xorriso squashfs-tools
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 

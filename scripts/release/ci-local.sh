@@ -21,7 +21,7 @@
 #   Every job runs even after an earlier one fails; the summary lists each
 #   job's exit code and the script exits non-zero if any failed. Logs go to
 #   tmp/ci-local/<job>.log. Not run: the GitHub-hosted environment itself
-#   (ubuntu-latest, Python 3.13 from setup-python), so record the host's tool
+#   (ubuntu-26.04/24.04 runners, Python 3.13 from setup-python), so record the host's tool
 #   versions alongside the result; they are printed at the top.
 #
 # Usage:
