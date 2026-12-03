@@ -194,6 +194,12 @@ suricata_loaded_count() {
 # Main
 # ---------------------------------------------------------------------------
 main() {
+    # Not root, at a terminal: re-run through sudo instead of refusing (DEC-PHASE13-127).
+    if [[ $EUID -ne 0 && -t 0 && -t 2 && "${ORIONX_NO_AUTO_SUDO:-0}" != 1 ]] && command -v sudo >/dev/null 2>&1; then
+        _self=/usr/bin/orionx-freshen-suricata; [[ -x "$_self" ]] || _self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+        echo "orionx-freshen-suricata needs root; running it with sudo (no password for the allowlisted Orion-X commands)." >&2
+        exec sudo "$_self" "$@"
+    fi
     if [[ $EUID -ne 0 ]]; then
         echo "ERROR: orionx-freshen-suricata requires root" >&2
         exit 1

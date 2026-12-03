@@ -229,8 +229,17 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   menu launch that uses `sudo` runs in a terminal, so the prompt can
   appear. Without a new password (left blank, the no-questions boot) nothing
   changes, and the wizard's summary and the journal say `sudo` stays
-  password-free. Checked with visudo 1.9.13 on a rendered file; not yet run
-  against sudo 1.9.16 and polkit on a booted image.
+  password-free. Checked in CI against Debian's sudo 1.9.16 (a
+  `debian:trixie` container) and on a booted image in QEMU (sudo, polkit and
+  the desktop actions that stay password-free).
+- **`orionx-mesh`, `orionx-freshen-intel`, `orionx-freshen-yara` and
+  `orionx-freshen-suricata` no longer refuse when typed without `sudo` (#228,
+  DEC-PHASE13-127).** On the deck, `orionx-mesh join` stopped with "requires
+  root privileges"; the allowlist only helped an operator who knew to type
+  `sudo`. Started without root from a terminal, each now says so in one line
+  and re-runs itself with `sudo`: an allowlisted invocation asks no password,
+  anything else gets sudo's usual prompt. Without a terminal (timers, the
+  Cockpit) they refuse as before; `ORIONX_NO_AUTO_SUDO=1` turns it off.
 
 ### Removed
 

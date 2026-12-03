@@ -37,9 +37,40 @@ done
 SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" >/dev/null 2>&1 && pwd)"
 
 # --- Root permission check ---
+# @decision DEC-PHASE13-127
+# @title Allowlisted root commands elevate through sudo themselves at a terminal
+# @status accepted
+# @date 2026-12-02
+# @category SECURITY
+# @rationale Deck test of the v3.2.0 candidate (#228): the operator typed
+#   `orionx-mesh join` and got "requires root privileges. Run with: sudo ...".
+#   DEC-PHASE13-123's allowlist already lets `sudo orionx-mesh join` run with
+#   no password, but only if the operator knows to type sudo, and the refusal
+#   did not say no password would be asked. So the four commands that refuse
+#   to run without root (orionx-mesh, orionx-freshen-intel, -yara, -suricata)
+#   now, when started without root FROM A TERMINAL (stdin and stderr are
+#   ttys), say so in one line and `exec sudo /usr/bin/NAME "$@"`:
+#     - an allowlisted invocation runs with no prompt;
+#     - anything else gets sudo's normal password prompt, which is what the
+#       operator would have met typing sudo, so nothing is weaker than before;
+#     - without a terminal (timers, the Cockpit, scripts) the old refusal
+#       stands, so nothing ever blocks on a prompt nobody can see;
+#     - ORIONX_NO_AUTO_SUDO=1 turns it off; as root it never runs, so no loop.
+#   Exec'ing the /usr/bin name keeps sudo matching the same rule as a typed
+#   `sudo NAME`. The snippet is repeated in each of the four scripts (they
+#   share no library and live in three directories); tests/unit/
+#   test_operator_elevate.sh derives the list from the sudoers template, the
+#   authority, and fails if an allowlisted command that refuses non-root lacks
+#   it, or if the copies differ beyond the command name.
 # Mesh operations require root (WireGuard interface management, network config).
 # ORIONX_SKIP_ROOT_CHECK=1 bypasses this for automated testing.
 if [[ "${ORIONX_SKIP_ROOT_CHECK:-0}" != "1" ]]; then
+    # Not root, at a terminal: re-run through sudo instead of refusing (DEC-PHASE13-127).
+    if [[ $EUID -ne 0 && -t 0 && -t 2 && "${ORIONX_NO_AUTO_SUDO:-0}" != 1 ]] && command -v sudo >/dev/null 2>&1; then
+        _self=/usr/bin/orionx-mesh; [[ -x "$_self" ]] || _self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+        echo "orionx-mesh needs root; running it with sudo (no password for the allowlisted Orion-X commands)." >&2
+        exec sudo "$_self" "$@"
+    fi
     if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
         echo "ERROR: orionx-mesh requires root privileges." >&2
         echo "Run with: sudo orionx-mesh <command>" >&2
