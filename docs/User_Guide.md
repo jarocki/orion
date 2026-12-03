@@ -121,6 +121,17 @@ The "Phoenix" name symbolizes the toolkit's ability to help organizations rise f
 - Until you set a password in the first-boot wizard, the operator account has administrator rights without a password prompt. Once you set one, `sudo` asks for it, except for a short list of Orion-X commands. Read [The Live Account and Administrator Rights](#the-live-account-and-administrator-rights) before you analyse anything hostile.
 - `/etc/orionx-version` names the exact build. If yours says `ISO_VERSION=v2.2.0-trixie-dev9`, you are running the earlier v2.2.0-beta; CHANGELOG.md lists what changed since.
 
+#### Known limitations in v3.2.0
+
+These are missing or unfinished in this release. Each has an issue, and all are planned for v3.5.0.
+
+- **No screenshot tool.** Nothing on the image takes a screenshot, and the Print Screen key does nothing ([#236](https://github.com/jarocki/orion/issues/236)).
+- **No lock screen**, even after the first-boot wizard sets a password. The desktop never locks on idle or suspend, so do not leave a logged-in deck unattended ([#229](https://github.com/jarocki/orion/issues/229)).
+- **No light theme.** The desktop, the Cockpit and the Workbench are dark only, which is hard to read in bright light; the theme toggle switches the terminal colours, not this ([#237](https://github.com/jarocki/orion/issues/237)).
+- **Persistence is set up by hand.** The persistence partition is created with `fdisk` and `mkfs` ([Persistence Options](#persistence-options)); one-step persistence from the Cockpit is planned ([#225](https://github.com/jarocki/orion/issues/225)).
+- **No off-deck evidence archive.** Copy evidence off the deck yourself (§12); a command that sends organised archives off the deck is planned ([#238](https://github.com/jarocki/orion/issues/238)).
+- **The Cockpit's text size is fixed.** There is no zoom or text-size control ([#230](https://github.com/jarocki/orion/issues/230)).
+
 #### Words this guide uses
 
 - **ISO / image** — the single file that contains the whole Orion-X system; you copy it onto a USB stick.
@@ -347,7 +358,7 @@ Orion-X runs as one account, `orionx-operator` (or the name you gave the wizard)
 - **Password:** `live`, unless you set another in the wizard.
 - **Autologin:** the desktop logs in automatically on every boot. The password is asked only after you log out.
 - **Administrator rights:** the account is an administrator (group `sudo`). What `sudo` asks depends on the wizard:
-  - **You set a password in the wizard:** `sudo` asks for that password for every command (and then not again in that terminal for 15 minutes, sudo's default), except for the Orion-X commands below, which run without a prompt so that the Cockpit's buttons and the field routine stay one step. Desktop privilege requests (polkit: `pkexec`, installing or removing a tool from the Cockpit's Orion Tools tab, the Nebula warm-up **at boot** switch, `nebula stop` and `nebula start`) ask for the password too, in a dialog; for the Orion Tools installs polkit remembers it for about five minutes.
+  - **You set a password in the wizard:** `sudo` asks for that password for every command (and then not again in that terminal for 15 minutes, sudo's default), except for the Orion-X commands below, which run without a prompt so that the Cockpit's buttons and the field routine stay one step. Desktop privilege requests (polkit: `pkexec`, installing or removing a tool from the Cockpit's Orion Tools tab, the Nebula warm-up **at boot** switch, `nebula stop` and `nebula start`) ask for the password too, in a dialog; for the Orion Tools installs polkit remembers it for about five minutes. Everyday actions in your own desktop session, such as joining a Wi-Fi network, mounting a USB stick or powering off, follow polkit's defaults and do not ask.
   - **You left the password blank, or booted "Orion-X Live (no questions)":** `sudo` never asks for a password and desktop privilege requests are approved automatically, as live-config sets up every Debian live system. The wizard's summary says `sudo: no password asked`, and the journal records it (`journalctl -t orionx-first-boot`).
 
 The commands that never ask, exactly as you type them:
@@ -361,6 +372,8 @@ The commands that never ask, exactly as you type them:
 | `sudo orionx-heal status`, `verify`, `pending`, `list`, `log`, `confirm ID`, `deny ID`, `undo ID` | Auto-healing (§4, *Auto-healing consent*) |
 
 Anything else asks for the password, including these Orion-X commands with options the table does not show (`sudo orionx-capture start eth0 --duration 300`, `sudo orionx-capture export eth0`, `sudo orionx-mesh join --config FILE`, `sudo orionx-mesh psk install FILE`, `sudo orionx-mesh candidates approve IP`, `sudo orionx-heal run ...`), and `sudo orionx-optional`, `sudo setup-matrix.sh`, `sudo setup-wireguard.sh`, `sudo run-lynis.sh` (the Cockpit's audit button), the Cockpit's WireGuard import, `sudo orionx-wizard`, `systemctl`, `apt` and every other program. The Cockpit and menu entries that use `sudo` open a terminal, so the prompt appears there. `sudo -l` lists the rules in force. A command that sets a variable in front of the program (`sudo NAME=value orionx-freshen-suricata`) is refused for the listed commands; use `sudo env NAME=value ...`, which asks for the password.
+
+**Four of these commands add `sudo` themselves** (v3.2.0, [#228](https://github.com/jarocki/orion/issues/228)). `orionx-mesh`, `orionx-freshen-intel`, `orionx-freshen-yara` and `orionx-freshen-suricata` need root. Typed at a terminal without `sudo`, each prints one line saying so and runs itself again through `sudo`. An invocation from the table above then asks for nothing; anything else (`orionx-mesh join --config FILE`, for example) gets sudo's usual password prompt, the same as if you had typed `sudo`. Typing `sudo` yourself still works, and this guide keeps it in its examples. Without a terminal (timers, the Cockpit, scripts) they refuse as before, and `ORIONX_NO_AUTO_SUDO=1` turns the re-run off. If the wizard set no password, `sudo` asks for nothing either way.
 
 The wizard writes these rules to `/etc/sudoers.d/zz-orionx-operator` for the account with uid 1000, whatever you named it; live-config's own `/etc/sudoers.d/live` is left in place and the later file overrides it. On a plain (amnesic) stick nothing is kept, so the wizard asks again on every boot and the rules apply only to boots on which you set a password. With persistence, the wizard runs once and the rules stay.
 
@@ -387,11 +400,13 @@ The default entry uses an unencrypted volume automatically; that is Debian live-
 
 Every entry that carries `persistence` also carries `persistence-storage=filesystem`: live-boot identifies the volume by its `persistence` label alone, read with `blkid`, and mounts nothing else. So the amnesic promise above, that nothing is written to the computer's disks, holds whichever entry you boot; with a persistence entry, the only thing written is the persistence volume itself. Before v3.2.0 the default, *no questions* and *failsafe* entries left that option off, and live-boot mounted each of the computer's partitions read-write while searching, which updated their metadata (issue #223).
 
+So persistence must be a **partition** labelled `persistence` with a `persistence.conf` in it. live-boot can also keep persistence in an image *file* on another filesystem, but finding one means mounting that filesystem, so Orion-X no longer looks for one, on the stick or on the computer's disks.
+
 When a boot runs amnesic, the Cockpit's *survives reboot* line and `orionx-tune status` say so (`survives reboot: NO`).
 
 **Advanced — skip this on your first boot.** Forgetting everything at power-off is the safe default, and the steps below repartition the very stick you booted from. Before you start, copy anything you want to keep to a second USB drive (§12).
 
-A USB stick written with `dd` or `orionx-imager` contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition, which you create yourself in the free space after the image. Orion-X does not create it for you.
+A USB stick written with `dd` or `orionx-imager` contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition, which you create yourself in the free space after the image. Orion-X does not create it for you yet: one-step persistence from the Cockpit, including keeping the session you are running, is planned for v3.5.0 ([#225](https://github.com/jarocki/orion/issues/225)).
 
 To set up encrypted persistence:
 
@@ -431,7 +446,6 @@ After login you land on the XFCE desktop with the Phoenix wallpaper and a top pa
 Applications → **Orion** (Phoenix icon) groups the Orion-X tools:
 
 - **Orion Cockpit** — the live dashboard, its tabs (Network, Mesh, Comms, Awareness, Orion Tools, Nebula AI) and the **Settings** drawer
-- **Orion Cockpit — Network tab** — the same window, opened on its Network tab (the entry point that replaced the separate Control Center window)
 - **Orion-X Mesh — Status** — `sudo orionx-mesh status` in a terminal
 - **Orion-X — Start Mesh**
 - **Orion-X Matrix Setup**
@@ -457,6 +471,13 @@ Left of the window list sit the **Orion-X** applications menu and the Orion Cock
 | ◉ *clients* | Number of other machines on the local network segment that have exchanged traffic with this deck (live entries in the ARP/neighbour table) |
 | speaker | Volume and mute (click for the slider, scroll to adjust, middle-click to mute); the keyboard's volume keys do the same |
 | battery | Charge level and time remaining, with a display-brightness slider in its menu; the keyboard's brightness keys adjust the backlight directly (v3.1.1 and later; on earlier ISOs neither worked) |
+
+**Upgrading a persistent home from an earlier release.** v3.2.0 moved the four status widgets' programs to `/opt/orionx/scripts/cockpit_tabs/widgets/`. A home directory kept on a persistence volume from an earlier release still points its widgets at the old path, so they stop showing their readings. Copy the new settings in and restart the panel:
+
+```bash
+cp /etc/skel/.config/xfce4/panel/genmon-{4,5,6,7}.rc ~/.config/xfce4/panel/
+xfce4-panel -r
+```
 
 ### Cockpit tabs and settings (formerly the Control Center)
 
@@ -575,7 +596,7 @@ For manual control of your VPN connection:
 
 ### WireGuard P2P Mesh
 
-The mesh links Orion-X nodes directly over WireGuard (interface `wg0`) — every node peers with every other node, and no central server is required. Use the Cockpit's **Mesh** tab, the Orion menu entries **Orion-X Mesh — Status** / **Orion-X — Start Mesh**, or the CLI (every `orionx-mesh` command needs root):
+The mesh links Orion-X nodes directly over WireGuard (interface `wg0`) — every node peers with every other node, and no central server is required. Use the Cockpit's **Mesh** tab, the Orion menu entries **Orion-X Mesh — Status** / **Orion-X — Start Mesh**, or the CLI. Every `orionx-mesh` command needs root; typed at a terminal without `sudo`, it re-runs itself through `sudo` (§3), so the `sudo` below is optional there:
 
 ```bash
 sudo orionx-mesh join                       # discover peers on the LAN and join
@@ -1813,12 +1834,12 @@ DEGRADED or a pulsing INSTALLING n/5, red FAILED, dark NOT INSTALLED), one line
 saying why (the failing health check, the error, *needs network*, *shipped with
 the image*), and the one button that state allows: **Install**, **Uninstall**,
 **Retry** or **Details**. The action runs as root through polkit, with no
-terminal. On the live account polkit approves it without asking for a
-password: live-config's rule grants the live user every polkit action (see
-[The Live Account and Administrator Rights](#the-live-account-and-administrator-rights);
-whether to keep that is [#203](https://github.com/jarocki/orion/issues/203)).
-Any other account is asked for the admin password once and is remembered for
-about five minutes; cancelling that prompt changes nothing. Click a tile (or
+terminal. Until the first-boot wizard sets a password, polkit approves it
+without asking (live-config's rule grants the live account every polkit
+action). Once a password is set, polkit asks for it and remembers it for
+about five minutes (see
+[The Live Account and Administrator Rights](#the-live-account-and-administrator-rights)).
+Cancelling that prompt changes nothing. Click a tile (or
 Tab to it and press Enter) to select it; it is highlighted and the panel on the
 right shows it: its state, its **Install**/**Uninstall**, **Pop out** and **Dismiss** buttons (at the top, so they are on screen at 1280×720), a progress bar, the step, the installer's live output
 (*no output yet* before there is any), how the last run ended and the log file.
@@ -2307,8 +2328,8 @@ Ctrl+A/E                       # Move to start/end of line
 # Desktop Environment
 Alt+Tab                        # Switch between windows
 Alt+F4                         # Close current window
-(no screen lock)               # Locking is disabled by design on the live account (issue #76)
-Print Screen                   # Take screenshot
+(no screen lock)               # The desktop does not lock (issue #76); a lock screen is planned (#229)
+(no screenshot key)            # No screenshot tool on the image yet (#236)
 Alt+F2                         # Run command dialog
 Ctrl+Alt+Arrow                 # Switch workspace
 
