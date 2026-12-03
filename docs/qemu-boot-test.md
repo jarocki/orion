@@ -100,10 +100,11 @@ bash scripts/qemu-boot-test.sh --mode uefi --ovmf /opt/ovmf/OVMF_CODE.fd
 | Package | Debian/Ubuntu | Fedora/RHEL | macOS |
 |---|---|---|---|
 | QEMU x86_64 system emulator | `qemu-system-x86` | `qemu-system-x86` | `brew install qemu` |
-| OVMF UEFI firmware | `ovmf` | `edk2-ovmf` | Homebrew `qemu` ships edk2 as `$(brew --prefix)/share/qemu/edk2-x86_64-code.fd`, not `OVMF_CODE.fd` — pass `--ovmf "$(brew --prefix)/share/qemu/edk2-x86_64-code.fd"` |
+| OVMF UEFI firmware | `ovmf` | `edk2-ovmf` | Homebrew `qemu` ships edk2 as `share/qemu/edk2-x86_64-code.fd`, not `OVMF_CODE.fd`; the harness finds it under `/opt/homebrew` and `/usr/local` (pass `--ovmf` for any other location) |
+| `mkfs.ext4`, `dumpe2fs` (only for `--disk-witness`) | `e2fsprogs` | `e2fsprogs` | `brew install e2fsprogs` (keg-only; the harness finds its `sbin`) |
 | `sha256sum` (or `shasum`) | `coreutils` (default) | `coreutils` (default) | built-in |
 
-CI installs `qemu-system-x86 ovmf` via apt on `ubuntu-latest`. Local
+CI installs `qemu-system-x86 ovmf e2fsprogs` via apt on `ubuntu-24.04`. Local
 developers typically already have these from prior Phase 7 work.
 
 ## KVM vs TCG
@@ -116,8 +117,9 @@ flags accordingly:
 | KVM (Linux host with `/dev/kvm` access) | `-enable-kvm -cpu host` | ~30s |
 | TCG fallback (no KVM, e.g. macOS, restricted CI runner) | `-accel tcg -cpu max` | ~120-270s |
 
-The default `--timeout 300` covers the slowest realistic TCG path on any
-`ubuntu-latest` SKU. Local KVM developers can pass `--timeout 90` for the
+The default `--timeout 300` was sized for the slowest realistic TCG path on
+a GitHub runner (DEC-PHASE7-021); CI passes `--timeout 1200` for TCG
+headroom, since hosted runners usually have no `/dev/kvm` (issue #27). Local KVM developers can pass `--timeout 90` for the
 fast path. **Performance is informational only** per DEC-PHASE7-004 — PASS is
 granted on marker detection within the timeout window; we do not gate on
 boot speed.
@@ -237,7 +239,7 @@ mean what this section says** for the lifetime of W7-3.
 `.github/workflows/qemu-test.yml` runs the harness on every push and pull
 request to `develop`:
 
-- Runner: `ubuntu-latest`
+- Runner: `ubuntu-24.04` (pinned, DEC-PHASE13-037)
 - Timeout: `timeout-minutes: 90` on the job (the ISO build alone is well past
   the 10–15 min it took before the model import/consolidation step; each TCG
   boot is another 5–15 min, and the in-guest probes wait for the model hash)
