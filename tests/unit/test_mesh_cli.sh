@@ -391,6 +391,44 @@ fi
 # ===========================================================================
 section "Production Sequence"
 
+# --- DEC-PHASE13-130: join --config is honoured; an unreadable config stops ---
+# A copy of the CLI beside the real mesh-lib.sh and a STUB mesh-join.sh that
+# only reports which config mesh_join received, so routing is tested exactly.
+mkdir -p "$REPO_ROOT/tmp"; CFG_T="$(mktemp -d "$REPO_ROOT/tmp/mesh-cfg.XXXXXX")"
+cp "$CLI_SCRIPT" "$CFG_T/orionx-mesh"
+cp "$(dirname "$CLI_SCRIPT")/mesh-lib.sh" "$CFG_T/"
+printf 'mesh_join() { echo "STUB mesh_join config=[$1]"; }\n' > "$CFG_T/mesh-join.sh"
+printf 'peer1 AAAA= 10.66.0.2 192.0.2.2 51820\n' > "$CFG_T/peers.conf"
+cfg_run() { ORIONX_SKIP_ROOT_CHECK=1 bash "$CFG_T/orionx-mesh" "$@" 2>&1; }
+
+rc=0; out="$(cfg_run join --config "$CFG_T/peers.conf")" || rc=$?
+if [[ $rc -eq 0 ]] && grep -qF "STUB mesh_join config=[$CFG_T/peers.conf]" <<<"$out"; then
+    pass "join --config FILE (documented order) reaches mesh_join with the file"
+else fail "join --config FILE" "rc=$rc $out"; fi
+rc=0; out="$(cfg_run --config "$CFG_T/peers.conf" join)" || rc=$?
+if [[ $rc -eq 0 ]] && grep -qF "STUB mesh_join config=[$CFG_T/peers.conf]" <<<"$out"; then
+    pass "--config FILE join (global order) still works"
+else fail "--config FILE join" "rc=$rc $out"; fi
+rc=0; out="$(cfg_run join)" || rc=$?
+if [[ $rc -eq 0 ]] && grep -qF "STUB mesh_join config=[]" <<<"$out"; then
+    pass "bare join is discovery mode (empty config)"
+else fail "bare join" "rc=$rc $out"; fi
+# shellcheck disable=SC2086  # $order is word-split on purpose (two argument orders)
+for order in "join --config $CFG_T/missing.conf" "--config $CFG_T/missing.conf join"; do
+    rc=0; out="$(cfg_run $order)" || rc=$?
+    if [[ $rc -ne 0 ]] && ! grep -q "STUB mesh_join" <<<"$out" && grep -q "not falling back to discovery" <<<"$out"; then
+        pass "missing config ($order): refused before mesh_join, no discovery fallback"
+    else fail "missing config ($order)" "rc=$rc $out"; fi
+done
+rc=0; out="$(cfg_run join --config "$CFG_T")" || rc=$?
+[[ $rc -ne 0 ]] && ! grep -q "STUB mesh_join" <<<"$out" && pass "a directory as config is refused" || fail "directory config" "rc=$rc $out"
+rc=0; out="$(cfg_run join --config)" || rc=$?
+[[ $rc -ne 0 ]] && grep -q "requires a file argument" <<<"$out" && pass "join --config with no file is refused" || fail "join --config (no file)" "rc=$rc $out"
+rc=0; out="$(cfg_run join peers.conf)" || rc=$?
+[[ $rc -ne 0 ]] && ! grep -q "STUB mesh_join" <<<"$out" && grep -q "unknown argument" <<<"$out" \
+    && pass "join with a stray argument is refused" || fail "join stray argument" "rc=$rc $out"
+rm -rf "$CFG_T"
+
 # Full workflow: status → help → join → status
 # join now attempts real WireGuard setup and fails without it (non-zero exit)
 r1=$(run_cli status); rc1=$?

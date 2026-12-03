@@ -278,6 +278,14 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
 
 ### Fixed
 
+- **`orionx-mesh join --config FILE` joined in discovery mode, broadcasting
+  LAN beacons (DEC-PHASE13-130).** The documented form put `--config` after
+  `join`, where it was ignored; and with `--config` first, a missing file only
+  warned and joined with no peers. An operator who chose a pre-planned config
+  to stay quiet got the opposite. `join` now takes `--config FILE` in either
+  position, refuses any other argument, and stops before touching keys or
+  interfaces when the file cannot be read. Present since the mesh CLI; found in
+  the v3.2.0 final QA.
 - **The bundled Nebula model was labelled Apache-2.0 and shipped without its
   licence (#224, DEC-PHASE13-120).** Qwen2.5-3B-Instruct is under the Qwen
   RESEARCH LICENSE AGREEMENT, which allows use and redistribution for research
