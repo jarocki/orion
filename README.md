@@ -22,8 +22,9 @@ that raise active defenses as the situation demands.
 Mission verbs: **monitor** / **detect** / **defend** / **triage** / **timeline**.
 
 > **Tested hardware.** Orion-X v3.0.0 has been boot-tested on the Lenovo reference
-> laptop (Intel Bay Trail, UEFI; 2026-10-18); v3.1.0 on an HP Pavilion (8 GB;
-> 2026-10-26) and in QEMU (BIOS + UEFI); other machines are untested, so
+> laptop (Intel Bay Trail, UEFI; 2026-10-18); v3.1.0 and v3.1.4 on an HP
+> Pavilion (8 GB; 2026-10-26 and 2026-11-06); v3.1.5 to v3.2.0 in QEMU only
+> (BIOS + UEFI). Other machines are untested, so
 > please report anything confusing or broken via the
 > [issue tracker](https://github.com/jarocki/orion/issues/new/choose). What it
 > does **not** do: boot Apple-silicon Macs (x86-64 only), keep your changes
@@ -314,7 +315,8 @@ disk is touched by booting Orion-X unless you mount or image it yourself.
 - Then the desktop opens **automatically logged in** as that account. If you
   set a password in the wizard, `sudo` asks for it except for a short list of
   Orion-X commands (mesh, capture, self-check, rule refreshes, auto-healing
-  approvals); if you left it blank, `sudo` asks for no password, which means
+  approvals; `orionx-mesh` and the rule refreshes add `sudo` themselves when
+  typed at a terminal); if you left it blank, `sudo` asks for no password, which means
   anything running as the operator can become root (see the User Guide, §3
   *The Live Account and Administrator Rights*). If you log out, the login
   screen asks for the password you set, or `live`.
@@ -323,7 +325,7 @@ disk is touched by booting Orion-X unless you mount or image it yourself.
 
 ```bash
 # Full self-check (run on the booted live system; without sudo the
-# systemd and AppArmor checks are skipped)
+# systemd checks are skipped)
 sudo orionx-diag
 
 # Targeted check
@@ -341,9 +343,9 @@ See `docs/orionx-diag.md` for interpreting results.
 ## Development
 
 ```bash
-make lint              # ShellCheck over scripts/ and tests/, ruff, decision-log check
-make test-unit         # bash + python unit tests (~1400+ assertions)
-make iso-build         # Full ISO build (Linux only; use Docker on macOS)
+make lint              # ShellCheck over scripts/ and tests/, ruff, Python syntax check
+make test-unit         # every bash suite plus pytest; includes the decision-log check
+make iso-build         # Full ISO build (runs test-unit first; wraps itself in Docker on macOS)
 make docker-build      # Build the Debian Trixie container for ISO builds
 # macOS: scripts/build-iso.sh delegates to debian:trixie-slim automatically;
 # set ORIONX_VERSION=<tag> explicitly (git-describe resolves to the last tag).
@@ -364,7 +366,7 @@ Contributor guide: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 - [QEMU boot test](docs/qemu-boot-test.md) — Boot harness and the CI gates (in-guest checks, limits)
 - [Release Process](docs/release-process.md) — rc-cut and hotfix cadence
 - [Development Checklist](docs/DEVELOPMENT_CHECKLIST.md) — Contributor pre-commit gates
-- [Architecture Decisions](MASTER_PLAN.md) — DEC-PHASE*-xxx series is canonical (Phase 12 decisions live inline as `@decision` blocks until #97 lands)
+- [Architecture Decisions](MASTER_PLAN.md) — from Phase 12 on, the inline `@decision` blocks in the source are the authority and MASTER_PLAN.md's Decision Log is generated from them (`make decision-log`, DEC-PHASE13-045)
 
 ---
 
@@ -440,6 +442,26 @@ Open for v3.2.0 (each links to its tracking issue):
   live-config's password-free `sudo` and polkit; the wizard's summary says
   so. Setting a password restricts both (DEC-PHASE13-123).
 
+Missing in v3.2.0, each planned for v3.5.0 (the User Guide's
+[Known limitations in v3.2.0](docs/User_Guide.md#known-limitations-in-v320)
+says more):
+
+- **No screenshot tool** on the image; Print Screen does nothing
+  ([#236](https://github.com/jarocki/orion/issues/236)).
+- **No lock screen**, even when the wizard set a password
+  ([#229](https://github.com/jarocki/orion/issues/229)).
+- **No light theme** for bright environments
+  ([#237](https://github.com/jarocki/orion/issues/237)).
+- **Persistence is set up by hand**: a partition labelled `persistence` with
+  a `persistence.conf`, made with `fdisk` and `mkfs` (User Guide §3). Since
+  v3.2.0 a persistence image file is not searched for
+  ([#223](https://github.com/jarocki/orion/issues/223)); one-step persistence
+  from the Cockpit is [#225](https://github.com/jarocki/orion/issues/225).
+- **No off-deck evidence archive** yet
+  ([#238](https://github.com/jarocki/orion/issues/238)).
+- **The Cockpit's text size is fixed**
+  ([#230](https://github.com/jarocki/orion/issues/230)).
+
 The hardware findings from the HP Pavilion boot of v3.1.0 (#119–#128) are
 fixed in v3.1.1 and v3.1.5.
 
@@ -456,8 +478,6 @@ fixed in v3.1.1 and v3.1.5.
 - **`radare2` and `fonts-iosevka` are not shipped** ([#85](https://github.com/jarocki/orion/issues/85), closed):
   Debian 13 has no candidate package for either. Ghidra installs post-boot via
   `sudo orionx-optional install ghidra`; Hack is the monospace font.
-- **The operator account is root without a prompt** (by design; see the User
-  Guide, §3 *The Live Account and Administrator Rights*).
 - **Hardware coverage:** boot-tested on two laptops (Lenovo Bay Trail: v3.0.0, 2026-10-18; HP Pavilion: v3.1.0, 2026-10-26, and v3.1.4, 2026-11-06) and in QEMU (BIOS + UEFI). v3.1.5, v3.1.6 and v3.2.0 are QEMU-gated but not yet booted on hardware. Other hardware is untested — reports welcome.
 - **Deferred items and their decisions** (Zeek capture unit, TrID
   pins, MAC randomisation, exim4, firmware, mesh auto-peering, daemon user,

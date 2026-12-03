@@ -58,7 +58,8 @@ orionx-diag --version
 ```
 
 `orionx-diag` requires no arguments for a full run. Root (`sudo`) is required
-for assertions that inspect systemd unit state and AppArmor profiles. The tool
+for the assertions that inspect systemd unit state (the `systemd` category and
+the Nebula integrity-check result); without it they are SKIPs. The tool
 never calls `sudo` itself.
 
 ---

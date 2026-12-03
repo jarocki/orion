@@ -4,6 +4,8 @@ This checklist outlines the tasks and best practices to follow when modifying or
 
 ## Before Committing Code
 
+- [ ] `make lint` and `make test-unit` pass (`docs/CONTRIBUTING.md`, *Testing*)
+- [ ] A changed `@decision` block is followed by `make decision-log`, with the regenerated `MASTER_PLAN.md` committed
 - [ ] Code follows our style guide (consistent indentation, meaningful variable names)
 - [ ] All scripts have proper error handling and logging
 - [ ] Scripts include help/usage information when run with `-h` or `--help`
@@ -54,11 +56,9 @@ This checklist outlines the tasks and best practices to follow when modifying or
 
 ## Release Process
 
-- [ ] Tag the release in git using semantic versioning (e.g., v3.0.0) — after the baked `ISO_VERSION` matches the tag (`docs/release-process.md`)
-- [ ] Generate SHA-256 hash of the release package
-- [ ] Update the download link and hash in the README
-- [ ] Create a release entry on GitHub/GitLab
-- [ ] Archive the source code and build artifacts
+- [ ] Follow `docs/release-process.md`: the tag run builds and gates the ISO, and the owner stages, signs (locally, with gpg) and drafts the release with `scripts/release/owner-release.sh`
+- [ ] Verify the draft (§4) before publishing it
+- [ ] After publishing, update the README's and User Guide's latest-ISO link and SHA-256 in a separate change
 
 ## Post-Release
 
@@ -74,7 +74,8 @@ This checklist helps standardize the development process and is especially usefu
 ## Slice cadence
 
 Each slice is planned (Detail Plan + Evaluation Contract in `MASTER_PLAN.md`
-for Phase 11; inline `@decision` blocks for Phase 12 until #97 lands), built on
+for Phase 11; from Phase 12 on, inline `@decision` blocks, from which the
+Decision Log is generated), built on
 its own branch or worktree, reviewed, and merged. Hotfixes use the W11-Nx
 pattern (see `docs/release-process.md`). (Phase 11 ran this through a
 guardian/lease control plane that has since been removed.)

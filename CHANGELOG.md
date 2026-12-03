@@ -526,8 +526,10 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   the admin password. On the built image, live-config's
   `sudo_on_live.rules` approves every polkit action for the live account, and
   `pkcheck` authorizes `org.orionx.optional.manage` with no prompt (exit 0,
-  2026-11-27). Both now say so; DEC-PHASE13-058 records the measurement, the
-  User Guide's §15 matches its §3, and whether to keep the grant is #203.
+  2026-11-27; DEC-PHASE13-058 records the measurement). That holds until the
+  first-boot wizard sets a password, which now replaces the rule (#203,
+  DEC-PHASE13-123, under Security above); both lines say exactly that, and
+  the User Guide's §15 matches its §3.
 - **The Cockpit pointed to the Workbench for controls that moved (#201).** The
   DEFENSIVE ACTIONS pane's "autonomy is OFF" line and the Nebula tab's warm-up
   line said *Workbench → Engine*; both say *Settings (F2) → Engine* now.
