@@ -325,7 +325,7 @@ disk is touched by booting Orion-X unless you mount or image it yourself.
 
 ```bash
 # Full self-check (run on the booted live system; without sudo the
-# systemd and AppArmor checks are skipped)
+# systemd checks are skipped)
 sudo orionx-diag
 
 # Targeted check

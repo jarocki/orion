@@ -297,7 +297,7 @@ Nothing is installed on the computer — this checks the file you downloaded and
    ```
    The v3.1.6 ISO prints `ISO_VERSION=v3.1.6`; v3.1.5 prints `ISO_VERSION=v3.1.5`; v3.1.4 prints `ISO_VERSION=v3.1.4`; v3.1.3 prints `ISO_VERSION=v3.1.3`; v3.1.2 prints `ISO_VERSION=v3.1.2`; v3.1.0 prints `ISO_VERSION=v3.1.0`; v3.0.0 prints `ISO_VERSION=v3.0.0`. (The patch images print `ISO_VERSION=v3.0.1` and `ISO_VERSION=v3.0.2`.)
 
-4. Run the built-in self-check: `sudo orionx-diag` (without `sudo` the systemd and AppArmor checks are skipped). See [orionx-diag.md](orionx-diag.md).
+4. Run the built-in self-check: `sudo orionx-diag` (without `sudo` the systemd checks are skipped). See [orionx-diag.md](orionx-diag.md).
 
 ## 3. Booting and Initial Setup
 
