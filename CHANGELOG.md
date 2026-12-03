@@ -206,6 +206,14 @@ on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
   its four panel widgets at the old path: copy
   `/etc/skel/.config/xfce4/panel/genmon-{4,5,6,7}.rc` into
   `~/.config/xfce4/panel/` and run `xfce4-panel -r`.
+- **CI baseline (DEC-PHASE13-128).** No workflow floats on `ubuntu-latest`
+  any more (Lint and E2E pin `ubuntu-26.04`, the image they last passed on);
+  every action moved to its Node 24 major (checkout v7, setup-python v7,
+  upload-artifact v7, action-gh-release v3, ghaction-import-gpg v7), which
+  ends the "Node.js 20 is deprecated" warning on every run; Lint has a
+  30-minute timeout; and a new push to a PR or release branch cancels the run
+  it supersedes (never on `develop`, never for a tag build).
+  `tests/unit/test_ci_workflows.sh` keeps all four.
 
 ### Security
 

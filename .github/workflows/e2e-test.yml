@@ -6,13 +6,19 @@ on:
   pull_request:
     branches: [develop, 'release/**']
 
+# Superseded runs on the same branch/PR are cancelled; runs for develop are
+# never cancelled, so every merge keeps its own result (DEC-PHASE13-128).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04  # pinned, DEC-PHASE13-128
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # artifact-analyzer.py and storyboard-gen.py open /var/log/orionx/*.log
       # at module import time.  ubuntu-latest runners are non-root; pre-create
@@ -54,7 +60,7 @@ jobs:
 
       - name: Upload E2E artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-artifacts-${{ github.run_id }}
           path: tmp/e2e-artifacts/
