@@ -31,8 +31,8 @@ run `scripts/release/stage-split-release.sh`:
 
 | Path | When | Asset set |
 |---|---|---|
-| CI draft (§3) → operator verifies and publishes (§4) | Default for a pushed `v*` tag | `*.iso.part-*` (190 MiB), `SHA256SUMS(.asc)`, `SHA512SUMS(.asc)`, `REASSEMBLE.txt`; body = CHANGELOG section + download/verify instructions |
-| Manual staging from the build host (§10) | CI cannot build or upload (runner budget, outage), or the ISO was built and gated on the build host | Identical, staged locally and uploaded with `gh` |
+| Tag run builds and gates the ISO (§3); the owner stages, signs and drafts on the Mac with `owner-release.sh` (§10), verifies (§4) and publishes | Default for a pushed `v*` tag. CI holds no signing passphrase (DEC-PHASE13-029), so the tag run never drafts | `*.iso.part-*` (64 MiB, `owner-release.sh`'s default), `SHA256SUMS(.asc)`, `SHA512SUMS(.asc)`, `REASSEMBLE.txt`; body = CHANGELOG section + download/verify instructions |
+| Manual staging from the build host (§10, step 0) | CI cannot build (runner budget, outage), or the ISO was built and gated on the build host | Identical, staged locally and uploaded with `gh` |
 
 Use one path per tag. If both ran, delete the draft you will not publish
 (§6.1) so its parts cannot be mixed with the other set, whose ISO hash
@@ -80,7 +80,8 @@ Before tagging:
 - **CI on that head:** `lint.yml` and `e2e-test.yml` green. `qemu-test.yml`
   (which, like `release.yml`, now builds in `debian:trixie-slim`) must have
   produced an ISO and passed the content-presence gate and the BIOS+UEFI boot
-  test; W7-4-B/W7-5/W7-6 are `continue-on-error` and informative. All three
+  test; the in-guest W7-4-B and W7-5 steps and the W7-6 check are gates too
+  (none is `continue-on-error` since DEC-PHASE13-067; `docs/qemu-boot-test.md`). All three
   workflows trigger on pushes and PRs to `release/**` as well as `develop`
   (DEC-PHASE12-123). For a head that has not been pushed, run the same gates
   locally with `scripts/release/ci-local.sh --e2e --iso <iso> --build-log
@@ -185,18 +186,21 @@ git tag -a v2.2.0-rc1 -m "Orion-X Phoenix Edition v2.2.0-rc1"
 git push origin v2.2.0-rc1
 ```
 
-Tag push triggers `.github/workflows/release.yml`. The workflow auto-flags
-`prerelease: true` when the tag contains `-rc`, `-beta` or `-alpha`, and
-drafts the split-part release (§3). If you publish from the build host
-instead (§10), delete the CI draft first (`gh release delete <tag>`,
-non-destructive while unpublished, see §6.1).
+Tag push triggers `.github/workflows/release.yml`, which builds and gates
+the ISO and hands off to the owner (§3); the owner stages, signs and drafts
+the release on the Mac (§10). The workflow's own draft step, which flags
+`prerelease: true` when the tag contains `-rc`, `-beta` or `-alpha`, runs
+only in a run that can sign, which by design no run can. If a CI draft ever
+exists for a tag you publish from the Mac, delete it first (`gh release
+delete <tag>`, non-destructive while unpublished, see §6.1).
 
 ---
 
 ## 3. What CI does (release.yml)
 
-The workflow runs on `ubuntu-latest` with a 60-minute job timeout (the same
-budget as `qemu-test.yml`). Source of truth: `.github/workflows/release.yml`.
+The workflow runs on `ubuntu-24.04` (pinned, DEC-PHASE13-037, the same
+baseline as `qemu-test.yml`) with a 60-minute job timeout (`qemu-test.yml`
+has 90). Source of truth: `.github/workflows/release.yml`.
 Releases come only from `v*` tag pushes; `workflow_dispatch` is a build check
 (§7).
 
@@ -214,6 +218,11 @@ Releases come only from `v*` tag pushes; `workflow_dispatch` is a build check
 4. **Verify ISO artifact.** The exact file
    `output/orionx-phoenix-edition-<version>.iso` and its `.sha256` must exist
    and match. Any other ISO in `output/` is ignored.
+   Then **verify the shipped filesystem and the Debian security floors**
+   (the content-presence release gate). Before the build, the run has
+   decided whether it can sign: only when both the key and its passphrase
+   are repository secrets. By design the passphrase is not one (§1,
+   DEC-PHASE13-029), so steps 5–8 are skipped and step 10 runs instead.
 5. **Import the GPG key** (`crazy-max/ghaction-import-gpg@v6`). Hard-fail
    with no `continue-on-error` (DEC-PHASE12-026): no key, no release.
 6. **Stage signed split release assets:**
@@ -232,7 +241,12 @@ Releases come only from `v*` tag pushes; `workflow_dispatch` is a build check
    signatures and `REASSEMBLE.txt`, with `fail_on_unmatched_files: true`.
 9. **Upload to Actions** (always): the ISO and sidecar, the sums,
    `REASSEMBLE.txt`, `RELEASE-NOTES.md` and the build log, as
-   `release-artifacts-<run_id>`; then a summary step lists `output/`.
+   `release-artifacts-<run_id>`.
+10. **Hand off to the owner for signing** (when the run cannot sign): the
+    step summary prints the download, sidecar check, staging and upload
+    commands for this run, and the run ends green. Then a summary step lists
+    `output/`. `owner-release.sh` (§10) does what that hand-off lists, with
+    checks, retries and 64 MiB parts.
 
 Expected wall-clock: the ISO build alone exceeds the 10–15 min it took
 before the model import/consolidation step (0510); the rc9 build took 35 min
@@ -347,11 +361,11 @@ When the beta has soaked and its *Known issues* are closed:
    git tag -a v2.2.0 -m "Orion-X Phoenix Edition v2.2.0"
    git push origin v2.2.0
    ```
-5. **Build and publish.** `release.yml` fires and produces a split-part DRAFT
-   with `prerelease: false` (the tag has no `-rc`/`-beta`/`-alpha`); repeat
-   §4. To publish from the build host instead, build with
+5. **Build and publish.** `release.yml` fires, builds and gates the ISO and
+   hands off (§3); stage, sign and draft with `owner-release.sh` (§10), then
+   repeat §4. To publish an ISO built on the build host instead, build with
    `ORIONX_VERSION=<tag>` exported, run §4.3 against the output, and stage
-   and upload per §10; delete the CI draft first.
+   and upload per §10.
 
 ---
 
@@ -384,9 +398,9 @@ DEC-PHASE7-008, retraction is an explicit user-decision boundary:
 - Do not delete or rewrite published tags without explicit user approval.
 - Prefer **superseding** with a new patch tag plus a release-notes addendum
   that documents the retraction and the fix.
-- If retraction is unavoidable, the user must adjudicate the destructive git
-  action via guardian (per Sacred Practice #8). The orchestrator must not
-  self-execute history rewrite or tag deletion on a published release.
+- If retraction is unavoidable, the owner decides and runs the destructive
+  git action. An agent or script must not rewrite history or delete a tag
+  of a published release on its own.
 
 ---
 
@@ -415,6 +429,7 @@ bash scripts/release/stage-split-release.sh output/<iso> <tag> --out tmp/release
   - `scripts/release/extract-release-notes.sh` — release-notes parser (fails on a missing section)
   - `scripts/release/stage-split-release.sh` — the release asset set (parts, sums, signatures, notes)
   - `scripts/release/ci-local.sh` — the CI gates, run locally
+  - `scripts/release/owner-release.sh` — the owner's half: merge, tag, wait for the tag run, download, stage and sign, draft, upload, verify, publish (§10)
   - `CHANGELOG.md` — single source of truth for release notes
 - **Decisions.** From Phase 12 onward the authority is the inline `@decision`
   block beside the code (`grep -rn '@decision DEC-PHASE12-026' scripts iso
@@ -457,14 +472,17 @@ the DEC.
 
 ## 10. Manual publish from the macOS build host
 
-**One script does all of this now:** `bash scripts/release/owner-release.sh --tag <tag> [--pr <n>] [--retag] [--part-size 64m] [--restage] [--publish]`
+**One script does all of this now:** `bash scripts/release/owner-release.sh --tag <tag> [--pr <n>] [--retag] [--part-size 64m] [--restage] [--publish] [--from <step>] [--dry-run] [--key <fpr>]`
 (DEC-PHASE13-038). It merges the PR only after its checks pass and only if its base is
 develop, fast-forwards main, refuses to tag a commit whose CHANGELOG lacks the tag's
 section, waits for the tag run, downloads and verifies the ISO, runs the staging script
 below, creates the draft and uploads each part with a size check and retries, verifies
 the asset set and signature, and flips the draft only with `--publish`. Every step
 checks its outcome, every network call retries, and `--from <step>` resumes. The
-commands below are what it runs, kept here as the reference.
+commands below are what it runs, kept here as the reference. Its steps, in
+order: `merge`, `ff-main`, `tag`, `ci`, `download`, `stage`, `release`,
+`verify`, `publish`; `--key` names another signing key (default: the release
+key below), and `--help` prints the usage.
 
 The helper binds the successful tag-push run to the tag's current commit,
 checking that the local and remote tag agree. Its downloaded ISO and staging
@@ -515,14 +533,15 @@ checkout must be at the tag: a stale local `main` fails with
 # 0. Build with the tag's identity, then run §4.3 on output/<iso>.
 ORIONX_VERSION=<tag> bash scripts/build-iso.sh
 
-# 1. Stage, split (190 MiB parts, see §10.1), checksum, sign with the release
-#    key from your local keyring, render REASSEMBLE.txt + RELEASE-NOTES.md,
+# 1. Stage, split (64 MiB parts as owner-release.sh passes them; the staging
+#    script's own default is 190 MiB, see §10.1), checksum, sign with the
+#    release key from your local keyring, render REASSEMBLE.txt + RELEASE-NOTES.md,
 #    and self-verify. Signed staging also checks the ISO inventory and shipped
 #    dpkg status against the Debian security floors; run this on a Debian host or
 #    in a Debian container with xorriso, unsquashfs, Python and dpkg installed.
 #    Refuses a missing CHANGELOG section, bad ISO, or signing failure.
 bash scripts/release/stage-split-release.sh output/orionx-phoenix-edition-<tag>.iso <tag> \
-    --out tmp/release-<tag>
+    --out tmp/release-<tag> --part-size 64m
 R=tmp/release-<tag>
 
 # 2. Tag the commit the ISO was built from, push branch + tag.
