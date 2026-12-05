@@ -669,6 +669,25 @@ class OwnerReleaseSafetyTests(unittest.TestCase):
         self.assertLess(out.index("--- ff-main"), out.index("--- tag"))
         self.assert_no_publication()
 
+    def test_relative_repo_root_survives_the_exec(self):
+        # ORIONX_REPO_ROOT=repo from the parent directory: after the cd, the
+        # exec looked for repo/repo/scripts/... and exited 127 with main pushed.
+        (self.repo / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{TAG}] - fixture\n")
+        (self.repo / "manifest.json").write_text(f'{{"version": "{TAG[1:]}"}}\n')
+        env = dict(self.env, SCENARIO="ff-main-upgrade", ORIONX_REPO_ROOT=self.repo.name)
+        env.pop("ORIONX_GPG_EXTRA_ARGS")
+        rel = self.script.relative_to(self.root)
+        result = subprocess.run(["bash", str(rel), "--tag", TAG, "--from", "ff-main"], cwd=self.root, env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+        out = result.stdout
+        self.assertEqual(result.returncode, 1, out + result.stderr)
+        self.assertEqual(out.count("RELEASED-SCRIPT running"), 1, out + result.stderr)
+        self.assertIn("needs this terminal for the passphrase", out)
+        hint = next(line for line in out.splitlines() if "resume with" in line)
+        root = os.path.realpath(self.repo)
+        self.assertIn(f"ORIONX_REPO_ROOT={root} bash {root}/scripts/release/owner-release.sh --tag {TAG} --from stage", hint)
+        self.assert_no_publication()
+
     def test_dry_run_preserves_partial_artifacts_and_skips_fetch(self):
         self.ci.mkdir(parents=True)
         sentinel = self.ci / "recovery.log"

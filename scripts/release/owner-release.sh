@@ -110,12 +110,18 @@ case " $STEPS " in *" $FROM "*) ;; *) echo "--from must be one of: $STEPS" >&2; 
 
 # ORIONX_REPO_ROOT lets the script run from a worktree copy against the main
 # checkout (the release PR carrying this script is itself the first thing it
-# merges). Default: the repository this file lives in.
+# merges). Default: the repository this file lives in. A copy that differs from
+# the checkout's script after ff-main hands over to it (DEC-PHASE13-167).
 ROOT="${ORIONX_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 # The script this run started as; ff-main compares the checkout's copy with it
 # (DEC-PHASE13-167). Read before the cd, while a relative $0 still resolves.
 RUNNING_SUM="$(cksum < "${BASH_SOURCE[0]}")"
 cd "$ROOT"
+# Absolute from here on: the re-exec after ff-main names the script and the
+# root from inside the checkout, where a relative ORIONX_REPO_ROOT=repo would
+# resolve to repo/repo and stop the run with 127 after main was pushed.
+ROOT="$PWD"
+[[ -z "${ORIONX_REPO_ROOT:-}" ]] || export ORIONX_REPO_ROOT="$ROOT"
 [[ -f scripts/release/stage-split-release.sh ]] || { echo "ERROR: not a repository root with scripts/release/: $ROOT" >&2; exit 1; }
 mkdir -p tmp
 LOG="tmp/owner-release-${TAG}.log"
@@ -273,7 +279,7 @@ if step_due ff-main; then
     #   the checkout's script from `tag` with the same flags (one tee and one
     #   log across the exec). Dry runs change nothing and never re-exec.
     if [[ $DRY -eq 0 ]] && [[ "$(cksum < scripts/release/owner-release.sh)" != "$RUNNING_SUM" ]]; then
-        say "ff-main changed scripts/release/owner-release.sh; continuing from tag with the version being released"
+        say "the checkout's scripts/release/owner-release.sh is not the script this run started as; continuing from tag with the version being released"
         CURRENT_STEP=tag
         set_continue_args tag
         exec env ORIONX_OWNER_RELEASE_REEXEC=1 bash "$ROOT/scripts/release/owner-release.sh" "${CONT[@]}"
