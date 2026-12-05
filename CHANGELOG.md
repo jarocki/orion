@@ -30,6 +30,29 @@ removed. The bundled Nebula model now carries its real licence (Qwen Research
 License: research and evaluation use only) and ships with it. CI builds and gates the ISO from the tag, the owner
 signs (DEC-PHASE13-029).
 
+**ISO identity.** SHA-256 `c6d14bbde1ce719131c47ad474c874c3a33e7800c327647c102190db21f206f4`,
+3,172,106,240 bytes (3.17 GB; 10,502,144 bytes more than v3.1.6), built
+2026-12-05 by the Release Pipeline (Actions run 47478824134, on the pinned
+`ubuntu-24.04` runner) from `cdb762b`, the tag commit. Baked
+`ISO_VERSION=v3.2.0`. Gates on this image, all in the same CI run: `.sha256`
+sidecar matches; Debian security floors (13 floors, 26 shipped packages at or
+above floor) with the boot kernel (`vmlinuz-6.12.118+deb13-amd64`, up from
+6.12.117 in v3.1.6 by the Debian archive, not by a source change) bound to the
+packaged one; content-presence in release mode (`ORIONX_RELEASE_GATE=1
+ORIONX_EXPECT_VERSION=v3.2.0`, 451 passed, 0 failed). The release workflow has
+no QEMU step; develop at the same commit passed QEMU in run 47478820058 (BIOS
+boot 110 s, UEFI boot 116 s, then the W7-4-B runtime and W7-5 performance
+gates). Not booted on hardware yet. The first staging attempt died on a gpg
+passphrase timeout: the terminal was running the v3.1.6 `owner-release.sh`,
+which the release's own fast-forward of `main` replaced on disk mid-run, and
+that copy has no up-front passphrase prompt (#193). Staging was redone from a
+copy of the v3.2.0 script. Signed by the owner with
+`4CB08BD1D0B3281613DD15DB1DCCDF47FEEDEEEF` and published 2026-12-05; 48 parts
+of 64 MiB plus `SHA256SUMS`, `SHA512SUMS`, their `.asc` signatures and
+`REASSEMBLE.txt` (53 assets, uploaded 05:08–05:36Z, median 26 s per upload,
+none retried), every asset size verified against the staging directory and the
+signature re-verified on a fresh download by `owner-release.sh verify`.
+
 Tried on the development image in QEMU (CI run 45936482841, 2026-11-27):
 ClamAV installed from the command line (5 packages, ACTIVE with signatures;
 the Tools tab and LIVE's TASKS strip followed it live) and uninstalled
