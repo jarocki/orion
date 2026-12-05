@@ -4872,6 +4872,41 @@ only writers of autonomy.json and the posture file.
   2026-11-30 (the rename):* the owner chose to rename in v3.2.0; the package
   is `scripts/cockpit_tabs/` (DEC-PHASE13-126).
 
+### v3.5.0 – v3.7.0 — landing plan (DEC-PHASE13-131..166, 2026-12-04)
+
+The owner set which release each open item lands in through a /decide
+configurator on 2026-12-04. The source is `tmp/decide-v350-landing/` (not in
+git). Each item has its own hand-written row in the Decision Log below. Sizes
+are estimates from the issue text: S=1, M=2, L=4, XL=8 points. GitHub
+milestones carry the same assignment, and they change only with a new
+decision.
+
+| Release | Points | Items |
+|---|---|---|
+| v3.2.1 | unsized | #96 Piper latency, #121 brightnessctl, #188 deck checks (all three need the deck-check tarball) |
+| v3.5.0 | 50 of a 50 cap, plus #247 | #230 text size in every UI; #242 version branding and `--version`; #243 About/Help; #244 User Manual icon; #245 logquery local situational-awareness reports; #146 + #246 freshen-intel trending threats; #237 two light themes and a Theme Picker; #226 gods-eye-view; #147 DJ deck; #231 Bluetooth panel indicator; #229 lock screen; #232 Network page name; #240 dead CI signing path; #222 + #241 QA P3s; #221 HDD installer; #225 one-step persistence; #239 demo videos (last) |
+| v3.6.0 | 38 | #236 PrintScreen (paired with #238); #248 mini attack-map radar; #249 wireless scanner stage 1; #233 sparklines; #234 gateway identity and double NAT; #235 drill-down and copy rule; #220 Cockpit 6→4 tabs; #238 evidence archive; #218 idle RAM under 1 GiB; #227 Nebula Field Guide; #92 selfedge |
+| v3.7.0 | 20 | #144 attacker analyse/probe/pivot; #250 wireless scanner stage 2; #187 ARM64 |
+| dropped | — | #145 city-level geo DB and Godseye pin focus |
+
+Constraints that come with this plan:
+
+- **#226 is in v3.5.0 but blocked.** Its runtime architecture (Node 24 is
+  not in trixie; the live layers are Vite middleware) gets its own /decide
+  before any code, early in the cycle, so a no-go still leaves room in the
+  release.
+- **The model swap is not deferred.** The owner's licence decision on #224
+  (2026-11-30; its DEC block lands with the v3.2.0 release merge) replaces
+  the bundled Qwen research-licence model in v3.5.0. #247 tracks it, separate from the
+  Field Guide (#227, now v3.6.0). It is not counted in the 50 points.
+- **#147 needs the owner's answers** before its design starts.
+- **#187 is still labelled priority:high but lands in v3.7.0.** Relabel it,
+  or record why the label stands.
+- **#239 is last in v3.5.0.** Cut the videos from the v3.5.0 ISO after
+  everything else in the release has merged.
+- **v3.5.0 has no slack.** Anything added to it moves something out, by a
+  new decision.
+
 ### Unscheduled — Immutable Platform Migration (the March 2026 v3.1.0 sketch)
 
 - **NixOS migration** — Declarative, reproducible builds replacing Debian live-build
@@ -4943,6 +4978,42 @@ decision, edit the block, then regenerate; never edit a generated row.
 | DEC-PHASE13-011 | 2026-10-18 | [INSTALLERS] Pin duckdb (version + hash) in a venv; record-and-verify for GeoIP | pip --require-hashes with a pinned duckdb into /opt/orionx/venvs keeps system Python clean; GeoIP records the SHA-256 of each monthly file on first fetch and refuses a changed re-download of the same month. |
 | DEC-PHASE13-013 | 2026-10-25 | [RELEASE] v3.1.0 = the owner's five items (Workbench/Cockpit icons, five re-themed icons, LIVE styling and the status line on every Cockpit tab, a fuller Network tab, the logquery hang and -v) | Set by the owner. The March "Immutable Platform Migration" sketch keeps its content but no longer holds a version number; it was never planned in detail and is far larger than a minor release. |
 | DEC-PHASE13-121 | 2026-11-30 | [RELEASE] Add a licence note to each affected GitHub release (v3.0.0 to v3.1.6) and to CHANGELOG: those ISOs bundle Qwen2.5-3B-Instruct, which is under the Qwen Research License (research and evaluation use only), labelled Apache-2.0 and shipped without its LICENSE and NOTICE files (#224, DEC-PHASE13-120) | Anyone holding an older ISO learns about the restriction where they downloaded it. |
+| DEC-PHASE13-131 | 2026-12-04 | [RELEASE] v3.5.0 load cap: 50 size points (S=1, M=2, L=4, XL=8) | Owner raised the suggested 40. For scale, the v3.2.0 stack was about 40. The suggested landing already filled 40, and the owner pulled more asks into v3.5.0 rather than defer them. |
+| DEC-PHASE13-132 | 2026-12-04 | [RELEASE] Text size up/down in every interface (#230): v3.5.0 | Owner, release-landing /decide, size L. |
+| DEC-PHASE13-133 | 2026-12-04 | [RELEASE] Orion-X version branding on every UI (#242): v3.5.0 | Owner, release-landing /decide, size L. |
+| DEC-PHASE13-134 | 2026-12-04 | [RELEASE] [About] and [Help] in every UI (#243): v3.5.0 | Owner, release-landing /decide, size M. |
+| DEC-PHASE13-135 | 2026-12-04 | [RELEASE] User Manual desktop icon (#244): v3.5.0 | Owner, release-landing /decide, size S. |
+| DEC-PHASE13-136 | 2026-12-04 | [RELEASE] orionx-logquery: fuller situational-awareness reports (#245): v3.5.0 | Owner, release-landing /decide, size L. Changed from the suggested v3.6.0. |
+| DEC-PHASE13-137 | 2026-12-04 | [RELEASE] orionx-freshen-intel: trending-threats picture (#146 + #246): v3.5.0 | Owner, release-landing /decide, size L. Changed from the suggested v3.6.0. |
+| DEC-PHASE13-138 | 2026-12-04 | [RELEASE] PrintScreen: "Failed to launch shortcut Print" (#236): v3.6.0 | Owner, release-landing /decide, size S–M. Changed from the suggested v3.5.0. |
+| DEC-PHASE13-139 | 2026-12-04 | [RELEASE] Two light (day) themes and a real Theme Picker (#237): v3.5.0 | Owner, release-landing /decide, size L. |
+| DEC-PHASE13-140 | 2026-12-04 | [RELEASE] GODSEYE: city-level geo DB; IP focus pin opens Godseye (#145): dropped (not planned) | Owner, release-landing /decide, size M. Changed from the suggested v3.5.0. |
+| DEC-PHASE13-141 | 2026-12-04 | [RELEASE] GODSEYE: re-incorporate gods-eye-view (#226): v3.5.0 | Owner, release-landing /decide, size XL. Changed from the suggested v3.7.0+. |
+| DEC-PHASE13-142 | 2026-12-04 | [RELEASE] Revamped DJ Music Deck (#147): v3.5.0 | Owner, release-landing /decide, size M. Changed from the suggested v3.6.0. |
+| DEC-PHASE13-143 | 2026-12-04 | [RELEASE] Threat Pressure: mini attack-map radar (10a) (#248): v3.6.0 | Owner, release-landing /decide, size M. Changed from the suggested v3.5.0. |
+| DEC-PHASE13-144 | 2026-12-04 | [RELEASE] Threat Pressure: click an attacker to analyse, probe, pivot (10b) (#144): v3.7.0+ | Owner, release-landing /decide, size L. Changed from the suggested v3.6.0. |
+| DEC-PHASE13-145 | 2026-12-04 | [RELEASE] Persistent Bluetooth panel indicator (#231): v3.5.0 | Owner, release-landing /decide, size M. |
+| DEC-PHASE13-146 | 2026-12-04 | [RELEASE] Wireless scanner, stage 1: Wi-Fi + BT + plugin interface (12a) (#249): v3.6.0 | Owner, release-landing /decide, size L. |
+| DEC-PHASE13-147 | 2026-12-04 | [RELEASE] Wireless scanner, stage 2: SDR, Flipper, Rayhunter, NFC, mmWave plugins (12b) (#250): v3.7.0+ | Owner, release-landing /decide, size XL. |
+| DEC-PHASE13-148 | 2026-12-04 | [RELEASE] Lock screen (#229): v3.5.0 | Owner, release-landing /decide, size S. |
+| DEC-PHASE13-149 | 2026-12-04 | [RELEASE] Network page name (#232): v3.5.0 | Owner, release-landing /decide, size S. |
+| DEC-PHASE13-150 | 2026-12-04 | [RELEASE] Network tab sparklines (#233): v3.6.0 | Owner, release-landing /decide, size M. Changed from the suggested v3.5.0. |
+| DEC-PHASE13-151 | 2026-12-04 | [RELEASE] Gateway identity / double NAT (#234): v3.6.0 | Owner, release-landing /decide, size M. |
+| DEC-PHASE13-152 | 2026-12-04 | [RELEASE] Drill-down + copy rule (#235): v3.6.0 | Owner, release-landing /decide, size L. Changed from the suggested v3.5.0. |
+| DEC-PHASE13-153 | 2026-12-04 | [RELEASE] Cockpit 6 → 4 tabs (#220): v3.6.0 | Owner, release-landing /decide, size M. Changed from the suggested v3.5.0. |
+| DEC-PHASE13-154 | 2026-12-04 | [RELEASE] Evidence archive (scp / git) (#238): v3.6.0 | Owner, release-landing /decide, size M. Changed from the suggested v3.5.0. |
+| DEC-PHASE13-155 | 2026-12-04 | [RELEASE] Remove the dead CI signing path (#240): v3.5.0 | Owner, release-landing /decide, size S. |
+| DEC-PHASE13-156 | 2026-12-04 | [RELEASE] v3.2.0 QA P3s (#222 + #241): v3.5.0 | Owner, release-landing /decide, size M. |
+| DEC-PHASE13-157 | 2026-12-04 | [RELEASE] Idle RAM under 1 GiB (#218): v3.6.0 | Owner, release-landing /decide, size M. |
+| DEC-PHASE13-158 | 2026-12-04 | [RELEASE] HDD installer (#221): v3.5.0 | Owner, release-landing /decide, size L. Changed from the suggested v3.6.0. |
+| DEC-PHASE13-159 | 2026-12-04 | [RELEASE] One-step persistence (#225): v3.5.0 | Owner, release-landing /decide, size L. Changed from the suggested v3.6.0. |
+| DEC-PHASE13-160 | 2026-12-04 | [RELEASE] ARM64 build (#187): v3.7.0+ | Owner, release-landing /decide, size XL. |
+| DEC-PHASE13-161 | 2026-12-04 | [RELEASE] Nebula Field Guide (#227): v3.6.0 | Owner, release-landing /decide, size XL. Changed from the suggested v3.7.0+. |
+| DEC-PHASE13-162 | 2026-12-04 | [RELEASE] selfedge deception tier (#92): v3.6.0 | Owner, release-landing /decide, size XL. Changed from the suggested v3.7.0+. |
+| DEC-PHASE13-163 | 2026-12-04 | [RELEASE] Demo videos (#239): v3.5.0 | Owner, release-landing /decide, size M. |
+| DEC-PHASE13-164 | 2026-12-04 | [RELEASE] Piper narration latency on the reference deck (#96): v3.2.1 | Owner, release-landing /decide, size unsized. |
+| DEC-PHASE13-165 | 2026-12-04 | [RELEASE] Evidence request: apt install brightnessctl (#121): v3.2.1 | Owner, release-landing /decide, size unsized. |
+| DEC-PHASE13-166 | 2026-12-04 | [RELEASE] v3.1.5 deck checks (#188): v3.2.1 | Owner, release-landing /decide, size unsized. |
 
 ### Phase 12 onward (generated from the inline blocks)
 
