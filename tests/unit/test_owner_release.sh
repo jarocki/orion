@@ -50,7 +50,7 @@ grep -q "trap '.*die \"unexpected failure (exit \$rc).*' ERR" "$S" && pass "ERR 
 grep -q '^set -Eeuo pipefail' "$S" && pass "set -E: the ERR trap also reaches function bodies and \$(...)" || fail "set -E missing (a failed command inside a function exits silently without it)"
 grep -q 'BASH_SUBSHELL' "$S" && pass "die inside a subshell stays quiet (no false 'stopped' line from a retried \$(...))" || fail "die subshell guard"
 grep -q 'headSha==\\"\${sha}\\"' "$S" && grep -q 'git rev-list -n 1 "\$TAG"' "$S" && pass "ci step selects the run by the tag's commit, not by branch name (a re-tag leaves the old run named after the tag)" || fail "ci run selection by headSha"
-for flag in '--pr $PR' '--retag' '--publish' 'ORIONX_REPO_ROOT=$ORIONX_REPO_ROOT'; do
+for flag in '--pr "$PR"' '--retag' '--publish' 'ORIONX_REPO_ROOT=$ORIONX_REPO_ROOT'; do
     grep -qF -- "$flag" "$S" && grep -q 'resume_cmd' "$S" && pass "resume hint carries: $flag" || fail "resume hint lacks" "$flag"
 done
 
@@ -93,6 +93,11 @@ if grep -qE '^gh (pr merge|release|run download|api -X DELETE)' "$WORK/calls"; t
 if grep -qE '^git (fetch|pull|push|tag -a|tag -d|merge|checkout)' "$WORK/calls"; then fail "dry-run ran a state-changing git command" "$(grep -E '^git' "$WORK/calls" | head -3)"; else pass "dry-run runs no state-changing git command (including fetch)"; fi
 [[ "$(cat "$WORK/repo/tmp/release-v9.9.9-ci/output/recovery.log" 2>/dev/null)" == 'keep recovery data' ]] && pass "dry-run preserves partial artifact recovery data" || fail "dry-run deleted recovery data"
 grep -q 'left as DRAFT' <<<"$out" && pass "without --publish the release stays a draft" || fail "draft default" "$out"
+grep -q '@decision DEC-PHASE13-167' "$S" && grep -q 'exec env ORIONX_OWNER_RELEASE_REEXEC=1 bash' "$S" && pass "after ff-main the run continues under the script it releases (v3.2.0 ran the v3.1.6 copy)" || fail "ff-main re-exec"
+out3="$(cd "$WORK/repo" && ORIONX_REPO_ROOT="$WORK/repo" STUB_CALLS="$WORK/calls" PATH="$WORK/bin:/usr/bin:/bin" bash scripts/release/owner-release.sh --tag v9.9.9 --dry-run --from publish --publish 2>&1)"
+if grep -q 'PUBLISHED:' <<<"$out3" || grep -q '=== done (' <<<"$out3"; then fail "dry-run claims it published" "$out3"
+elif grep -q '(dry-run) would publish' <<<"$out3" && grep -q 'dry-run done' <<<"$out3"; then pass "a dry run says what it would do, never PUBLISHED or done (the v3.2.0 log carried both from a plan)"
+else fail "dry-run wording" "$out3"; fi
 out2="$(cd "$WORK/repo" && ORIONX_REPO_ROOT="$WORK/repo" STUB_CALLS="$WORK/calls" PATH="$WORK/bin:/usr/bin:/bin" bash scripts/release/owner-release.sh --tag v9.9.9 --dry-run --from stage 2>&1)"
 echo "$out2" | grep -q -- "--- stage" && ! echo "$out2" | grep -q -- "--- ff-main" && pass "--from stage skips the earlier steps" || fail "--from gating" "$out2"
 ls "$WORK/repo/tmp"/owner-release-v9.9.9.log >/dev/null 2>&1 && pass "every run is logged to tmp/owner-release-<tag>.log" || fail "log file"

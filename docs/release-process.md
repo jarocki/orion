@@ -484,6 +484,13 @@ order: `merge`, `ff-main`, `tag`, `ci`, `download`, `stage`, `release`,
 `verify`, `publish`; `--key` names another signing key (default: the release
 key below), and `--help` prints the usage.
 
+Start it from any checkout of main, even one behind the release. If `ff-main`
+changes `owner-release.sh`, the run execs the new version from `tag` with the
+same flags and keeps writing to the same log, so the release is finished by
+the script it ships (DEC-PHASE13-167). Before this, v3.2.0 was staged by the
+v3.1.6 script: git replaces a changed file, so bash went on reading the old
+one, which had no up-front passphrase prompt (#193).
+
 The helper binds the successful tag-push run to the tag's current commit,
 checking that the local and remote tag agree. Its downloaded ISO and staging
 directories carry a `.owner-release-source` marker with the commit, run ID and

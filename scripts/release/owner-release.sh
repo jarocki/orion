@@ -20,6 +20,8 @@
 # Steps, in order (each checks its preconditions and its outcome):
 #   merge     wait for the PR's checks, merge it, wait until GitHub says MERGED
 #   ff-main   main := origin/develop by fast-forward only; push
+#             if that changed this script, the run execs the new one
+#             from tag (DEC-PHASE13-167)
 #   tag       annotated tag on main == origin/develop; refuses to move an
 #             existing tag unless --retag; push
 #   ci        wait for the tag's release.yml run; it must end green (its last
@@ -110,26 +112,40 @@ case " $STEPS " in *" $FROM "*) ;; *) echo "--from must be one of: $STEPS" >&2; 
 # checkout (the release PR carrying this script is itself the first thing it
 # merges). Default: the repository this file lives in.
 ROOT="${ORIONX_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+# The script this run started as; ff-main compares the checkout's copy with it
+# (DEC-PHASE13-167). Read before the cd, while a relative $0 still resolves.
+RUNNING_SUM="$(cksum < "${BASH_SOURCE[0]}")"
 cd "$ROOT"
 [[ -f scripts/release/stage-split-release.sh ]] || { echo "ERROR: not a repository root with scripts/release/: $ROOT" >&2; exit 1; }
 mkdir -p tmp
 LOG="tmp/owner-release-${TAG}.log"
-exec > >(tee -a "$LOG") 2>&1
+if [[ "${ORIONX_OWNER_RELEASE_REEXEC:-}" == 1 ]]; then
+    # Re-exec'd after ff-main (DEC-PHASE13-167): stdout and stderr already go
+    # through the first process's tee; a second one would log every line twice.
+    unset ORIONX_OWNER_RELEASE_REEXEC
+else
+    exec > >(tee -a "$LOG") 2>&1
+fi
 
 ts() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
 say() { printf '[%s] %s\n' "$(ts)" "$*"; }
-resume_cmd() {  # the exact invocation that continues this run: same flags, same root
-    local c="bash $0 --tag $TAG --from ${CURRENT_STEP:-$FROM}"
-    [[ -n "$PR" ]] && c="$c --pr $PR"
-    [[ $RETAG -eq 1 ]] && c="$c --retag"
-    [[ $PUBLISH -eq 1 ]] && c="$c --publish"
-    [[ "$KEY" == "4CB08BD1D0B3281613DD15DB1DCCDF47FEEDEEEF" ]] || c="$c --key $KEY"
-    [[ "$PART_SIZE" == "64m" ]] || c="$c --part-size $PART_SIZE"
+set_continue_args() {  # CONT := the flags that continue this run from step $1
+    CONT=(--tag "$TAG" --from "$1")
+    [[ -z "$PR" ]] || CONT+=(--pr "$PR")
+    [[ $RETAG -eq 0 ]] || CONT+=(--retag)
+    [[ $PUBLISH -eq 0 ]] || CONT+=(--publish)
+    [[ "$KEY" == "4CB08BD1D0B3281613DD15DB1DCCDF47FEEDEEEF" ]] || CONT+=(--key "$KEY")
+    [[ "$PART_SIZE" == "64m" ]] || CONT+=(--part-size "$PART_SIZE")
     # --restage only until staging has run: carried past it, every resume would
     # split again and clear the draft's assets. Dropped before it, a resume
     # would reuse the staging the owner asked to replace.
-    case "${CURRENT_STEP:-$FROM}" in merge|ff-main|tag|ci|download|stage) [[ $RESTAGE -eq 0 ]] || c="$c --restage" ;; esac
-    [[ -n "${ORIONX_REPO_ROOT:-}" ]] && c="ORIONX_REPO_ROOT=$ORIONX_REPO_ROOT $c"
+    case "$1" in merge|ff-main|tag|ci|download|stage) [[ $RESTAGE -eq 0 ]] || CONT+=(--restage) ;; esac
+}
+resume_cmd() {  # the exact invocation that continues this run: same flags, same root
+    local c
+    set_continue_args "${CURRENT_STEP:-$FROM}"
+    c="bash $0 ${CONT[*]}"
+    [[ -z "${ORIONX_REPO_ROOT:-}" ]] || c="ORIONX_REPO_ROOT=$ORIONX_REPO_ROOT $c"
     printf '%s' "$c"
 }
 die() {
@@ -240,6 +256,28 @@ if step_due ff-main; then
     fi
     run "push main" git push -q origin main
     say "main = $(git rev-parse --short HEAD) $(git log -1 --format=%s | cut -c1-70)"
+    # @decision DEC-PHASE13-167
+    # @category RELEASE
+    # @title After ff-main the release continues under the owner-release.sh it
+    #   ships, not the one the run started as
+    # @status accepted
+    # @rationale v3.2.0 (2026-12-05): the owner started this script from a main
+    #   checkout still at v3.1.6. ff-main moved main to v3.2.0, and git gave
+    #   the file a new inode, so bash went on reading the old v3.1.6 script to
+    #   the end. That copy predates #193's up-front passphrase prompt, so
+    #   staging asked pinentry ~90 s in, unseen, and gpg timed out for the
+    #   fourth release running. Any fix that lands on develop reaches the
+    #   owner's checkout only through this same ff-main, so it could never
+    #   help the release that carries it. Now ff-main compares the checkout's
+    #   script with the bytes this run started from; if they differ it execs
+    #   the checkout's script from `tag` with the same flags (one tee and one
+    #   log across the exec). Dry runs change nothing and never re-exec.
+    if [[ $DRY -eq 0 ]] && [[ "$(cksum < scripts/release/owner-release.sh)" != "$RUNNING_SUM" ]]; then
+        say "ff-main changed scripts/release/owner-release.sh; continuing from tag with the version being released"
+        CURRENT_STEP=tag
+        set_continue_args tag
+        exec env ORIONX_OWNER_RELEASE_REEXEC=1 bash "$ROOT/scripts/release/owner-release.sh" "${CONT[@]}"
+    fi
 fi
 
 # --- tag --------------------------------------------------------------------
@@ -593,9 +631,17 @@ if step_due publish; then
         [[ $DRY -eq 1 ]] || assert_tag_unchanged
         run "flip DRAFT -> published" gh release edit "$TAG" --draft=false
         [[ $DRY -eq 1 ]] || [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == "false" ]] || die "release is still a draft"
-        say "PUBLISHED: https://github.com/${REPO}/releases/tag/${TAG}"
+        if [[ $DRY -eq 1 ]]; then
+            say "(dry-run) would publish: https://github.com/${REPO}/releases/tag/${TAG}"
+        else
+            say "PUBLISHED: https://github.com/${REPO}/releases/tag/${TAG}"
+        fi
     else
         say "--- publish: left as DRAFT (re-run with --from publish --publish to flip): https://github.com/${REPO}/releases/tag/${TAG}"
     fi
 fi
-say "=== done (${TAG}); log: ${LOG}"
+if [[ $DRY -eq 1 ]]; then
+    say "=== dry-run done (${TAG}): planned only, nothing changed; log: ${LOG}"
+else
+    say "=== done (${TAG}); log: ${LOG}"
+fi
