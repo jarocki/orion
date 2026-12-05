@@ -42,7 +42,8 @@ if [[ "${ORIONX_DECK_CHECK_ALLOW_NONROOT:-0}" != 1 && "$(id -u)" -ne 0 ]]; then
     exit 1
 fi
 
-OPERATOR="${SUDO_USER:-orionx-operator}"
+# The operator is uid 1000 (DEC-PHASE13-076), whatever the wizard renamed it to.
+OPERATOR="${SUDO_USER:-$(getent passwd 1000 2>/dev/null | cut -d: -f1)}"; OPERATOR="${OPERATOR:-orionx-operator}"
 OP_UID="$(id -u "$OPERATOR" 2>/dev/null || echo 1000)"
 OP_HOME="$(getent passwd "$OPERATOR" 2>/dev/null | cut -d: -f6)"; OP_HOME="${OP_HOME:-/home/$OPERATOR}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -137,8 +138,11 @@ file to the tarball, or write it on the issue.
 
 [ ] Desktop: no password box after 10 minutes idle (#76/#78).
 [ ] Cockpit Tools tab: tools grouped (network, malware, comms, deck); each
-    shows installed/active/health; install and uninstall work from the tab and
-    ask for your password once per few minutes (#197-#199).
+    shows installed/active/health; install and uninstall work from the tab.
+    If the wizard set a password, they ask for it once (polkit remembers it
+    ~5 min); if not, they ask nothing (#197-#199, #203).
+[ ] Wizard set a password: `sudo -n true` fails, `sudo orionx-diag` runs
+    without a prompt, `pkexec true` asks (#203). Note which you saw.
 [ ] Cockpit header: the deck verdict (NOMINAL/BUSY/WATCH/...) changes while an
     optional install runs, and the TASKS strip shows it (#202).
 [ ] LIVE: memory/disk/battery marks; a resource crossing flashes (#202).

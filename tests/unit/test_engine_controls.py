@@ -48,7 +48,7 @@ class EngineView(unittest.TestCase):
 
     def test_event_wording_and_severity(self):
         self.assertEqual(self.EV.consent_event("block_ip", "off", "confirm"),
-                         ("notice", "Auto-healing consent: block_ip off → confirm"))
+                         ("notice", "Auto-healing consent: Block an attacking address (block_ip) off → confirm"))
         sev, msg = self.EV.consent_event("kill_process", "confirm", "autonomous")
         self.assertEqual(sev, "warning")
         self.assertIn("WITHOUT asking", msg)
@@ -82,12 +82,12 @@ class Writers(unittest.TestCase):
         r = self.heal("block_ip", "confirm")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.lines(), ["--severity notice --source heal --category heal "
-                                        "Auto-healing consent: block_ip off → confirm"])
+                                        "Auto-healing consent: Block an attacking address (block_ip) off → confirm"])
         self.heal("block_ip", "confirm")            # no change, no event
         self.assertEqual(len(self.lines()), 1)
         self.heal("kill_process", "autonomous")
         self.assertTrue(self.lines()[-1].startswith("--severity warning"))
-        self.assertIn("kill_process off → autonomous (acts WITHOUT asking)", self.lines()[-1])
+        self.assertIn("Stop a process (kill_process) off → autonomous (acts WITHOUT asking)", self.lines()[-1])
 
     def test_a_refused_change_publishes_nothing(self):
         r = self.heal("block_ip", "always")

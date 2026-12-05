@@ -234,7 +234,7 @@ FORBIDDEN_PATTERNS=("wg0" "apparmor" "synapse" "matrix" "mesh-discover" "mesh_di
 PERF_CODE_ONLY="$(grep -vE '^\s*#' "${PERF_SCRIPT}" || true)"
 
 for pattern in "${FORBIDDEN_PATTERNS[@]}"; do
-    if echo "${PERF_CODE_ONLY}" | grep -qiE "${pattern}"; then
+    if grep -qiE "${pattern}" <<<"${PERF_CODE_ONLY}"; then
         fail "independence invariant: '${pattern}' found in perf-measure.sh (non-comment code)" \
              "perf-measure.sh MUST NOT probe first-boot/wg0/mesh/Matrix/AppArmor state (W7-4-B cascade trap)"
     else
@@ -298,7 +298,7 @@ section "orionx-perf-measure.service: no forbidden After= dependencies"
 
 FORBIDDEN_AFTER_PATTERNS=("orionx-mesh" "matrix-synapse" "orionx-first-boot" "orionx-runtime-verify")
 for pattern in "${FORBIDDEN_AFTER_PATTERNS[@]}"; do
-    if echo "${SERVICE_CONTENT}" | grep -qiE "After=.*${pattern}|Requires=.*${pattern}"; then
+    if grep -qiE "After=.*${pattern}|Requires=.*${pattern}" <<<"${SERVICE_CONTENT}"; then
         fail "service must NOT have After=/Requires= dependency on '${pattern}'" \
              "W7-5 perf service must be independent of first-boot/mesh/Matrix services"
     else
@@ -387,7 +387,7 @@ for metric in "boot_time_seconds" "iso_size_bytes" "idle_ram_bytes"; do
 done
 
 # Must NOT use SSH, QEMU monitor, or guest-agent (per DEC-PHASE7-035)
-if echo "${INTEGRATION_CONTENT}" | grep -qE '\bssh\b|\bqemu-monitor\b|\bqemu-guest-agent\b'; then
+if grep -qE '\bssh\b|\bqemu-monitor\b|\bqemu-guest-agent\b' <<<"${INTEGRATION_CONTENT}"; then
     fail "integration test must NOT use SSH/monitor/guest-agent" \
          "Found forbidden channel reference (DEC-PHASE7-035)"
 else

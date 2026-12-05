@@ -79,6 +79,83 @@
 #   the same change: iso/config/archives/debian-nonfree.list.chroot still said
 #   `bullseye`, mixing a Debian 11 apt source into the trixie chroot.
 #
+# @decision DEC-PHASE13-106
+# @title Power-off never waits for "remove the live-medium and press ENTER";
+#   the failsafe entry carries nosplash only; the UEFI menu highlight is
+#   white on red over a dimmed band
+# @status accepted
+# @category BOOT
+# @rationale QA of CI ISO 46328362422 (serial-bios2.log, raw/r1-eject-prompt.png):
+#   power-off and reboot stopped at live-tools' "Please remove the
+#   live-medium, close the tray (if any) and press ENTER to continue:". That
+#   prompt comes from /usr/bin/live-medium-eject, run by systemd-shutdown
+#   through /usr/lib/systemd/system-shutdown/live-tools.shutdown (live-tools
+#   20240525). By then plymouth is gone, so it is printed to /dev/console,
+#   which is ttyS0 whenever the machine has a serial port (console=ttyS0 is
+#   last, DEC-PHASE7-023): the screen shows a halted log and the deck looks
+#   like it will not shut down. live-medium-eject exits before ejecting or
+#   prompting when /proc/cmdline contains `noeject` (also for USB sticks,
+#   toram, netboot and findiso, which is why a stick boot rarely hit it; an
+#   optical, virtual-CD or SD-reader boot always did). `noeject` is the
+#   supported switch (it is the script's own test; live-boot and live-config
+#   ignore the word), so it goes into this one cmdline authority and every
+#   generated menu entry inherits it. The cost: a CD is no longer ejected at
+#   power-off.
+#   Failsafe: the generated entry carried both `splash` (from this string)
+#   and `nosplash` (failsafe_extra). The initramfs plymouth script lets the
+#   last one win, so it worked by argument order only; the generator now
+#   drops `splash` from the failsafe entry.
+#   GRUB (UEFI) highlight: GRUB's named colours are the 16 VGA colours
+#   (grub-core/video/fb/video_fb.c, grub 2.12: red = #A80000, white =
+#   #FEFEFE); black on red measured 2.66:1 (WCAG). Every named pair was
+#   computed; white/red gives 7.81:1 and keeps the Phoenix red bar (black/
+#   yellow, 19.5:1, was rejected as off-brand). Unhighlighted entries are
+#   white over the background image (gfxterm draws a black background as
+#   transparent, grub-core/term/gfxterm.c), and the phoenix wings sat under
+#   them: worst-case 3.76:1 at 1024x768 and 3.20:1 at 800x600 (brightest
+#   pixel in rows 70-161, where 5 entries render). background.png is now
+#   dimmed to 55% in rows 0-230 of its 1024x768 frame, fading back to 100%
+#   by row 330: worst case 9.13:1 and 8.18:1. Verify on the deck: the menu
+#   reads cleanly and the art is still visible below the entries.
+#   The failsafe and GRUB-colour parts live in generate_bootloader_configs()
+#   (scripts/build-iso.sh), which derives every entry from this string.
+#
+# @decision DEC-PHASE13-122
+# @title Persistence entries look only for a labelled partition
+#   (persistence-storage=filesystem); the QEMU gate proves the computer's own
+#   disks are not written during boot
+# @status accepted
+# @date 2026-11-30
+# @category BOOT
+# @rationale Issue #223. The default, "(no questions)" and "(failsafe)" boot
+#   entries passed `persistence` with no `persistence-storage=`. live-boot
+#   (trixie 1:20250815) then defaults PERSISTENCE_STORAGE to "filesystem,file"
+#   (components/9990-cmdline-old:320-323), and for `file` it mounts every
+#   block device that does not hold the live medium READ-WRITE
+#   (mount_persistence_media, mount_opts="rw,noatime",
+#   components/9990-misc-helpers.sh:793-830, 1026-1056) to look for a file
+#   named `persistence`. On the computer it boots on, that is an ext4
+#   superblock update (mount count, last mount time), a replayed journal, a
+#   FAT dirty bit: writes to disks the deck does not own, on a machine that
+#   may be under investigation, contradicting the User Guide's "nothing is
+#   written to the computer's disks". The encrypted entry skips unencrypted
+#   devices before probing; the amnesic entry has no `persistence`.
+#   Fix: --bootappend-live below, the one cmdline authority (DEC-PHASE11-012),
+#   carries persistence-storage=filesystem, so every entry generated from it,
+#   encrypted included, finds the volume by label with blkid only
+#   (probe_for_fs_label, :1011-1024) and mounts nothing it does not use.
+#   generate_bootloader_configs() refuses a cmdline with `persistence` but
+#   without it, and strips it from the amnesic entry. Orion-X never
+#   documented file-backed persistence, so no feature is lost.
+#   Owner decision 2026-11-30: fix in v3.2.0, with a QEMU superblock
+#   assertion that shows the bug on the current ISO and its absence on the
+#   fixed one, then keeps it fixed. scripts/qemu-boot-test.sh --disk-witness
+#   (passed by qemu-test.yml) attaches a clean ext4 disk to the BIOS and UEFI
+#   boots and fails a mode if its mount count, last mount/write time, state or
+#   contents changed. Gates: tests/unit/test_build_iso.sh T36.p5/p6,
+#   tests/unit/test_qemu_boot_test_default.sh T-WITNESS, and
+#   tests/integration/test-iso-content-presence.sh 46j on the shipped menus.
+
 # This script configures the live-build system for Orion-X.
 
 set -e
@@ -134,7 +211,7 @@ lb config noauto \
     --debian-installer none \
     --debian-installer-distribution "$DISTRIBUTION" \
     --debian-installer-gui false \
-    --bootappend-live "boot=live components persistence splash console=tty0 console=ttyS0,115200n8 apparmor=1 security=apparmor live-config.username=orionx-operator live-config.hostname=orionx" \
+    --bootappend-live "boot=live components persistence persistence-storage=filesystem splash noeject console=tty0 console=ttyS0,115200n8 apparmor=1 security=apparmor live-config.username=orionx-operator live-config.hostname=orionx" \
     --bootappend-install "locales=en_US.UTF-8" \
     --bootloader "syslinux,grub-efi" \
     --iso-application "Orion-X Phoenix Edition" \

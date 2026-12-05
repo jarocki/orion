@@ -711,7 +711,10 @@ _MESH_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MESH_AWARENESS_DIR="${MESH_AWARENESS_DIR:-$_MESH_LIB_DIR/../awareness}"
 mesh_reboot_line() {
     local out present where
-    out="$(PYTHONDONTWRITEBYTECODE=1 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import tuning_lib as t; p, w = t.persistence_present(); print(("1" if p else "0") + "\t" + w)' "$MESH_AWARENESS_DIR" 2>/dev/null)" || out=""
+    # -I -B (-I ignores PYTHONDONTWRITEBYTECODE, so -B says it): `sudo orionx-mesh`
+    # runs as root without a password (DEC-PHASE13-123);
+    # keep the caller's working directory off sys.path.
+    out="$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import tuning_lib as t; p, w = t.persistence_present(); print(("1" if p else "0") + "\t" + w)' "$MESH_AWARENESS_DIR" 2>/dev/null)" || out=""
     if [[ -z "$out" ]]; then
         echo "survives reboot: UNKNOWN (the persistence check could not run). Assume NO: run 'sudo orionx-mesh join' again after a reboot."
         return 0

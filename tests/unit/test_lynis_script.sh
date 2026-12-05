@@ -183,7 +183,7 @@ else
     fail "'--help' exits 0" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -q 'Usage:'; then
+if grep -q 'Usage:' <<<"$output"; then
     pass "'--help' shows Usage:"
 else
     fail "'--help' shows Usage:" "Output did not contain Usage:"
@@ -224,7 +224,7 @@ set +e
 output_h=$(bash "$LYNIS_SCRIPT" -h 2>&1)
 rc_h=$?
 set -e
-if [[ $rc_h -eq 0 ]] && echo "$output_h" | grep -q 'Usage:'; then
+if [[ $rc_h -eq 0 ]] && grep -q 'Usage:' <<<"$output_h"; then
     pass "'-h' works as alias for --help"
 else
     fail "'-h' works as alias for --help" "rc=$rc_h"
@@ -248,7 +248,7 @@ if [[ $rc -eq 0 ]]; then
 else
     # If Lynis IS installed, any non-zero exit could be a real audit failure,
     # not a parsing failure. Check for parsing-related error messages.
-    if echo "$output" | grep -qi 'unknown option\|invalid\|unrecognized'; then
+    if grep -qi 'unknown option\|invalid\|unrecognized' <<<"$output"; then
         fail "'--threshold 80' accepted" "Argument parsing error: $output"
     else
         pass "'--threshold 80' accepted (non-zero exit likely from audit, not parsing)"
@@ -267,7 +267,7 @@ set -e
 if [[ $rc -eq 0 ]]; then
     pass "'--json' accepted (exits 0, lynis not installed = skip)"
 else
-    if echo "$output" | grep -qi 'unknown option\|invalid\|unrecognized'; then
+    if grep -qi 'unknown option\|invalid\|unrecognized' <<<"$output"; then
         fail "'--json' accepted" "Argument parsing error: $output"
     else
         pass "'--json' accepted (non-zero exit likely from audit, not parsing)"
@@ -286,7 +286,7 @@ set -e
 if [[ $rc -eq 0 ]]; then
     pass "'--quick' accepted (exits 0, lynis not installed = skip)"
 else
-    if echo "$output" | grep -qi 'unknown option\|invalid\|unrecognized'; then
+    if grep -qi 'unknown option\|invalid\|unrecognized' <<<"$output"; then
         fail "'--quick' accepted" "Argument parsing error: $output"
     else
         pass "'--quick' accepted (non-zero exit likely from audit, not parsing)"
@@ -320,7 +320,7 @@ set -e
 if [[ $rc -eq 0 ]]; then
     pass "'--quick --threshold 60 --json' accepted together"
 else
-    if echo "$output" | grep -qi 'unknown option\|invalid\|unrecognized'; then
+    if grep -qi 'unknown option\|invalid\|unrecognized' <<<"$output"; then
         fail "'--quick --threshold 60 --json' accepted together" "Parsing error: $output"
     else
         pass "'--quick --threshold 60 --json' accepted (non-zero from audit, not parsing)"
@@ -398,7 +398,7 @@ if [[ $rc1 -eq 0 ]] && echo "$r1" | grep -q 'Usage:' \
     pass "CI pipeline: help + threshold+json (graceful skip without Lynis)"
 else
     # If lynis IS installed, rc2 may be non-zero from audit; still valid
-    if [[ $rc1 -eq 0 ]] && echo "$r1" | grep -q 'Usage:'; then
+    if [[ $rc1 -eq 0 ]] && grep -q 'Usage:' <<<"$r1"; then
         pass "CI pipeline: help works, audit ran (lynis may be installed)"
     else
         fail "CI pipeline sequence" "rc1=$rc1 rc2=$rc2"

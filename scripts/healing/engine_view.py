@@ -47,7 +47,7 @@ def engine_state(wants: Path | None = None, log: Path | None = None) -> dict:
     wants = wants or WARMUP_WANTS
     log = log or WARMUP_LOG
     levels = healing_lib.load_autonomy()
-    classes = [{"id": p.name, "summary": p.summary,
+    classes = [{"id": p.name, "label": p.label or p.name, "summary": p.summary,
                 "level": healing_lib.level_for(levels, p.name), "set": p.name in levels}
                for p in healing_lib.REGISTRY]
     try:
@@ -56,8 +56,8 @@ def engine_state(wants: Path | None = None, log: Path | None = None) -> dict:
         last = None
     return {
         "autonomy": {
-            "file": str(healing_lib.AUTONOMY_FILE),
-            "present": healing_lib.AUTONOMY_FILE.is_file(),
+            "file": str(healing_lib.autonomy_file()),
+            "present": healing_lib.autonomy_file().is_file(),
             "levels": list(healing_lib.LEVELS),
             "classes": classes,
             "command": "orionx-heal autonomy <class> <level>",
@@ -92,7 +92,12 @@ def consent_event(cls: str, old: str, new: str) -> tuple[str, str]:
     """(severity, message) for one consent change; autonomous acts without asking -> warning."""
     sev = "warning" if new == "autonomous" else "notice"
     tail = " (acts WITHOUT asking)" if new == "autonomous" else ""
-    return sev, f"Auto-healing consent: {cls} {old} → {new}{tail}"
+    # QA (H) on the v3.2.0 candidate: the stream read "block_ip off → confirm".
+    # The class in plain words (Playbook.label, F17) first; the id stays in
+    # brackets because it is what `orionx-heal autonomy CLASS` takes.
+    pb = healing_lib.PLAYBOOKS.get(cls)
+    what = f"{pb.label} ({cls})" if pb is not None and pb.label else cls
+    return sev, f"Auto-healing consent: {what} {old} → {new}{tail}"
 
 
 def boot_event(on: bool, rc: int) -> tuple[str, str]:

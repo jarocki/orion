@@ -5,20 +5,18 @@ A full-window Cairo dashboard that consumes the same event bus R.A.I.N. sounds
 (/run/orionx/events.jsonl) plus non-privileged host telemetry, and renders it
 as animated instruments:
 
-    ┌──────────────────────── ORION-X // COCKPIT ── posture ── clock ──┐
+    ┌──── ORION-X ── host · IP ── [verdict] ── [tier] ── clock ────────┐
     │  EVENT STREAM (live, severity-coloured,  │  THREAT PRESSURE gauge  │
-    │  newest first, fades with age; warning/  │  (decaying severity)    │
-    │  critical events FLASH the whole deck —  ├─────────────────────────┤
-    │  the visual twin of the R.A.I.N. tone)   │  NETWORK  rx/tx spark   │
+    │  newest first, repeats folded ×N; a      │  (decaying severity)    │
+    │  threat warning/critical FLASHES the     ├─────────────────────────┤
+    │  deck — the twin of the R.A.I.N. tone)   │  NETWORK  rx/tx spark   │
     │                                          ├─────────────────────────┤
     │                                          │  SYSTEMS  LEDs          │
     └──────────────────────────────────────────┴─────────────────────────┘
 
-Keys (LIVE): Up/Down select · Enter detail · s/t squelch/tune in detail ·
-PgUp/PgDn scroll (in detail: page) · a approve · Esc close detail / leave
-fullscreen · F11 fullscreen · Alt+1..7 tabs · F2 settings drawer · Ctrl+Q quit
-(UX-47: a stray q or Esc no longer closes the live view). Ctrl+PgUp/PgDn switch
-tabs (GTK). Flags: --fullscreen, --demo (synthetic events, for
+Keys: cockpit_lib.shortcuts() is the list (the `?` overlay draws it; the
+User Guide's table matches it). UX-47: a stray q or Esc never closes the live
+view. Ctrl+PgUp/PgDn switch tabs (GTK). Flags: --fullscreen, --demo (synthetic events, for
 demos/screenshots), --settings (open with the settings drawer out, #95).
 
 GLib timers drive polling (events 0.5s, network 1s, systems 5s, vitals 2s) and
@@ -46,11 +44,12 @@ sys.path.insert(0, str(_here.parent.parent / "awareness"))
 import deck_vitals as V  # noqa: E402  (DEC-PHASE12-049: one authority for hostname/IP/vitals)
 import network_picture as NP  # noqa: E402  (DEC-PHASE13-046: the NETWORK panel's host count and local/internet split, #93)
 sys.path.insert(0, str(_here.parent.parent))
-from control_center import app as CC  # noqa: E402  (DEC-PHASE12-053: the tab authority)
-from control_center import settings_drawer as SD  # noqa: E402  (#95: the environment controls)
-from control_center.helpers import ux as CCUX  # noqa: E402
-from control_center.helpers import mesh_data as MD  # noqa: E402  (DEC-PHASE12-067)
-from control_center.helpers.background import Poller, run_async  # noqa: E402  (DEC-PHASE12-068)
+from cockpit_tabs import app as CC  # noqa: E402  (DEC-PHASE12-053: the tab authority)
+from cockpit_tabs import settings_drawer as SD  # noqa: E402  (#95: the environment controls)
+from cockpit_tabs.helpers import ux as CCUX  # noqa: E402
+from cockpit_tabs.helpers import mesh_data as MD  # noqa: E402  (DEC-PHASE12-067)
+from cockpit_tabs.helpers import posture_data as PD  # noqa: E402  (is_fresh, verdict: the request/enforcement authority)
+from cockpit_tabs.helpers.background import Poller, run_async  # noqa: E402  (DEC-PHASE12-068)
 
 try:
     import gi
@@ -87,6 +86,14 @@ _DEMO_MSGS = [
 ]
 
 
+
+def _rect(x: float, y: float, w: float, h: float) -> Gdk.Rectangle:
+    """A Gdk.Rectangle for Gtk.Tooltip.set_tip_area: the tooltip sits by the
+    part hovered, not at the canvas's own position (QA, v3.2.0 candidate)."""
+    r = Gdk.Rectangle()
+    r.x, r.y, r.width, r.height = int(x), int(y), max(1, int(w)), max(1, int(h))
+    return r
+
 class Cockpit(Gtk.Window):
     def __init__(self, fullscreen: bool = False, demo: bool = False, tab: str = "live",
                  settings: bool = False) -> None:
@@ -120,7 +127,7 @@ class Cockpit(Gtk.Window):
             if key != "live":
                 self._skin_page(self.nb.get_nth_page(index))
         self.toast_bar = CC.ToastBar()
-        CCUX.set_notifier(self.toast_bar.notify)
+        CCUX.set_notifier(self.toast_bar.notify, resolve=self.toast_bar.resolve)
         # @decision DEC-PHASE13-020
         # @category COCKPIT
         # @title The status line is a strip above the tabs, fed on every tab
@@ -142,6 +149,12 @@ class Cockpit(Gtk.Window):
         self.header = Gtk.DrawingArea()
         self.header.set_size_request(-1, L.HEADER_H)
         self.header.connect("draw", self._draw_header)
+        # F11: the verdict and tier pills answer a click, and every part of
+        # the strip a hover (has-tooltip + query-tooltip on the canvas).
+        self.header.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.header.connect("button-press-event", self._header_click)
+        self.header.set_has_tooltip(True)
+        self.header.connect("query-tooltip", self._header_tooltip)
         # #95 (DEC-PHASE13-048): the environment controls are a drawer over
         # the right edge of every tab, so changing posture or R.A.I.N. never
         # means leaving what the deck shows. An overlay, not a column: LIVE
@@ -156,21 +169,49 @@ class Cockpit(Gtk.Window):
         self.settings_btn.set_valign(Gtk.Align.CENTER)
         self.settings_btn.set_margin_end(12)
         self.settings_btn.connect("toggled", lambda b: self.drawer_rev.set_reveal_child(b.get_active()))
+        # F19: a scrim under the open drawer dims the tab and closes the drawer on a click.
+        self.scrim = SD.build_scrim(lambda: self.show_settings(False))
+        self.settings_btn.connect("toggled", lambda b: self.scrim.set_visible(b.get_active()))
         strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        strip.get_style_context().add_class("orionx-strip")     # F11: compact buttons, more room for the header
         strip.pack_start(self.header, True, True, 0)
         strip.pack_end(self.settings_btn, False, False, 0)
+        # John, 2026-11-27: the Workbench and the Attack Map one click away on
+        # every tab. They were reachable only through Settings → "Open the
+        # Workbench" and by clicking two LIVE panels, which nothing announced.
+        for label, tip, cb in (
+                ("Attack Map", "Live tracers from this deck's event bus, in the browser (F3)",
+                 lambda _b: self.open_attack_map()),
+                ("Workbench", "The analyst's toolbox: CyberChef, This network, GODSEYE, the tool catalogue (F4)",
+                 lambda _b: self.open_workbench())):
+            b = Gtk.Button(label=label)
+            b.get_style_context().add_class("orionx-tool")
+            b.set_tooltip_text(tip)
+            b.set_valign(Gtk.Align.CENTER)
+            b.set_margin_end(6)
+            b.connect("clicked", cb)
+            strip.pack_end(b, False, False, 0)
         body = Gtk.Overlay()
         body.add(self.nb)
+        body.add_overlay(self.scrim)          # under the drawer, over the tab
         body.add_overlay(self.drawer_rev)
+        # F7d (DEC-PHASE13-084): the toast is laid OVER the bottom edge. Packed
+        # below the notebook it took its height from every tab each time a
+        # message came or went, so the whole page jumped twice per toast.
+        self.toast_bar.set_valign(Gtk.Align.END)
+        self.toast_bar.set_halign(Gtk.Align.FILL)
+        body.add_overlay(self.toast_bar)
+        body.connect("get-child-position", self._place_toast)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.pack_start(strip, False, False, 0)
         root.pack_start(body, True, True, 0)
-        root.pack_start(self.toast_bar, False, False, 0)
         self.add(root)
         self.da.connect("draw", self._draw)
         self.connect("key-press-event", self._on_key)
         self.da.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
         self.da.connect("scroll-event", self._on_scroll)
+        self.da.set_has_tooltip(True)
+        self.da.connect("query-tooltip", self._live_tooltip)
         self.da.connect("button-press-event", self._on_click)
         self.connect("destroy", Gtk.main_quit)
 
@@ -179,26 +220,32 @@ class Cockpit(Gtk.Window):
         self.rates = L.RateTracker()
         self.pressure_target = 0.0
         self.pressure_shown = 0.0
-        self.flash = 0.0                    # 1.0 on a new warning/critical, decays
+        self.flash = 0.0                    # 1.0 on a new threat warning/critical, decays
+        self.pill_pulse = 0.0               # 1.0 on the deck's own warning: one amber pulse (F2)
         self.systems = {"NEBULA": False, "FIREWALL": False, "MESH": False, "R.A.I.N.": False}
         self.vitals: dict = {}
+        self.crossings = V.Crossings()   # held levels, the bus alarm's rule (QA N6)
         self.net_picture: dict = {}    # network_picture.collect() (#93); {} until the first sys poll
         self._cpu_prev = None
-        self.posture = "0"
+        self.posture = "0"             # the REQUEST file (what the operator asked for)
+        self.posture_req_at = 0.0      # its mtime: posture_data.verdict() times the request from it
         self.posture_status: dict = {}
-        # Drill-down + approval state (DEC-PHASE12-029).
-        self.sel = -1                  # index into the displayed event list; -1 = none
-        self.scroll = 0                # rows scrolled back from newest (0 = live)
-        self.drill = False             # detail overlay open
+        # Drill-down + approval state (DEC-PHASE12-029). The stream's
+        # selection, scroll, detail and pause are one object (DEC-PHASE13-090).
+        self.view = L.StreamView()
+        self.help = False              # the `?` shortcuts overlay (F20)
         self.heal: dict = {"readable": False, "pending": [], "active": [], "reason": ""}
         self.sources: dict | None = None    # L.attack_sources over self.tail (#126)
         self._sources_at = 0.0
-        self.heal_sel = 0
+        self.heal_sel_id = ""          # the pending action shown (an id, not an index: F4)
+        self._approve_dialog = None
         self.drill_scroll = 0          # first drill-down row shown
         self._approve_rect: tuple[float, float, float, float] | None = None
+        self._map_link_rect: tuple[float, float, float, float] | None = None
         self._close_rect: tuple[float, float, float, float] | None = None
         self._live_lay: dict = {}      # panel rects as last drawn (#124 click targets)
-        self._shown: list = []         # events as last drawn, so keys and clicks agree
+        self._row_rects: list = []     # (y, h, row index) as last drawn, so keys and clicks agree
+        self._hdr_hits: dict = {}      # header pill rects as last drawn (F11)
         self.t0 = time.time()
         # #202 (DEC-PHASE13-064): direction, work in progress, and one verdict.
         self.trend_p = L.Trend()
@@ -234,6 +281,27 @@ class Cockpit(Gtk.Window):
         """Open or close the settings drawer (the button stays the one state)."""
         self.settings_btn.set_active(show)
 
+    def open_posture(self) -> None:
+        """The tier pill's click (F11): the drawer, at Threat posture, the requested tier focused."""
+        self.show_settings(True)
+        self.settings.focus_posture()
+
+    def open_attack_map(self) -> None:
+        ok, msg = L.open_attack_map()
+        self._say(msg, "ok" if ok else "error")
+
+    def open_workbench(self) -> None:
+        CCUX.launch_detached(["orionx-osint"], needs="orionx-osint", friendly="the Workbench")
+
+    # The stream's detail flag lives on its StreamView; these keep one name for it.
+    @property
+    def drill(self) -> bool:
+        return self.view.drill
+
+    @drill.setter
+    def drill(self, value: bool) -> None:
+        self.view.drill = bool(value)
+
     def select_tab(self, tab: str) -> bool:
         """Switch to a tab by key; True when the notebook is now on it."""
         if tab not in self._pages:
@@ -244,9 +312,7 @@ class Cockpit(Gtk.Window):
     # ------------------------------------------------------------------ polling
     def _poll_events(self) -> bool:
         new = self.tail.poll()
-        for ev in new:
-            if ev["severity"] in ("warning", "critical"):
-                self.flash = 1.0
+        self._alarm(new)
         now = time.time()
         self.pressure_target = L.pressure(self.tail.events, now)
         # DEFENSIVE ACTIONS > SOURCES (#126): the Attack Map's aggregation over
@@ -257,12 +323,20 @@ class Cockpit(Gtk.Window):
 
     def _demo_event(self) -> bool:
         sev, src, cat, msg = random.choice(_DEMO_MSGS)
-        ev = {"ts": time.time(), "severity": sev, "source": src, "category": cat, "message": msg}
-        self.tail.events.append(ev)
-        if sev in ("warning", "critical"):
-            self.flash = 1.0
+        ev = {"ts": time.time(), "severity": sev, "source": src, "category": cat, "message": msg,
+              "id": "", "detail": {}}
+        self.tail.push(ev)
+        self._alarm([ev])
         self.pressure_target = L.pressure(self.tail.events, time.time())
         return True
+
+    def _alarm(self, new: list) -> None:
+        """DEC-PHASE13-091: a threat flashes the deck; the deck's own warning pulses the verdict pill."""
+        kinds = {L.flash_kind(ev) for ev in new}
+        if "flash" in kinds:
+            self.flash = 1.0
+        elif "pulse" in kinds:
+            self.pill_pulse = 1.0
 
     def _poll_net(self) -> bool:
         rx, tx = L.read_net_bytes()
@@ -276,13 +350,15 @@ class Cockpit(Gtk.Window):
     def _collect_sys(self, _visible: bool) -> dict:
         """Worker thread: every probe that forks or reads root-published state."""
         systems = {}
-        systems["NEBULA"] = L.service_active("nebula-runtime.service")
+        systems["NEBULA"] = L.stopped_or_up(L.service_state("nebula-runtime.service"))  # DEC-PHASE13-075
         systems["FIREWALL"] = L.service_active("orionx-firewall.service")
         # DEC-PHASE12-067: the snapshot verdict, as on every other surface.
-        # None = unknown (stale / no snapshot), drawn amber, never as ONLINE.
+        # F9: a mesh nobody joined is grey NOT JOINED, not red DOWN; None =
+        # genuinely unknown (stale, or no snapshot while wg0 is up), amber.
         _now = time.time()
         _ms = MD.mesh_summary(MD.load_snapshot(now=_now), _now)["state"]
-        systems["MESH"] = {"active": True, "down": False}.get(_ms)
+        systems["MESH"] = {"running": True, "not_joined": "not_joined"}.get(
+            L.mesh_state(_ms, MD.sysfs_bytes() is not None))
         systems["R.A.I.N."] = L.process_running("orionx-rain")
         if self.demo:
             systems = {"NEBULA": True, "FIREWALL": True, "MESH": True, "R.A.I.N.": True}
@@ -293,7 +369,11 @@ class Cockpit(Gtk.Window):
         # (POLL_SYS_MS = 5 s): it forks `ip neigh` and tails Zeek logs, so it
         # belongs with the other forking probes, off the main loop. The engine
         # is bounded (1.5 s budget) and never raises; {} means "not yet read".
-        return {"systems": systems, "posture": L.posture_tier(),
+        try:
+            req_at = PD.REQUEST_FILE.stat().st_mtime
+        except OSError:
+            req_at = 0.0
+        return {"systems": systems, "posture": L.posture_tier(), "posture_req_at": req_at,
                 "posture_status": L.posture_status(), "heal": L.healing_actions(),
                 "net_picture": NP.collect()}
 
@@ -303,6 +383,7 @@ class Cockpit(Gtk.Window):
             return
         self.systems.update(d["systems"])
         self.posture, self.posture_status, self.heal = d["posture"], d["posture_status"], d["heal"]
+        self.posture_req_at = d.get("posture_req_at", 0.0)
         self.net_picture = d.get("net_picture") or {}
         self.header.queue_draw()
 
@@ -314,6 +395,7 @@ class Cockpit(Gtk.Window):
             v = d["vitals"]
             self._cpu_prev = v.get("cpu_sample")
             self.vitals = v
+            self.crossings.update(V.resource_pcts(v), time.time())   # the verdict's levels (N6)
             self.tasks = L.tasks_from(d["tasks"], time.time())
             self.header.queue_draw()
 
@@ -327,9 +409,45 @@ class Cockpit(Gtk.Window):
         self.glance = {"src": src, "net": net, "p_delta": self.trend_p.delta()}
         return True
 
+    def posture_view(self) -> dict:
+        """The tier pill (F3): posture_header() over postured's status, with
+        posture_data's own words for the request in 'text'."""
+        now = time.time()
+        st = self.posture_status or {}
+        rv = PD.verdict(self.posture, st, self.posture_req_at, now)
+        hdr = L.posture_header(self.posture, st, PD.is_fresh(st, now), rv["state"])
+        hdr["text"], hdr["fresh"] = rv["text"], PD.is_fresh(st, now)
+        return hdr
+
     def verdict(self) -> tuple:
-        return L.deck_verdict(self.pressure_target, V.resource_levels(self.vitals or {}), self.glance["src"],
-                              self.tasks, self.glance["p_delta"])
+        hdr = self.posture_view()
+        health = L.deck_health(hdr, self.posture_status, hdr["fresh"], self.systems, self.heal)
+        return L.deck_verdict(self.pressure_target, V.sustained_levels(self.vitals or {}, self.crossings), self.glance["src"],
+                              self.tasks, self.glance["p_delta"], health=health)
+
+    # @decision DEC-PHASE13-111
+    # @title The toast takes input only where it is drawn
+    # @status accepted
+    # @date 2026-11-29
+    # @category COCKPIT
+    # @rationale QA (D1) on the v3.2.0 candidate: with a two-line error toast
+    #   drawn from y=662, clicks at y=543 and y=628 (Dismiss, Pop out) did
+    #   nothing, and error toasts stay until dismissed, so the bottom ~180 px
+    #   of every tab was dead. GtkOverlay sizes a child from
+    #   gtk_widget_get_preferred_size(), i.e. the height a wrapping label
+    #   needs at its MINIMUM width, and the revealer's input window covered
+    #   that whole height while the toast was drawn at the bottom of it. The
+    #   toast is now placed by hand: the overlay's full width, and the height
+    #   it needs at THAT width, on the bottom edge.
+    def _place_toast(self, overlay, widget, alloc) -> bool:
+        if widget is not self.toast_bar:
+            return False
+        ow, oh = overlay.get_allocated_width(), overlay.get_allocated_height()
+        need = widget.get_preferred_height_for_width(ow)[1]
+        alloc.x, alloc.width = 0, ow
+        alloc.height = min(need, oh)
+        alloc.y = oh - alloc.height
+        return True
 
     def _tick_header(self) -> bool:
         if self.header.get_mapped():
@@ -339,6 +457,10 @@ class Cockpit(Gtk.Window):
     def _tick(self) -> bool:
         self.pressure_shown = L.lerp(self.pressure_shown, self.pressure_target, 0.15)
         self.flash = max(0.0, self.flash - 0.07)
+        if self.pill_pulse > 0.0:
+            self.pill_pulse = max(0.0, self.pill_pulse - 0.07)
+            if self.header.get_mapped():
+                self.header.queue_draw()
         if self.da.get_mapped():
             self.da.queue_draw()
         return True
@@ -355,11 +477,26 @@ class Cockpit(Gtk.Window):
             return True
         if ctrl:
             return False   # Ctrl+PgUp/PgDn etc. belong to GTK (tab switching)
+        # Function keys work on every tab: none of them types into a field.
         if name == "F2":
             self.show_settings(not self.settings_btn.get_active())
             return True
+        if name == "Escape" and self.settings_btn.get_active():
+            self.show_settings(False)          # F19: Esc closes the drawer first, on any tab
+            return True
+        if name == "F3":
+            self.open_attack_map()
+            return True
+        if name == "F4":
+            self.open_workbench()
+            return True
+        if name == "F1":
+            self.select_tab("live")
+            self.help = not self.help
+            self.da.queue_draw()
+            return True
         on_live = self.nb.get_current_page() == self._pages.get("live", 0)
-        if name == "F11" or (name == "Escape" and self._fs and not (on_live and self.drill)):
+        if name == "F11" or (name == "Escape" and self._fs and not (on_live and (self.drill or self.help))):
             if self._fs:
                 self.unfullscreen()
             else:
@@ -368,10 +505,29 @@ class Cockpit(Gtk.Window):
             return True
         if not on_live:
             return False   # GTK tabs own their keys; 's'/'t' must not fire inside a text field
+        if self.settings_btn.get_active():
+            # QA (N2) on the v3.2.0 candidate: with the Settings drawer out over
+            # LIVE, Down moved the event-stream selection behind it instead of
+            # the posture radio, and `a` could open Approve behind the drawer.
+            # The drawer owns the keyboard while it is out (Esc and F2 close it,
+            # above); GTK's own handling reaches the focused radio.
+            return False
+        v = self.view
+        if self.help:
+            if name in ("Escape", "question", "Return", "KP_Enter"):
+                self.help = False
+                self.da.queue_draw()
+            return True    # the overlay is modal, like the drill-down
+        if name == "question":
+            self.help = True
+            self.da.queue_draw()
+            return True
         if name == "Escape":
             if self.drill:
                 self.drill = False
-                self.da.queue_draw()
+            elif v.sel_key is not None:
+                v.sel_key = None           # deselect; scrolled back stays paused until Home
+            self.da.queue_draw()
             return True
         if self.drill:
             if name in ("s", "t"):
@@ -385,60 +541,89 @@ class Cockpit(Gtk.Window):
             self.da.queue_draw()
             return True
 
+        handled = True
         if name in ("Page_Up", "Prior"):
-            self.scroll += 10
-            self.da.queue_draw()
-            return True
-        if name in ("Page_Down", "Next"):
-            self.scroll = max(0, self.scroll - 10)
-            self.da.queue_draw()
-            return True
-        if name == "Home":
-            self.scroll = 0          # back to live
-            self.da.queue_draw()
-            return True
-
-        n = len(self._shown)
-        if name in ("Up", "k") and n:
-            self.sel = (self.sel - 1) % n if self.sel >= 0 else 0
-            self.da.queue_draw()
-            return True
-        if name in ("Down", "j") and n:
-            self.sel = (self.sel + 1) % n if self.sel >= 0 else 0
-            self.da.queue_draw()
-            return True
-        if name in ("Return", "KP_Enter") and 0 <= self.sel < n:
-            self.drill, self.drill_scroll = True, 0
-            self.da.queue_draw()
-            return True
-        if name in ("Tab", "Right", "Left") and self.heal["pending"]:
-            self.heal_sel = (self.heal_sel + 1) % len(self.heal["pending"])
-            self.da.queue_draw()
-            return True
-        if name in ("a", "A"):
+            v.freeze()
+            v.scroll += 10
+        elif name in ("Page_Down", "Next"):
+            v.scroll = max(0, v.scroll - 10)
+        elif name == "Home":
+            v.resume()                     # back to live
+        elif name in ("Up", "k"):
+            handled = v.move(-1)
+        elif name in ("Down", "j"):
+            handled = v.move(+1)
+        elif name in ("Return", "KP_Enter"):
+            handled = v.selected() is not None
+            if handled:
+                self.drill, self.drill_scroll = True, 0
+        elif name == "f":
+            v.toggle_threats_only()
+        elif name in ("Tab", "Right", "Left") and self.heal.get("pending"):
+            ids = [str(r.get("id", "")) for r in self.heal["pending"]]
+            i = ids.index(self.heal_sel_id) if self.heal_sel_id in ids else -1
+            self.heal_sel_id = ids[(i + 1) % len(ids)]
+        elif name in ("a", "A"):
             self._approve_selected()
-            return True
-        return False
+        else:
+            handled = False
+        if handled:
+            self.da.queue_draw()
+        return handled
 
     def _on_scroll(self, _w, ev) -> bool:
         d = getattr(ev, "direction", None)
         if d == Gdk.ScrollDirection.UP:
-            self.scroll += 3
+            self.view.freeze()
+            self.view.scroll += 3
         elif d == Gdk.ScrollDirection.DOWN:
-            self.scroll = max(0, self.scroll - 3)
+            self.view.scroll = max(0, self.view.scroll - 3)
         else:
             return False
         self.da.queue_draw()
         return True
 
     # ------------------------------------------------------------- approval
+    def _pending_selected(self) -> dict | None:
+        """The pending action the pane shows: the one whose id is selected, else the newest."""
+        pend = self.heal.get("pending") or []
+        for rec in pend:
+            if str(rec.get("id", "")) == self.heal_sel_id:
+                return rec
+        return pend[0] if pend else None
+
     def _approve_selected(self) -> None:
-        pend = self.heal["pending"]
-        if not pend:
+        """`a` / a click on APPROVE…: ask first (DEC-PHASE13-093)."""
+        rec = self._pending_selected()
+        if rec is None:
             self._say("nothing awaiting approval")
             return
-        rec = pend[self.heal_sel % len(pend)]
-        aid = str(rec.get("id", ""))
+        if self._approve_dialog is not None:
+            self._approve_dialog.present()
+            return
+        aid = str(rec.get("id", ""))          # captured now: the dialog answers for THIS action
+        p = L.approve_prompt(rec, self.vitals, L.action_ttl(str(rec.get("action", ""))))
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
+                                buttons=Gtk.ButtonsType.NONE, text=p["title"])
+        dlg.format_secondary_text("\n\n".join(p["warnings"] + [p["body"]]))
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        ok = dlg.add_button("Approve", Gtk.ResponseType.OK)
+        ok.get_style_context().add_class("destructive-action")
+        ok.set_tooltip_text(p["tooltip"])
+        dlg.set_tooltip_text(p["tooltip"])
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        dlg.approve_id = aid
+        dlg.prompt = p
+        dlg.connect("response", self._on_approve_response, aid)
+        self._approve_dialog = dlg
+        dlg.show_all()
+
+    def _on_approve_response(self, dlg, response, aid: str) -> None:
+        dlg.destroy()
+        self._approve_dialog = None
+        if response != Gtk.ResponseType.OK:
+            self._say(f"not approved: {aid} is still waiting")
+            return
         self._say(f"approving {aid}\u2026", "info")
 
         def _done(res, err) -> None:
@@ -447,14 +632,20 @@ class Cockpit(Gtk.Window):
             # Re-read rather than assume it worked: heald's next snapshot is
             # the authority on whether the action left pending.
             self._sys_poller.kick()
-        run_async(lambda: L.approve_action(aid), _done)
+        # The worker re-reads heald's snapshot: approve only if `aid` is still pending.
+        run_async(lambda: L.approve_if_pending(aid), _done)
 
     def _tune_selected(self, mode: str) -> None:
-        """[s]quelch for an hour / [t]une for good, via orionx-tune (DEC-PHASE12-050)."""
-        if not (0 <= self.sel < len(self._shown)):
+        """[s]quelch for an hour / [t]une for good, via orionx-tune (DEC-PHASE12-050).
+
+        The event is the selected one (DEC-PHASE13-090), never "whatever row
+        is at that position now".
+        """
+        row = self.view.selected()
+        if row is None:
             self._say("no event selected")
             return
-        ev = self._shown[self.sel]
+        ev = row["ev"]
 
         def _done(res, err) -> None:
             ok, msg = res if err is None else (False, str(err))
@@ -467,6 +658,10 @@ class Cockpit(Gtk.Window):
         self.toast_bar.notify(msg, level)
 
     def _on_click(self, _w, ev) -> bool:
+        if self.help:
+            self.help = False
+            self.da.queue_draw()
+            return True
         if self.drill:
             c = self._close_rect
             if c and c[0] <= ev.x <= c[0] + c[2] and c[1] <= ev.y <= c[1] + c[3]:
@@ -474,32 +669,109 @@ class Cockpit(Gtk.Window):
                 self.da.queue_draw()
                 return True
             return True          # modal: swallow clicks behind the overlay
-        r = self._approve_rect
-        if r and r[0] <= ev.x <= r[0] + r[2] and r[1] <= ev.y <= r[1] + r[3]:
-            self._approve_selected()
-            return True
-        # #124 (DEC-PHASE13-026): THREAT PRESSURE and DEFENSIVE ACTIONS open
-        # the Attack Map, resolved against the layout this frame was drawn with.
+        for rect, fn in ((self._approve_rect, self._approve_selected), (self._map_link_rect, self.open_attack_map)):
+            if rect and rect[0] <= ev.x <= rect[0] + rect[2] and rect[1] <= ev.y <= rect[1] + rect[3]:
+                fn()
+                return True
+        # #124 (DEC-PHASE13-026): THREAT PRESSURE opens the Attack Map,
+        # resolved against the layout this frame was drawn with. DEFENSIVE
+        # ACTIONS does only through its title link (F16).
         if L.panel_at(self._live_lay, ev.x, ev.y) in L.ATTACK_MAP_PANELS:
-            ok, msg = L.open_attack_map()
-            self._say(msg, "ok" if ok else "error")
+            self.open_attack_map()
             return True
         # Click an event row to select it; double-click opens the drill-down.
-        for i, (ry, rh) in enumerate(getattr(self, "_row_rects", [])):
+        for ry, rh, idx in self._row_rects:
             if ry <= ev.y <= ry + rh:
-                self.sel = i
+                self.view.select_row(idx)
                 if getattr(ev, "type", None) is not None and int(ev.type) == int(Gdk.EventType._2BUTTON_PRESS):
                     self.drill, self.drill_scroll = True, 0
                 self.da.queue_draw()
                 return True
         return False
 
+    # --- header hits (F11) ---
+    def _hdr_hit(self, x: float, y: float) -> str | None:
+        for name, (hx, hy, hw, hh) in self._hdr_hits.items():
+            if hx <= x <= hx + hw and hy <= y <= hy + hh:
+                return name
+        return None
+
+    def _header_click(self, _w, ev) -> bool:
+        hit = self._hdr_hit(ev.x, ev.y)
+        if hit == "verdict":
+            word, detail, _c = self.verdict()
+            self._say(f"{word}: {detail}" if detail else f"{word}: nothing needs attention",
+                      "info")
+            return True
+        if hit == "tier":
+            self.open_posture()
+            return True
+        return False
+
+    def _live_tooltip(self, _w, x, y, _kbd, tooltip) -> bool:
+        """LIVE's hover text: the engine's id for a DEFENSIVE ACTIONS row (DEC-PHASE13-113)."""
+        hit = self._pane_tip_at(x, y)
+        if not hit:
+            return False
+        tooltip.set_text(hit[4])
+        tooltip.set_tip_area(_rect(*hit[:4]))
+        return True
+
+    def live_tooltip(self, x: float, y: float) -> str:
+        hit = self._pane_tip_at(x, y)
+        return hit[4] if hit else ""
+
+    def _pane_tip_at(self, x: float, y: float):
+        for t in list(getattr(self, "_pane_tips", [])) + list(getattr(self, "_stream_tips", [])):
+            tx, ty, tw, th, _tip = t
+            if tx <= x <= tx + tw and ty <= y <= ty + th:
+                return t
+        return None
+
+    def _header_tooltip(self, _w, x, y, _kbd, tooltip) -> bool:
+        hit = self._hdr_hit(x, y)
+        text = self.header_tooltip(hit)
+        if not text:
+            return False
+        tooltip.set_text(text)
+        # QA (G): without a tip area GTK placed every strip tooltip at the
+        # canvas's own spot (x≈166), whichever part was hovered.
+        if hit in self._hdr_hits:
+            tooltip.set_tip_area(_rect(*self._hdr_hits[hit]))
+        return True
+
+    def header_tooltip(self, hit: str | None) -> str:
+        """The strip's hover text for one part of it ('' = none)."""
+        if hit == "verdict":
+            word, detail, _c = self.verdict()
+            return f"{word}" + (f" — {detail}" if detail else "") + "\nClick to show it in a message."
+        if hit == "tier":
+            pv = self.posture_view()
+            enforced = (f"enforced: {L.TIER_LABEL[pv['enforced']]}" if pv["enforced"]
+                        else "enforced: unknown (orionx-postured not reporting)")
+            return (f"{enforced}\nrequested: {L.TIER_LABEL.get(pv['requested'], pv['requested'])}\n"
+                    f"{pv['text']}\nClick: Settings → Threat posture (F2)")
+        if hit == "who":
+            v = self.vitals or {}
+            lines = [v.get("hostname") or "(hostname unknown)"]
+            lines += [f"{it['iface']} {a.split('/')[0]}" for it in v.get("interfaces") or [] for a in it.get("ipv4") or []]
+            if v.get("primary_ipv4") and not any(v["primary_ipv4"] in ln for ln in lines[1:]):
+                lines.insert(1, f"primary address {v['primary_ipv4']}")
+            if v.get("gateway"):
+                lines.append(f"gateway {v['gateway']}")
+            return "\n".join(lines)
+        if hit == "clock":
+            return time.strftime("%A %d %B %Y  %H:%M:%S %Z")
+        return ""
+
     # ------------------------------------------------------------------ drawing
     def _draw(self, da, cr) -> bool:
         W = da.get_allocated_width()
         H = da.get_allocated_height()
         self._background(cr, W, H, self._origin(da), sweep=True)
-        lay = L.live_layout(W, H, tasks_h=L.TASKS_H if self.tasks else 0)
+        # F7e (DEC-PHASE13-084): the TASKS strip is always there, so LIVE's
+        # panels do not drop 50 px when a task starts and jump back when it ends.
+        lay = L.live_layout(W, H, tasks_h=L.TASKS_H)
         self._live_lay = lay           # clicks resolve against what was drawn (#124)
         # Every panel is clipped to its own rectangle (UX-17): nothing a panel
         # draws can land on its neighbour or below the window.
@@ -531,7 +803,35 @@ class Cockpit(Gtk.Window):
         # Overlay last so it sits above every panel.
         if self.drill:
             self._drill_overlay(cr, W, H)
+        if self.help:
+            self._help_overlay(cr, W, H)
         return False
+
+    def _help_overlay(self, cr, W, H):
+        """`?` (F20): every key, from cockpit_lib.shortcuts() — the list the User Guide matches."""
+        keys = L.shortcuts(self.nb.get_n_pages())
+        line_h = 17.0
+        w = min(760.0, W - 80)
+        h = min(H - 60, 70 + line_h * len(keys))
+        x, y = (W - w) / 2, (H - h) / 2
+        cr.set_source_rgba(0, 0, 0, 0.72)
+        cr.rectangle(0, 0, W, H)
+        cr.fill()
+        cr.set_source_rgba(0.05, 0.06, 0.07, 0.98)
+        self._rrect(cr, x, y, w, h, 10.0)
+        cr.fill()
+        cr.set_source_rgba(*L.EMBER, 0.9)
+        cr.set_line_width(1.4)
+        self._rrect(cr, x, y, w, h, 10.0)
+        cr.stroke()
+        self._text(cr, x + 18, y + 28, "KEYS", 12, L.EMBER, bold=True)
+        self._text(cr, x + w - 18, y + 28, "? or Esc closes", 11, L.DIM, align="right")
+        for n, (k, what) in enumerate(keys):
+            ry = y + 54 + n * line_h
+            if ry > y + h - 8:
+                break
+            self._text(cr, x + 18, ry, k, 11, L.AMBER, bold=True, max_w=200)
+            self._text(cr, x + 230, ry, what, 11, L.TEXT, max_w=w - 248)
 
     # --- primitives ---
     def _font(self, cr, size, bold=False):
@@ -681,61 +981,112 @@ class Cockpit(Gtk.Window):
         self._header(cr, W, H - 1)
         return False
 
+    # @decision DEC-PHASE13-096
+    # @category COCKPIT
+    # @title The status strip fits 1280 px with host and address, its pills answer clicks and hovers, and `?` lists every key
+    # @status accepted
+    # @date 2026-11-29
+    # @rationale UI/UX review F11/F20: at 1280 px the hostname was cut to
+    #   "orionx-…", the address (which the User Guide promised) never showed
+    #   and the verdict pill was clipped at 150 px, while "// COCKPIT" and the
+    #   date took the room. The strip now lays out right to left (time, tier
+    #   pill, verdict >= cockpit_lib.VERDICT_MIN_W) and gives host · IP what
+    #   is left, cutting the hostname before the address (fit_host_ip). A
+    #   click on the verdict shows it whole; a click on the tier opens Settings
+    #   at Threat posture; every part has a tooltip (query-tooltip on the
+    #   canvas). The keys were documented as Alt+1…Alt+8 for seven tabs and
+    #   the header buttons had none: cockpit_lib.shortcuts() is now the list,
+    #   drawn by `?`/F1 with the real tab count, and F3/F4 open the Attack Map
+    #   and the Workbench.
     def _header(self, cr, W, h):
+        """ORION-X · host · IP · [verdict] [tier] time (DEC-PHASE13-096)."""
         cr.set_source_rgba(*L.EMBER, 0.5)
         cr.set_line_width(1.0)
         cr.move_to(16, h + 0.5)
         cr.line_to(W - 16, h + 0.5)
         cr.stroke()
-        self._text(cr, 22, 38, "ORION-X", 22, L.EMBER, bold=True, glow=1.0)
-        self._text(cr, 22 + 118, 38, "//  COCKPIT", 16, L.DIM)
+        tw = self._text(cr, 22, 38, "ORION-X", 22, L.EMBER, bold=True, glow=1.0)
+        hits: dict = {}
+        # Right to left: the clock (time only; the date is its tooltip), the
+        # tier pill, then the verdict pill; host · IP takes what is left.
+        self._font(cr, 15)
+        clock_w = cr.text_extents("00:00:00").x_advance
+        self._text(cr, W - 22, 38, time.strftime("%H:%M:%S"), 15, L.DIM, align="right")
+        hits["clock"] = (W - 22 - clock_w, 14, clock_w, 30)
+        # posture pill — DEC-PHASE12-024: a tier that cannot detect says so;
+        # F3: it shows the ENFORCED tier; F9: neutral unless something is wrong.
+        pv = self.posture_view()
+        col = {"warn": L.RED, "blind": L.RED, "pending": L.AMBER}.get(pv["state"], L.TEXT)
+        self._font(cr, 12, bold=True)
+        bw = max(160.0, min(360.0, cr.text_extents(pv["label"].translate(self._NO_GLYPH)).x_advance + 20))
+        bx = W - 22 - clock_w - 16 - bw
+        self._rrect(cr, bx, 14, bw, 30, 6)
+        cr.set_source_rgba(*col, 0.12 if pv["state"] != "ok" else 0.04)
+        cr.fill_preserve()
+        cr.set_source_rgba(*col, 0.8 if pv["state"] != "ok" else 0.45)
+        cr.set_line_width(1.0)
+        cr.stroke()
+        self._text(cr, bx + bw / 2, 34, pv["label"], 12, col, bold=True, align="center",
+                   glow=0.8 if pv["state"] != "ok" else 0.0, max_w=bw - 16)
+        hits["tier"] = (bx, 14, bw, 30)
+        # #202 / F3: the deck verdict, on every tab, left of the posture pill.
         v = self.vitals or {}
-        who = " \u00b7 ".join(s for s in (v.get("hostname"), v.get("primary_ipv4")) if s)
-        # posture badge — DEC-PHASE12-024: a tier that cannot detect says so.
-        label, badge_state = L.posture_badge(self.posture, self.posture_status)
-        col = {"0": L.GREEN, "1": L.AMBER, "2": L.RED}.get(self.posture, L.GREEN)
-        if badge_state in ("warn", "blind"):
-            col = L.RED
-        bw = 300 if badge_state != "ok" else 220
-        bx = W - 16 - 180 - bw - 16
-        # #202: the deck verdict, on every tab, left of the posture badge.
+        host, ip = v.get("hostname") or "", v.get("primary_ipv4") or ""
+        left = 22 + tw + 14
+        self._font(cr, 12)
+        # QA (G) on the v3.2.0 candidate: when the tier pill grew to
+        # "⚠ UNENFORCED" the verdict's detail was cut while the whole hostname
+        # kept its room. The verdict now gets what its words need first; host ·
+        # IP keeps at least the address (fit_host_ip cuts the hostname first).
+        who_min = cr.text_extents("… · " + ip).x_advance if ip else (cr.text_extents("…").x_advance if host else 0.0)
+        avail = bx - 12 - left
         word, detail, vcol = self.verdict()
-        vw = max(150.0, min(420.0, bx - 16 - (22 + 118 + 150) - 120))
+        self._font(cr, 12, bold=True)
+        need = cr.text_extents(word).x_advance + 32
+        if detail:
+            self._font(cr, 11)
+            need += cr.text_extents(detail).x_advance + 12
+        vw = max(L.VERDICT_MIN_W, min(460.0, need, avail - who_min - 16))
         vx = bx - 12 - vw
-        hot = word in ("UNDER ATTACK", "DEGRADED")
+        hot = word in L.VERDICT_HOT
         self._rrect(cr, vx, 14, vw, 30, 6)
         cr.set_source_rgba(*vcol, 0.16 if not hot else (0.10 + 0.14 * (int(time.time() * 2) % 2)))
         cr.fill_preserve()
         cr.set_source_rgba(*vcol, 0.85)
         cr.set_line_width(1.2 if hot else 1.0)
         cr.stroke()
-        self._text(cr, vx + 10, 34, word, 12, vcol, bold=True, glow=0.6)
+        if self.pill_pulse > 0.0:          # F2: the deck's own warning, one amber pulse
+            self._rrect(cr, vx - 2, 12, vw + 4, 34, 7)
+            cr.set_source_rgba(*L.AMBER, 0.9 * self.pill_pulse)
+            cr.set_line_width(2.5)
+            cr.stroke()
+        ww = self._text(cr, vx + 10, 34, word, 12, vcol, bold=True, glow=0.6)
         if detail:
-            self._font(cr, 12, bold=True)
-            ww = cr.text_extents(word).x_advance
-            self._text(cr, vx + 10 + ww + 12, 34, detail, 11, (0.85, 0.85, 0.85), max_w=vw - (ww + 32))
-        if who:
-            # UX-18: measured and ellipsised so it can never overdraw the badge.
-            self._text(cr, 22 + 118 + 150, 38, who, 13, L.DIM, max_w=vx - 8 - (22 + 118 + 150))
-        self._rrect(cr, bx, 14, bw, 30, 6)
-        cr.set_source_rgba(*col, 0.12)
-        cr.fill_preserve()
-        cr.set_source_rgba(*col, 0.8)
-        cr.set_line_width(1.0)
-        cr.stroke()
-        self._text(cr, bx + bw / 2, 34, label, 12, col, bold=True, align="center", glow=0.8)
-        # clock
-        self._text(cr, W - 22, 38, time.strftime("%a %d %b  %H:%M:%S"), 15, L.DIM, align="right")
+            self._text(cr, vx + 10 + ww + 12, 34, detail, 11, L.TEXT, max_w=vw - (ww + 32))
+        hits["verdict"] = (vx, 14, vw, 30)
+        room = vx - 12 - left
+        if (host or ip) and room > 0:
+            # UX-18 / F11: measured; the hostname is ellipsised before the address.
+            self._font(cr, 12)
+            shown = L.fit_host_ip(host, ip, room, lambda t: cr.text_extents(t).x_advance)
+            self._text(cr, left, 37, shown, 12, L.DIM)
+            hits["who"] = (left, 18, room, 26)
+        self._hdr_hits = hits
 
-    # --- tasks (#202): only while something runs ---
+    # --- tasks (#202): always on screen (F7e); lit while something runs ---
     def _tasks_strip(self, cr, x, y, w, h):
+        busy = bool(self.tasks)
         self._rrect(cr, x, y, w, h, 4)
-        cr.set_source_rgba(*L.CYAN, 0.06)
+        cr.set_source_rgba(*L.CYAN, 0.06 if busy else 0.02)
         cr.fill_preserve()
-        cr.set_source_rgba(*L.CYAN, 0.45)
+        cr.set_source_rgba(*L.CYAN, 0.45 if busy else 0.18)
         cr.set_line_width(1.0)
         cr.stroke()
-        self._text(cr, x + 10, y + 22, f"TASKS {len(self.tasks)}", 12, L.CYAN, bold=True)
+        self._text(cr, x + 10, y + 22, f"TASKS {len(self.tasks)}", 12, L.CYAN if busy else L.DIM, bold=True)
+        if not busy:
+            self._text(cr, x + 100, y + 22, "none running · installs and removals show here with their progress",
+                       11, L.DIM, max_w=w - 110)
+            return
         slot_x = x + 100
         n = max(1, min(3, len(self.tasks)))
         sw = (w - 110) / n
@@ -753,59 +1104,70 @@ class Cockpit(Gtk.Window):
 
     # --- event stream ---
     def _events_panel(self, cr, x, y, w, h):
-        cx, cy, cw, ch = self._panel(cr, x, y, w, h, "EVENT STREAM  \u00b7  /run/orionx/events.jsonl")
+        v = self.view
+        row_h = 22
+        # Same content box as _panel(); the rows are worked out first so the
+        # title can say what they are (DEC-PHASE13-090/095).
+        rows = max(0, int((h - 46) // row_h))
+        v.visible = rows
+        allrows = v.rows(self.tail.events, self.tail.seq)
+        cx, cy, cw, ch = self._panel(cr, x, y, w, h, "EVENT STREAM")
+        counts, paused = L.stream_title(v, self.tail.seq)
+        self._font(cr, 11, bold=True)
+        tx = cx + cr.text_extents("EVENT STREAM").x_advance + 12
+        pw = 0.0
+        if paused:
+            pw = self._text(cr, cx + cw, y + 20, paused, 11, L.AMBER, bold=True, align="right", max_w=cw * 0.5)
+        self._text(cr, tx, y + 20, counts, 11, L.DIM, max_w=max(1.0, cx + cw - pw - 12 - tx))
         cr.save()
         cr.rectangle(cx, cy, cw, ch)
         cr.clip()
-        row_h = 22
-        rows = max(0, int(ch // row_h))
-        # Scrollback. self.scroll counts rows back from the newest event; 0
-        # keeps the panel live. Clamped here rather than in the key handler so
-        # it can never point past the buffer after events age out.
-        allev = list(self.tail.events)[::-1]            # newest first
-        maxoff = max(0, len(allev) - rows)
-        if self.scroll > maxoff:
-            self.scroll = maxoff
-        events = allev[self.scroll:self.scroll + rows]
-        # The selection is an index into exactly what is on screen. Keeping the
-        # drawn list and the row geometry means keyboard and mouse can never
-        # disagree about which event the operator means.
-        self._shown = events
+        shown = allrows[v.scroll:v.scroll + rows]
+        sel_i = v.index()
         self._row_rects = []
         now = time.time()
-        if not events:
+        if not shown:
             # UX-43: an info event, so the hint does not sound R.A.I.N.
-            self._text(cr, cx + cw / 2, cy + ch / 2, "\u2014 no events yet \u2014 publish one with: orionx-event -s info 'hello' \u2014",
-                       12, L.DIM, align="center", max_w=cw - 8)
+            hint = ("\u2014 no threat events \u2014 press f to show the deck's own status too \u2014" if v.threats_only
+                    else "\u2014 no events yet \u2014 publish one with: orionx-event -s info 'hello' \u2014")
+            self._text(cr, cx + cw / 2, cy + ch / 2, hint, 12, L.DIM, align="center", max_w=cw - 8)
         # Columns: dot | age | SEV word (UX-23) | source/category | message.
         x_age, x_sev, x_src, x_msg = cx + 20, cx + 54, cx + 98, cx + 250
-        for i, ev in enumerate(events):
-            ry = cy + i * row_h + 16
-            self._row_rects.append((ry - 16, row_h))
+        self._stream_tips = []        # (x, y, w, h, the whole source/category): QA N8, it is often cut
+        for n, row in enumerate(shown):
+            ev, idx = row["ev"], v.scroll + n
+            ry = cy + n * row_h + 16
+            self._row_rects.append((ry - 16, row_h, idx))
             hint_w = 0.0
-            if i == self.sel:
+            if idx == sel_i:
                 cr.set_source_rgba(*L.AMBER, 0.14)
                 cr.rectangle(cx, ry - 16, cw, row_h)
                 cr.fill()
-                if ev.get("detail"):
-                    hint_w = self._text(cr, cx + cw - 6, ry, "\u21b5 detail", 11, L.AMBER, align="right") + 12
+                hint_w = self._text(cr, cx + cw - 6, ry, "\u21b5 detail", 11, L.AMBER, align="right") + 12
             age = now - ev["ts"] if ev["ts"] else 0
-            fade = L.fade_for(age)                       # UX-21: floor 0.6
+            fade = L.fade_for(age)                       # F12: text floor 0.85 (>= 5:1)
+            dot = L.fade_for(age, L.DOT_FADE_FLOOR)      # the dot carries the age
             col = L.SEVERITY_COLOR.get(ev["severity"], L.DIM)
-            cr.set_source_rgba(*col, 0.25 * fade)
+            cr.set_source_rgba(*col, 0.25 * dot)
             cr.arc(cx + 8, ry - 4, 6, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgba(*col, fade)
+            cr.set_source_rgba(*col, dot)
             cr.arc(cx + 8, ry - 4, 3.2, 0, 2 * math.pi)
             cr.fill()
             self._text(cr, x_age, ry, f"{L.fmt_age(age):>3}", 11, tuple(c * fade for c in L.DIM))
             self._text(cr, x_sev, ry, L.SEVERITY_TAG.get(ev["severity"], "NOTE"), 11, tuple(c * fade for c in col), bold=True)
-            # source/category, plus SELF and the producer-named tool (cockpit_lib.source_label).
-            self._text(cr, x_src, ry, L.source_label(ev), 11, tuple(c * fade for c in col),
-                       bold=True, max_w=x_msg - x_src - 8)
+            # source/category, plus SYS (the deck's own status, F13), SELF and
+            # the producer-named tool (cockpit_lib.source_label).
+            src_col = L.DIM if row["sys"] else col
+            src_txt = ("SYS " if row["sys"] else "") + L.source_label(ev)
+            self._text(cr, x_src, ry, src_txt, 11,
+                       tuple(c * fade for c in src_col), bold=True, max_w=x_msg - x_src - 8)
+            self._stream_tips.append((x_src, ry - 12, x_msg - x_src - 8, 16, src_txt))
             # UX-16: fitted to the room actually left, with an ellipsis; the
-            # drill-down shows it whole.
-            self._text(cr, x_msg, ry, ev["message"], 11.5, tuple(c * fade for c in (0.9, 0.9, 0.9)),
+            # drill-down shows it whole. A folded repeat leads with its count.
+            msg = (f"\u00d7{row['count']}  " if row["count"] > 1 else "") + ev["message"]
+            msg_col = L.DIM if row["sys"] else (0.9, 0.9, 0.9)
+            self._text(cr, x_msg, ry, msg, 11.5, tuple(c * fade for c in msg_col),
                        max_w=max(0.0, cx + cw - x_msg - hint_w - 6))
         cr.restore()
 
@@ -822,17 +1184,28 @@ class Cockpit(Gtk.Window):
         and the recent attack sources the Attack Map shows.
         """
         cx, cy, cw, ch = self._panel(cr, x, y, w, h, "DEFENSIVE ACTIONS")
+        # F16: the Attack Map is an explicit link in the title, not the whole pane.
+        self._font(cr, 11, bold=True)
+        lx = cx + cr.text_extents("DEFENSIVE ACTIONS").x_advance + 14
+        lw = self._text(cr, lx, y + 20, L.ATTACK_MAP_LINK, 11, L.CYAN, bold=True)
+        cr.set_source_rgba(*L.CYAN, 0.6)
+        cr.set_line_width(1.0)
+        cr.move_to(lx, y + 23.5)
+        cr.line_to(lx + lw, y + 23.5)
+        cr.stroke()
+        self._map_link_rect = (lx - 4, y + 6, lw + 8, 22)
         src = self.glance["src"]
         if src["active"]:
             stxt = f"{src['active']} active source{'s' if src['active'] != 1 else ''}"
             if src["new"]:
                 stxt += f" · {src['new']} new ↑"
             self._text(cr, cx + cw, y + 20, stxt, 11, L.RED if src["new"] else L.AMBER, bold=bool(src["new"]),
-                       align="right", max_w=cw - 170)
+                       align="right", max_w=max(1.0, cx + cw - (lx + lw + 16)))
         cr.save()
         cr.rectangle(cx, cy, cw, ch)
         cr.clip()
         self._approve_rect = None
+        self._pane_tips = []          # (x, y, w, h, tip): the engine's id for each action row (DEC-PHASE13-113)
         pend = self.heal.get("pending", [])
         # #126 (DEC-PHASE13-041): every line comes from cockpit_lib.actions_pane,
         # healing rows from heald's snapshot and SOURCES from pewpew_feed. Rows
@@ -849,13 +1222,15 @@ class Cockpit(Gtk.Window):
             reserve = line_h if i < len(rows) - 1 else 0.0
             if ry + need + reserve > bottom:      # keep one line for the count
                 self._text(cr, cx + 8, ry, f"+{len(rows) - i} more lines \u2014 sudo orionx-heal status"
-                           "  \u00b7  click: Attack Map", 11, L.DIM, max_w=cw - 16)
+                           f"  \u00b7  {L.ATTACK_MAP_LINK} in the title", 11, L.DIM, max_w=cw - 16)
                 break
             col = tone.get(row["tone"], L.DIM)
             if row["kind"] == "approve" and pend:
-                rec = pend[self.heal_sel % len(pend)]
-                self._text(cr, cx + 8, ry, f"{rec.get('action','?')} \u2192 {rec.get('target','?')}", 12,
+                rec = self._pending_selected() or pend[0]
+                self.heal_sel_id = str(rec.get("id", ""))
+                self._text(cr, cx + 8, ry, L.action_words(rec.get('action', '?'), rec.get('target', '')), 12,
                            (0.95, 0.95, 0.95), max_w=cw - 16)
+                self._pane_tips.append((cx, ry - 12, cw, 16, L.action_tip(rec)))
                 bw, bh = 104.0, 26.0
                 bx, by = cx + 8, ry + 8
                 cr.set_source_rgba(*L.RED, 0.22)
@@ -865,10 +1240,11 @@ class Cockpit(Gtk.Window):
                 cr.set_line_width(1.2)
                 self._rrect(cr, bx, by, bw, bh, 6.0)
                 cr.stroke()
-                self._text(cr, bx + bw / 2, by + 17, "APPROVE?", 11.5, L.RED, bold=True, align="center")
+                self._text(cr, bx + bw / 2, by + 17, "APPROVE\u2026", 11.5, L.RED, bold=True, align="center")
                 self._approve_rect = (bx, by, bw, bh)
-                self._text(cr, bx + bw + 10, by + 17, f"[a]  Tab: next  \u00b7  id {rec.get('id','')}", 11, L.DIM,
-                           max_w=cw - bw - 26)
+                more = f"{len(pend)} waiting  \u00b7  " if len(pend) > 1 else ""
+                self._text(cr, bx + bw + 10, by + 17, f"[a] asks first  \u00b7  {more}Tab: next  \u00b7  id {rec.get('id','')}",
+                           11, L.DIM, max_w=cw - bw - 26)
                 ry += need
                 continue
             lw = 0.0
@@ -879,6 +1255,8 @@ class Cockpit(Gtk.Window):
             if row["text"]:
                 self._text(cr, cx + 8 + lw, ry, row["text"], 11, col, bold=row["tone"] == "red" and not lw,
                            max_w=max(1.0, cw - 16 - lw))
+            if row.get("tip"):
+                self._pane_tips.append((cx, ry - 11, cw, line_h, row["tip"]))
             ry += need
         cr.restore()
 
@@ -890,9 +1268,10 @@ class Cockpit(Gtk.Window):
         wrapped to the overlay width and paged with PgUp/PgDn (UX-19): nothing
         is cut. An event without detail says so plainly.
         """
-        if not (0 <= self.sel < len(self._shown)):
+        row = self.view.selected()
+        if row is None:
             return
-        ev = self._shown[self.sel]
+        ev = row["ev"]
         pad = 40.0
         w = min(820.0, W - pad * 2)
         h = min(470.0, H - pad * 2)
@@ -926,8 +1305,12 @@ class Cockpit(Gtk.Window):
         self._text(cr, bx + bs / 2, by + 16, "\u2715", 12, col, bold=True, align="center")
         self._close_rect = (bx, by, bs, bs)
         self._text(cr, x + w - 44, y + 28, "Esc", 11, L.DIM, align="right")
+        seen = ""
+        if row["count"] > 1:
+            seen = (f"  \u00b7  \u00d7{row['count']} from {time.strftime('%H:%M:%S', time.localtime(row['oldest_ts']))}"
+                    f" to {time.strftime('%H:%M:%S', time.localtime(ev['ts'] or 0))} (newest shown)")
         self._text(cr, x + 18, y + 50,
-                   f"{ev['severity'].upper()}  {ev['source']}/{ev['category']}",
+                   f"{ev['severity'].upper()}  {'SYS ' if row['sys'] else ''}{ev['source']}/{ev['category']}{seen}",
                    11, col, max_w=w - 36)
 
         # Rows: the whole message, then every detail field, wrapped.
@@ -1137,16 +1520,19 @@ class Cockpit(Gtk.Window):
         ly = cy + max(14.0, ch / 2)
         for i, (name, ok) in enumerate(items):
             lx = cx + col_w * i + 14
-            col = L.GREEN if ok else L.AMBER if ok is None else L.RED
-            cr.set_source_rgba(*col, (0.35 if ok else 0.2) * pulse)
+            # DEC-PHASE13-094: word and colour from STATE_WORDS; a state that
+            # is off on purpose (STOPPED, NOT JOINED) is a grey word on the OFF LED.
+            word, cname = L.state_look("service", L.led_state(name, ok))
+            col, led = L.RGB[cname], L.RGB[L.led_colour(cname)]
+            cr.set_source_rgba(*led, (0.35 if cname == "green" else 0.2) * pulse)
             cr.arc(lx, ly, 12, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgb(*col)
+            cr.set_source_rgb(*led)
             cr.arc(lx, ly, 5, 0, 2 * math.pi)
             cr.fill()
             room = col_w - 34
-            self._text(cr, lx + 18, ly - 2, name, 11, L.DIM if ok else col, bold=True, max_w=room)
-            self._text(cr, lx + 18, ly + 13, "ONLINE" if ok else "UNKNOWN" if ok is None else "DOWN", 11, col, max_w=room)
+            self._text(cr, lx + 18, ly - 2, name, 11, L.DIM if cname in ("green", "dim") else col, bold=True, max_w=room)
+            self._text(cr, lx + 18, ly + 13, word, 11, col, max_w=room)
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="orionx-cockpit",
@@ -1161,7 +1547,7 @@ def main(argv=None) -> int:
                     help="with --tab tools: select this optional tool (the Workbench's Manage in Cockpit, #200)")
     args = ap.parse_args(argv)
     if args.focus:
-        from control_center.sections import optional as _OPT  # noqa: PLC0415
+        from cockpit_tabs.sections import optional as _OPT  # noqa: PLC0415
         _OPT.FOCUS = args.focus
     try:
         win = Cockpit(fullscreen=args.fullscreen, demo=args.demo, tab=args.tab, settings=args.settings)

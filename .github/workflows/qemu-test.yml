@@ -54,6 +54,12 @@ on:
 #   24.04-pinned QEMU workflow had passed at 427/0 the same hour; the release
 #   gate was pinned to the same image and the test now surfaces xorriso's
 #   stderr (`test_qemu_boot_test_default.sh` asserts neither workflow floats)
+# Superseded runs on the same branch/PR are cancelled; runs for develop are
+# never cancelled, so every merge keeps its own result (DEC-PHASE13-128).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
 jobs:
   qemu-boot:
     runs-on: ubuntu-24.04
@@ -66,12 +72,17 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install QEMU and OVMF
         run: |
+          # The runner image configures Microsoft's apt repository, which this job
+          # does not use. It answered 403 on 2026-11-27 (runs 45922215757 and
+          # 45939173768) and apt-get update failed the job. Drop it first.
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update -q
-          sudo apt-get install -y -q qemu-system-x86 ovmf
+          # e2fsprogs: mkfs.ext4 + dumpe2fs for the host-disk witness (#223).
+          sudo apt-get install -y -q qemu-system-x86 ovmf e2fsprogs
 
       - name: Show QEMU and OVMF versions
         run: |
@@ -108,7 +119,7 @@ jobs:
           fi
 
       - name: Set up Python (for iso-build pre-checks)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
@@ -163,7 +174,7 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" "${{ github.workspace }}"
 
       - name: Upload built ISO artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: orionx-iso-${{ github.run_id }}
           path: output/*.iso
@@ -200,7 +211,11 @@ jobs:
       # finds firmware regardless of Ubuntu's package layout differences
       # from Debian. Empty OVMF_PATH falls back to the harness's default
       # search order and emits the canonical SKIP — never a silent pass.
-      - name: Run QEMU boot test (BIOS + UEFI)
+      # DEC-PHASE13-122 (#223): --disk-witness attaches a clean 64 MiB ext4
+      # disk to both boots (the default menu entry) and fails the mode if its
+      # superblock (mount count, last mount/write time, state) or contents
+      # changed: the live system must not write to the computer's own disks.
+      - name: Run QEMU boot test (BIOS + UEFI, host-disk witness)
         run: |
           OVMF_FLAG=""
           if [[ -n "${{ steps.ovmf.outputs.ovmf_path }}" ]]; then
@@ -209,6 +224,7 @@ jobs:
           bash scripts/qemu-boot-test.sh \
             --mode both \
             --timeout 1200 \
+            --disk-witness \
             ${OVMF_FLAG}
 
       # W7-4-B: Run in-guest runtime verification (mesh + Matrix + AppArmor).
@@ -276,7 +292,7 @@ jobs:
 
       - name: Upload QEMU artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: qemu-artifacts-${{ github.run_id }}
           path: tmp/qemu-artifacts/
@@ -284,7 +300,7 @@ jobs:
 
       - name: Upload W7-4-B verification artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: w7-4-b-verify-artifacts-${{ github.run_id }}
           path: |
@@ -294,7 +310,7 @@ jobs:
 
       - name: Upload W7-5 performance artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: w7-5-perf-artifacts-${{ github.run_id }}
           path: |

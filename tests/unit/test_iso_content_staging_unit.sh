@@ -152,7 +152,7 @@ section "Source directories referenced"
 FUNC_BODY="$(awk '/^stage_application_content\(\)/,/^}/' "$BUILD_SCRIPT")"
 
 for src_dir in "scripts/" "theme/" "data/" "docs/"; do
-    if echo "$FUNC_BODY" | grep -q "\$REPO_ROOT/${src_dir}"; then
+    if grep -q "\$REPO_ROOT/${src_dir}" <<<"$FUNC_BODY"; then
         pass "references REPO_ROOT/${src_dir} as source"
     else
         fail "references REPO_ROOT/${src_dir} as source" \
@@ -184,7 +184,7 @@ done
 section "Target staging paths referenced"
 
 for target in "opt/orionx/scripts" "opt/orionx/theme" "opt/orionx/data" "usr/share/doc/orionx"; do
-    if echo "$FUNC_BODY" | grep -q "$target"; then
+    if grep -q "$target" <<<"$FUNC_BODY"; then
         pass "target path referenced: $target"
     else
         fail "target path referenced: $target" \
@@ -197,7 +197,7 @@ done
 # ===========================================================================
 section "Wallpapers README.txt creation"
 
-if echo "$FUNC_BODY" | grep -q "wallpapers/README.txt"; then
+if grep -q "wallpapers/README.txt" <<<"$FUNC_BODY"; then
     pass "wallpapers/README.txt created when wallpapers dir is empty"
 else
     fail "wallpapers/README.txt created when wallpapers dir is empty" \
@@ -259,7 +259,7 @@ else
 fi
 
 # b) Completion log marker present (for CI log grepping)
-if echo "$FUNC_BODY" | grep -q "Application content staged:"; then
+if grep -q "Application content staged:" <<<"$FUNC_BODY"; then
     pass "completion log marker 'Application content staged:' present"
 else
     fail "completion log marker 'Application content staged:' present" \
@@ -290,7 +290,7 @@ section "Defensive rsync guards for missing source dirs (DEC-PHASE8-005)"
 
 # The guard pattern: "if [[ -d \"\$REPO_ROOT/<dir>\" ]]" wrapping each rsync.
 for src_dir in scripts theme data docs; do
-    if echo "$FUNC_BODY" | grep -q "if \[\[ -d \"\\\$REPO_ROOT/${src_dir}\""; then
+    if grep -q "if \[\[ -d \"\\\$REPO_ROOT/${src_dir}\"" <<<"$FUNC_BODY"; then
         pass "existence guard present for ${src_dir}/ rsync"
     else
         fail "existence guard present for ${src_dir}/ rsync" \
@@ -299,7 +299,7 @@ for src_dir in scripts theme data docs; do
 done
 
 # WARN log for missing source dirs present
-if echo "$FUNC_BODY" | grep -q "WARN:.*source missing"; then
+if grep -q "WARN:.*source missing" <<<"$FUNC_BODY"; then
     pass "WARN log emitted for missing source dir (script warns rather than crashes)"
 else
     fail "WARN log emitted for missing source dir (script warns rather than crashes)" \
@@ -307,7 +307,7 @@ else
 fi
 
 # Early summary diagnostic (bulk missing_sources report)
-if echo "$FUNC_BODY" | grep -q "missing_sources"; then
+if grep -q "missing_sources" <<<"$FUNC_BODY"; then
     pass "early missing-source-dirs diagnostic present (bulk WARN before per-dir rsync)"
 else
     fail "early missing-source-dirs diagnostic present (bulk WARN before per-dir rsync)" \

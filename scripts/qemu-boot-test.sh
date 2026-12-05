@@ -72,6 +72,8 @@
 #   --post-boot-script <p>  W7-4 attach point: host-side script run after boot marker
 #                           detected; receives RUN_ID and SERIAL_LOG as arguments
 #   --keep-running          W7-4 attach point: keep QEMU alive after marker detection
+#   --disk-witness          Attach a clean ext4 disk to each boot and fail if the boot
+#                           changed it (issue #223, DEC-PHASE13-122); needs e2fsprogs
 #   --dry-run               Validate prerequisites (ISO, QEMU, OVMF) without booting
 #   --help                  Show this help message
 #
@@ -135,6 +137,31 @@ OVMF_VARS_SEARCH_PATHS=(
 )
 
 # =========================================================================
+# Host-disk witness (--disk-witness)
+#
+# Implements the QEMU half of DEC-PHASE13-122 (decision block in
+# iso/auto/config, next to the --bootappend-live it governs). Under
+# --disk-witness (qemu-test.yml passes it) each mode gets a fresh 64 MiB raw
+# image formatted ext4, attached as a writable virtio disk: a stand-in for the
+# computer's own disk. `dumpe2fs -h` Filesystem state / Mount count / Last
+# mount time / Last write time and the image's SHA-256 are recorded before the
+# boot and compared after QEMU has exited; any change fails the mode. A
+# read-only mount of a clean filesystem (live-boot's search for the live
+# medium) changes none of them; a read-write mount changes all of the
+# superblock fields.
+# =========================================================================
+DISK_WITNESS_MIB=64
+DISK_WITNESS_LABEL="orionx-witness"
+# mkfs.ext4/dumpe2fs live in sbin, which is not on every user's PATH; the
+# Homebrew e2fsprogs formula is keg-only.
+E2FS_SEARCH_DIRS=(
+    "/sbin"
+    "/usr/sbin"
+    "/opt/homebrew/opt/e2fsprogs/sbin"
+    "/usr/local/opt/e2fsprogs/sbin"
+)
+
+# =========================================================================
 # Defaults (overridable via flags)
 #
 # @decision DEC-PHASE9-015
@@ -165,6 +192,7 @@ ARG_OVMF_OVERRIDE=""
 ARG_TIMEOUT=""
 ARG_POST_BOOT_SCRIPT=""
 ARG_KEEP_RUNNING=0
+ARG_DISK_WITNESS=0
 ARG_DRY_RUN=0
 
 # Resolved values (populated after parse_args)
@@ -180,6 +208,11 @@ BIOS_STATUS="NOT_RUN"
 BIOS_BOOT_SECONDS=0
 UEFI_STATUS="NOT_RUN"
 UEFI_BOOT_SECONDS=0
+# Host-disk witness result per mode: OFF (no --disk-witness), PASS, FAIL
+BIOS_WITNESS="OFF"
+UEFI_WITNESS="OFF"
+MKFS_EXT4=""
+DUMPE2FS=""
 
 # Active QEMU PID for cleanup
 QEMU_PID=0
@@ -229,6 +262,8 @@ Options:
   --post-boot-script <p>  W7-4 attach point: host-side script run after boot marker
                           detected; receives RUN_ID and SERIAL_LOG as arguments
   --keep-running          W7-4 attach point: keep QEMU alive after marker detection
+  --disk-witness          Attach a clean ext4 disk to each boot and fail if the boot
+                          changed it (issue #223, DEC-PHASE13-122); needs e2fsprogs
   --dry-run               Validate prerequisites (ISO, QEMU, OVMF) without booting
   --help                  Show this help message
 
@@ -271,6 +306,10 @@ parse_args() {
                 ;;
             --keep-running)
                 ARG_KEEP_RUNNING=1
+                shift
+                ;;
+            --disk-witness)
+                ARG_DISK_WITNESS=1
                 shift
                 ;;
             --dry-run)
@@ -442,6 +481,22 @@ preflight() {
         failed=1
     fi
 
+    # Host-disk witness (DEC-PHASE13-122): asked for, so it must be able to run.
+    if [[ "${ARG_DISK_WITNESS}" -eq 1 ]]; then
+        if ! MKFS_EXT4="$(find_e2fs_tool mkfs.ext4)" || ! DUMPE2FS="$(find_e2fs_tool dumpe2fs)"; then
+            log_fail "--disk-witness needs mkfs.ext4 and dumpe2fs (searched PATH and ${E2FS_SEARCH_DIRS[*]})"
+            log_fail "  Install with: sudo apt-get install e2fsprogs"
+            log_fail "              or: brew install e2fsprogs"
+            failed=1
+        else
+            log_info "Disk witness: ${MKFS_EXT4}, ${DUMPE2FS}"
+        fi
+        if [[ "${ARG_KEEP_RUNNING}" -eq 1 ]]; then
+            log_fail "--disk-witness cannot be combined with --keep-running (the witness is read after QEMU exits)"
+            failed=1
+        fi
+    fi
+
     if [[ $failed -ne 0 ]]; then
         log_error "Preflight failed. Resolve the issues above before running."
         return 1
@@ -449,6 +504,76 @@ preflight() {
 
     log_info "Preflight checks passed."
     return 0
+}
+
+# =========================================================================
+# Host-disk witness helpers (DEC-PHASE13-122, issue #223)
+# =========================================================================
+
+# Prints the path of an e2fsprogs tool, searching PATH then E2FS_SEARCH_DIRS.
+find_e2fs_tool() {
+    local name="$1" dir
+    if command -v "${name}" 2>/dev/null; then
+        return 0
+    fi
+    for dir in "${E2FS_SEARCH_DIRS[@]}"; do
+        if [[ -x "${dir}/${name}" ]]; then
+            echo "${dir}/${name}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The superblock fields a read-write mount changes, plus the image hash.
+# One "Field: value" line each, whitespace squeezed.
+witness_state() {
+    local img="$1"
+    "${DUMPE2FS}" -h "${img}" 2>/dev/null \
+        | grep -E '^(Filesystem state|Mount count|Last mount time|Last write time):' \
+        | sed -E 's/[[:space:]]+/ /g'
+    echo "Image SHA-256: $(compute_iso_sha256 "${img}")"
+}
+
+# Creates a clean ext4 image and records its state in <img>.before.
+# Returns 1 (with a message) if the image is not the clean baseline we need.
+witness_create() {
+    local img="$1"
+    rm -f "${img}" "${img}.before" "${img}.after"
+    if ! dd if=/dev/zero of="${img}" bs=1048576 count=0 seek="${DISK_WITNESS_MIB}" 2>/dev/null \
+       || ! "${MKFS_EXT4}" -q -F -L "${DISK_WITNESS_LABEL}" "${img}" >/dev/null 2>&1; then
+        log_fail "Disk witness: could not create ${img} with ${MKFS_EXT4}"
+        return 1
+    fi
+    witness_state "${img}" > "${img}.before"
+    # A fresh filesystem has never been mounted; anything else means the
+    # baseline is not what the assertion assumes.
+    if ! grep -qx 'Mount count: 0' "${img}.before" \
+       || ! grep -qx 'Filesystem state: clean' "${img}.before" \
+       || [[ "$(grep -cE '^(Last mount time|Last write time):' "${img}.before")" -ne 2 ]]; then
+        log_fail "Disk witness: unexpected baseline for ${img}:"
+        sed 's/^/    /' "${img}.before"
+        return 1
+    fi
+    return 0
+}
+
+# Compares the witness after QEMU has exited. Returns 1 if the boot wrote to it.
+witness_check() {
+    local img="$1" mode_upper="$2"
+    witness_state "${img}" > "${img}.after"
+    if cmp -s "${img}.before" "${img}.after"; then
+        log_pass "${mode_upper}: disk witness unchanged (mount count, last mount/write time, state, SHA-256)"
+        rm -f "${img}"   # keep the .before/.after records; the image itself is no evidence
+        return 0
+    fi
+    log_fail "${mode_upper}: the boot WROTE TO A DISK IT DOES NOT OWN (issue #223, DEC-PHASE13-122)."
+    log_fail "  A clean ext4 disk attached as the computer's own disk changed during boot."
+    log_fail "  Most likely a boot entry carries 'persistence' without 'persistence-storage=filesystem',"
+    log_fail "  and live-boot mounted the disk read-write probing for a persistence file."
+    diff "${img}.before" "${img}.after" | sed 's/^/    /' || true
+    log_fail "  Witness image kept for inspection: ${img}"
+    return 1
 }
 
 # =========================================================================
@@ -551,6 +676,13 @@ run_mode() {
         fi
     fi
 
+    # ---- Host-disk witness (DEC-PHASE13-122): stands in for the computer's own disk ----
+    local witness_img="" witness_ok=1
+    if [[ "${ARG_DISK_WITNESS}" -eq 1 ]]; then
+        witness_img="${artifacts_dir}/disk-witness-${mode}.img"
+        witness_create "${witness_img}" || witness_ok=0
+    fi
+
     # ---- Build QEMU argv ----
     local qemu_args=()
     qemu_args+=(
@@ -589,6 +721,13 @@ run_mode() {
             -drive "media=cdrom,file=${iso_path},readonly=on"
             -boot d
         )
+    fi
+
+    if [[ -n "${witness_img}" && "${witness_ok}" -eq 1 ]]; then
+        # Writable virtio disk, a separate bus from the IDE CD-ROM, so the
+        # boot device and its ordering are unchanged.
+        qemu_args+=(-drive "file=${witness_img},format=raw,if=virtio,media=disk")
+        log_info "Disk witness attached (virtio, read-write): ${witness_img}"
     fi
 
     log_info "Launching QEMU (${mode_upper} mode, timeout ${timeout_sec}s)..."
@@ -662,6 +801,22 @@ run_mode() {
             UEFI_BOOT_SECONDS="${elapsed}"
         fi
     fi
+
+    # ---- Host-disk witness verdict (QEMU has exited: --keep-running is refused with it) ----
+    if [[ -n "${witness_img}" ]]; then
+        local witness_result="PASS"
+        if [[ "${witness_ok}" -ne 1 ]] || ! witness_check "${witness_img}" "${mode_upper}"; then
+            witness_result="FAIL"
+        fi
+        if [[ "${mode}" == "bios" ]]; then
+            BIOS_WITNESS="${witness_result}"
+            [[ "${witness_result}" == "FAIL" ]] && BIOS_STATUS="FAIL"
+        else
+            UEFI_WITNESS="${witness_result}"
+            [[ "${witness_result}" == "FAIL" ]] && UEFI_STATUS="FAIL"
+        fi
+    fi
+    return 0
 }
 
 # =========================================================================
@@ -700,11 +855,13 @@ write_summary_json() {
   "timeout_sec": ${TIMEOUT},
   "bios": {
     "status": "${BIOS_STATUS}",
-    "boot_seconds": ${BIOS_BOOT_SECONDS}
+    "boot_seconds": ${BIOS_BOOT_SECONDS},
+    "disk_witness": "${BIOS_WITNESS}"
   },
   "uefi": {
     "status": "${UEFI_STATUS}",
-    "boot_seconds": ${UEFI_BOOT_SECONDS}
+    "boot_seconds": ${UEFI_BOOT_SECONDS},
+    "disk_witness": "${UEFI_WITNESS}"
   }
 }
 JSON
@@ -767,6 +924,9 @@ main() {
     log_info "Artifacts:    ${ARTIFACTS_DIR}"
     if [[ "${ARG_DRY_RUN}" -eq 1 ]]; then
         log_info "Dry run:      YES (no QEMU launched)"
+    fi
+    if [[ "${ARG_DISK_WITNESS}" -eq 1 ]]; then
+        log_info "Disk witness: ON (${DISK_WITNESS_MIB} MiB ext4 on virtio per mode; issue #223)"
     fi
 
     # Detect KVM before preflight logging

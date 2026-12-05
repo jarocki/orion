@@ -105,6 +105,12 @@ fi
 # ---------------------------------------------------------------------------
 # preflight
 # ---------------------------------------------------------------------------
+# Not root, at a terminal: re-run through sudo instead of refusing (DEC-PHASE13-127).
+if [[ $REQUIRE_ROOT -eq 1 && $EUID -ne 0 && -t 0 && -t 2 && "${ORIONX_NO_AUTO_SUDO:-0}" != 1 ]] && command -v sudo >/dev/null 2>&1; then
+    _self=/usr/bin/orionx-freshen-intel; [[ -x "$_self" ]] || _self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+    echo "orionx-freshen-intel needs root; running it with sudo (no password for the allowlisted Orion-X commands)." >&2
+    exec sudo "$_self" "$@"
+fi
 if [[ $REQUIRE_ROOT -eq 1 && $EUID -ne 0 ]]; then
     err "requires root (writes to $CACHE_DIR)."
     err "  For a user-owned cache instead:"
@@ -149,7 +155,9 @@ fi
 # recorded fetch looks like.
 # ---------------------------------------------------------------------------
 log "Transforming the catalog and recording the fetch time"
-ORIONX_LOGQUERY_INTEL_DIR="$CACHE_DIR" python3 - "$tmp" "$CACHE_DIR" "$KEV_URL" "$SCRIPT_DIR" <<'PY'
+# -I: runs as root without a password (DEC-PHASE13-123); `python3 -` would
+# otherwise put the caller's working directory first on sys.path.
+ORIONX_LOGQUERY_INTEL_DIR="$CACHE_DIR" python3 -I - "$tmp" "$CACHE_DIR" "$KEV_URL" "$SCRIPT_DIR" <<'PY'
 import json
 import sys
 from pathlib import Path

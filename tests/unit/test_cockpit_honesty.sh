@@ -14,7 +14,7 @@ echo "[settings_io]"
 if python3 - "$ROOT" <<'PY'
 import os, sys, tempfile, pathlib
 root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root/"scripts"))
-from control_center.helpers import settings_io as S
+from cockpit_tabs.helpers import settings_io as S
 def ck(c, m):
     print(("  ok   " if c else "  FAIL ") + m)
     if not c: raise SystemExit(1)
@@ -42,23 +42,24 @@ echo "[posture verdict: requested until orionx-postured confirms (UX-01)]"
 if python3 - "$ROOT" <<'PY'
 import sys, pathlib
 root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root/"scripts"))
-from control_center.helpers import posture_data as P
+from cockpit_tabs.helpers import posture_data as P
 def ck(c, m):
     print(("  ok   " if c else "  FAIL ") + m)
     if not c: raise SystemExit(1)
 T = 5000.0   # request time
 good = {"ts": T + 2, "tier": "1", "ids_expected": True, "ids_active": True, "rules_usable": True}
 v = P.verdict("1", {}, T, T + 1)
-ck(v["state"] == "pending" and v["text"].startswith("requested Tier 1") and "waiting for orionx-postured" in v["text"], v["text"])
+ck(v["state"] == "pending" and v["text"].startswith("requested Tier 1") and "waiting for the deck to confirm" in v["text"], v["text"])
 ck("set" not in v["text"].lower().split() and "armed" not in v["text"], "the request is never called 'set' or 'armed'")
 v = P.verdict("1", good, T, T + 3)
-ck(v["state"] == "enforced" and v["level"] == "ok" and "enforced by orionx-postured" in v["text"], v["text"])
+ck(v["state"] == "enforced" and v["level"] == "ok" and v["text"].endswith("Tier 1 · Active Monitoring enforced") and "orionx-postured" not in v["text"], v["text"])
 v = P.verdict("1", dict(good, rules_usable=False), T, T + 3)
 ck(v["state"] == "degraded" and "NO IDS RULES" in v["text"], v["text"])
 v = P.verdict("1", dict(good, ids_active=False), T, T + 3)
 ck(v["state"] == "degraded" and "IDS DOWN" in v["text"], v["text"])
 v = P.verdict("2", dict(good, tier="2", deception_armed=False), T, T + 3)
-ck(v["state"] == "degraded" and "deception NOT armed" in v["text"], v["text"])
+# posture_badge says it too since F3 (DEC-PHASE13-092), so the badge wording reaches the drawer
+ck(v["state"] == "degraded" and "deception not armed" in v["text"].lower(), v["text"])
 v = P.verdict("2", dict(good, tier="2", deception_armed=True), T, T + 3)
 ck(v["state"] == "enforced" and "deception armed" in v["text"], v["text"])
 v = P.verdict("2", {}, T, T + 20)
@@ -95,7 +96,7 @@ m = lambda t: 7.0 * len(t)          # a fixed-pitch stand-in for cairo text_exte
 s = L.ellipsize("ET SCAN Nmap SYN scan 10.0.0.5 -> 10.0.0.12 from a very long signature", 140, m)
 ck(m(s) <= 140 and s.endswith("…"), f"ellipsize fits and marks the cut: {s!r}")
 ck(L.ellipsize("short", 140, m) == "short", "short text untouched")
-ck(L.fade_for(0) == 1.0 and L.fade_for(3600) == L.FADE_FLOOR == 0.6, "fade floor 0.6 (was 0.35, ~2.4:1 contrast)")
+ck(L.fade_for(0) == 1.0 and L.fade_for(3600) == L.FADE_FLOOR == 0.85, "fade floor 0.85 (F12: 0.6 was 2.87:1 for DIM text)")
 ck(L.SEVERITY_TAG == {"info": "INFO", "notice": "NOTE", "warning": "WARN", "critical": "CRIT"}, "severity word per row")
 out = ("squelched: sid 2210000 (ET SCAN Potential SSH Scan OUTBOUND) from 192.168.4.57 for 59 min [12ff24ec6d]\n"
        "rules active: 3\nsurvives reboot: NO — no /run/live/persistence directory — this boot has no persistence volume. "
@@ -149,7 +150,10 @@ ck(heal["readable"] and [(p["action"], p["target"], p["count"], p["event_id"]) f
    == [("block_ip", "203.0.113.9", 2, "ab12cd34ef56ab79")], f"healing_actions carries heald's proposals: {heal['proposed']}")
 ck(heal["autonomy"]["block_ip"] == "propose" and heal["autonomy"]["isolate_node"] == "off", "and heald's consent levels")
 t = texts(L.actions_pane(heal, None, now))
-ck(any(x.startswith("SUGGESTED (1): block_ip → 203.0.113.9 ×2") for x in t), f"SUGGESTED row drawn from the snapshot: {t}")
+ck(any(x.startswith("SUGGESTED (1): block all traffic from 203.0.113.9 ×2") for x in t), f"SUGGESTED row drawn from the snapshot, in plain words (DEC-PHASE13-113): {t}")
+_rows = L.actions_pane(heal, None, now)
+ck(any(r["tip"].startswith("block_ip → 203.0.113.9") for r in _rows) and not any("block_ip →" in r["text"] for r in _rows),
+   "the engine id is in the row's tooltip, not its text")
 ck("run: sudo orionx-heal run block_ip --target 203.0.113.9" in t, "with the one command that acts on it")
 src = (root/"scripts/cockpit/cockpit_lib.py").read_text()
 ck("KIND_PROPOSED" not in src and "chain.jsonl" not in src, "the Cockpit never reads the chain itself (DEC-PHASE12-065)")
@@ -157,7 +161,7 @@ ck("KIND_PROPOSED" not in src and "chain.jsonl" not in src, "the Cockpit never r
 # (c) why the pane is empty: one line per reason, never a blank pane.
 base = {"readable": True, "chain_ok": True, "pending": [], "active": [], "proposed": [], "proposed_window": 1800.0}
 t = texts(L.actions_pane(dict(base, autonomy={k: "off" for k in hl.PLAYBOOK_NAMES}), None, now))
-ck("autonomy is OFF for every action class — Workbench → Engine, or: orionx-heal autonomy CLASS propose" in t, f"all-off reason: {t}")
+ck("autonomy is OFF for every action class — Settings (F2) → Engine, or: orionx-heal autonomy CLASS propose" in t, f"all-off reason: {t}")
 hl.write_status(hl.status_snapshot(td/"none.jsonl", now, autonomy=hl.load_autonomy()), status)
 t = texts(L.actions_pane(L.healing_actions(status, now=now), None, now))
 ck(any(x.startswith("autonomy is OFF for every action class") for x in t), "absent autonomy.json reaches the pane as all-off (fail-closed)")
@@ -197,7 +201,7 @@ t = texts(L.actions_pane(dict(base, autonomy={"block_ip": "propose"}), got, now)
 i = t.index("SOURCES (6, last 15 min)")
 ck(t[i + 1].startswith(f"• {want[0]['ip']}  CRIT  {want[0]['events']} ev") and len(t[i + 1:i + 1 + L.SOURCES_MAX]) == 4,
    f"SOURCES header, then one row per source in the feed's order: {t[i + 1]!r}")
-ck("+2 more — the Attack Map (click this panel) lists all" in t, "rows past SOURCES_MAX are counted, not dropped")
+ck("+2 more — the Attack Map ↗ (in this pane's title) lists all" in t, "rows past SOURCES_MAX are counted, not dropped")
 import inspect
 body = inspect.getsource(L.attack_sources)
 ck("_pewpew.build_feed(" in body and "+=" not in body and "sorted(" not in body and "classify_ip" not in body,

@@ -21,6 +21,12 @@ set -euo pipefail
 YARA_DIR="/opt/orionx/yara"
 LOCKFILE="$YARA_DIR/LOCKFILE.json"
 
+# Not root, at a terminal: re-run through sudo instead of refusing (DEC-PHASE13-127).
+if [[ $EUID -ne 0 && -t 0 && -t 2 && "${ORIONX_NO_AUTO_SUDO:-0}" != 1 ]] && command -v sudo >/dev/null 2>&1; then
+    _self=/usr/bin/orionx-freshen-yara; [[ -x "$_self" ]] || _self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+    echo "orionx-freshen-yara needs root; running it with sudo (no password for the allowlisted Orion-X commands)." >&2
+    exec sudo "$_self" "$@"
+fi
 if [[ $EUID -ne 0 ]]; then
     echo "ERROR: orionx-freshen-yara requires root (writes to /opt/orionx/yara/)" >&2
     exit 1
@@ -42,7 +48,9 @@ echo "[orionx-freshen-yara] Updating YARA rulesets to $YARA_DIR"
 
 # Read repo URLs from LOCKFILE via python3 (jq may not be installed on all
 # operator environments; python3 is always present in the Orion-X ISO).
-repos=$(python3 -c "
+# -I: this runs as root without a password (DEC-PHASE13-123); the caller's
+# working directory must not be on sys.path.
+repos=$(python3 -I -c "
 import json, sys
 with open('$LOCKFILE') as f:
     d = json.load(f)

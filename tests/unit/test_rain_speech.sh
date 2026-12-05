@@ -733,14 +733,14 @@ then pass "piper fallback, once-announcement, WAV-derived timeout, probe, voice 
 # --speech-status performs the timed synthesis (the real CLI, stub engines).
 OUT="$(STUB_LOG="$WORK/fb/stub.log" STUB_MKWAV="$WORK/fb/mkwav.py" STUB_MODE=good STUB_SECS=3 \
        ORIONX_VOICE_DIR="$WORK/fb/voices" PATH="$WORK/fb/bin:$PATH" python3 "$RAIN" --speech-status 2>&1)"
-if echo "$OUT" | grep -qE 'synthesis +: piper made 3\.0s of audio in [0-9.]+s'; then
+if grep -qE 'synthesis +: piper made 3\.0s of audio in [0-9.]+s' <<<"$OUT"; then
     pass "--speech-status reports a timed, measured synthesis, not just presence"
 else
     fail "--speech-status timed synthesis" "$(echo "$OUT" | grep -i 'synthesis\|engine' | head -3)"
 fi
 OUT="$(STUB_LOG="$WORK/fb/stub.log" STUB_MKWAV="$WORK/fb/mkwav.py" STUB_MODE=fail \
        ORIONX_VOICE_DIR="$WORK/fb/voices" PATH="$WORK/fb/bin:$PATH" python3 "$RAIN" --speech-status 2>&1)"
-if echo "$OUT" | grep -q 'synthesis     : FAILED' && echo "$OUT" | grep -q 'install-piper-voice.sh --force'; then
+if grep -q 'synthesis     : FAILED' <<<"$OUT" && grep -q 'install-piper-voice.sh --force' <<<"$OUT"; then
     pass "--speech-status names a failing piper and the repair"
 else
     fail "--speech-status failing piper" "$(echo "$OUT" | grep -i 'synthesis' | head -3)"
@@ -932,7 +932,7 @@ T96="$WORK/fb/cli-timing.json"; rm -f "$T96"
 OUT="$(STUB_LOG="$WORK/fb/stub.log" STUB_MKWAV="$WORK/fb/mkwav.py" STUB_MODE=good STUB_SECS=4 ORIONX_SPEECH_STATE="$T96" \
        ORIONX_VOICE_DIR="$WORK/fb/voices" PATH="$WORK/fb/bin:$PATH" python3 "$RAIN" --speech-test --all-engines 2>&1)"; RC=$?
 RE_FULL='^SPEECH_TIMING engine=piper voice=en_US-lessac-medium chars=[0-9]+ synth_s=[0-9]+\.[0-9]{2} audio_s=4\.00 ok=true line=full played=true$'
-if [[ $RC -eq 0 ]] && echo "$OUT" | grep -qE "$RE_FULL"; then
+if [[ $RC -eq 0 ]] && grep -qE "$RE_FULL" <<<"$OUT"; then
     pass "--speech-test prints the played narration's SPEECH_TIMING in the fixed format"
 else
     fail "--speech-test SPEECH_TIMING" "rc=$RC $(echo "$OUT" | grep SPEECH_TIMING | head -2)"
@@ -944,12 +944,12 @@ if [[ "$(echo "$OUT" | grep -cE '^SPEECH_TIMING engine=piper .* line=short playe
 else
     fail "--all-engines lines" "$(echo "$OUT" | grep SPEECH_TIMING)"
 fi
-if echo "$OUT" | grep -qE '^SPEECH_TIMING engine=piper .* chars=9 synth_s=.* line=short'; then
+if grep -qE '^SPEECH_TIMING engine=piper .* chars=9 synth_s=.* line=short' <<<"$OUT"; then
     pass "the short line really is short (9 chars: the fixed per-utterance cost)"
 else
     fail "short probe line" "$(echo "$OUT" | grep 'line=short')"
 fi
-if echo "$OUT" | grep -qx 'PIPER_VOICES present=en_US-lessac-medium active=en_US-lessac-medium medium=yes low=no'; then
+if grep -qx 'PIPER_VOICES present=en_US-lessac-medium active=en_US-lessac-medium medium=yes low=no' <<<"$OUT"; then
     pass "--speech-test lists the piper voices present (medium / low) for the step-3 decision"
 else
     fail "PIPER_VOICES line" "$(echo "$OUT" | grep PIPER_VOICES)"
@@ -964,17 +964,17 @@ OUT="$(STUB_LOG="$WORK/fb/stub.log" STUB_MKWAV="$WORK/fb/mkwav.py" STUB_MODE=goo
        ORIONX_VOICE_DIR="$WORK/fb/voices" PATH="$WORK/fb/bin:$PATH" python3 "$RAIN" --speech-status 2>&1)"
 if echo "$OUT" | grep -qE '^  synth history : 4 samples \(1 probe, 3 test\)' \
    && echo "$OUT" | grep -qE '^  piper         : last synth [0-9]+\.[0-9]{2}s, median [0-9]+\.[0-9]{2}s over 3 ok samples  voice en_US-lessac-medium$' \
-   && echo "$OUT" | grep -qE '^  espeak-ng     : last synth [0-9]+\.[0-9]{2}s, median [0-9]+\.[0-9]{2}s over 1 ok sample$'; then
+   && grep -qE '^  espeak-ng     : last synth [0-9]+\.[0-9]{2}s, median [0-9]+\.[0-9]{2}s over 1 ok sample$' <<<"$OUT"; then
     pass "--speech-status reports last/median synth time, sample count and engine (its own probe included)"
 else
     fail "--speech-status timing lines" "$(echo "$OUT" | grep -E 'synth history|piper  |espeak-ng  ')"
 fi
-if echo "$OUT" | grep -qE '^  verdict       : OK -- piper median [0-9]+\.[0-9]{2}s is inside TTS_TIMEOUT 15\.0s and inside SPEECH_MAX_AGE_SECONDS 20\.0s \(model budget 6\.0s \+ synth = [0-9]+\.[0-9]{2}s of the 20\.0s shelf life\)$'; then
+if grep -qE '^  verdict       : OK -- piper median [0-9]+\.[0-9]{2}s is inside TTS_TIMEOUT 15\.0s and inside SPEECH_MAX_AGE_SECONDS 20\.0s \(model budget 6\.0s \+ synth = [0-9]+\.[0-9]{2}s of the 20\.0s shelf life\)$' <<<"$OUT"; then
     pass "--speech-status states the verdict against TTS_TIMEOUT and SPEECH_MAX_AGE_SECONDS, with the numbers"
 else
     fail "--speech-status verdict" "$(echo "$OUT" | grep verdict)"
 fi
-if echo "$OUT" | grep -qE '^  stale drops   : 0  \(narrations older than 20s are dropped, never spoken\)$'; then
+if grep -qE '^  stale drops   : 0  \(narrations older than 20s are dropped, never spoken\)$' <<<"$OUT"; then
     pass "--speech-status reports the stale-drop count"
 else
     fail "--speech-status stale drops" "$(echo "$OUT" | grep 'stale')"
@@ -993,7 +993,7 @@ for ts in (1900.0, 1950.0):
 PY
 OUT="$(STUB_LOG="$WORK/fb/stub.log" STUB_MKWAV="$WORK/fb/mkwav.py" STUB_MODE=good STUB_SECS=3 ORIONX_SPEECH_STATE="$T96" \
        ORIONX_VOICE_DIR="$WORK/fb/voices" PATH="$WORK/fb/bin:$PATH" python3 "$RAIN" --speech-status 2>&1)"
-if echo "$OUT" | grep -qE '^  stale drops   : 2 \(oldest 100\.0s at dequeue; last: 100\.0s, 50\.0s\)'; then
+if grep -qE '^  stale drops   : 2 \(oldest 100\.0s at dequeue; last: 100\.0s, 50\.0s\)' <<<"$OUT"; then
     pass "stale drops made by the daemon's Narrator show in --speech-status with their ages"
 else
     fail "--speech-status stale drops with ages" "$(echo "$OUT" | grep 'stale')"
@@ -1002,7 +1002,7 @@ fi
 OUT="$(STUB_LOG="$WORK/fb/stub.log" STUB_MKWAV="$WORK/fb/mkwav.py" STUB_MODE=fail ORIONX_SPEECH_STATE="$T96" \
        ORIONX_VOICE_DIR="$WORK/fb/voices" PATH="$WORK/fb/bin:$PATH" python3 "$RAIN" --speech-test 2>&1)"
 if echo "$OUT" | grep -qE '^SPEECH_TIMING engine=piper voice=en_US-lessac-medium chars=[0-9]+ synth_s=[0-9.]+ audio_s=- ok=false line=full played=true reason="piper exited 3' \
-   && echo "$OUT" | grep -qE '^SPEECH_TIMING engine=espeak-ng .* ok=true line=full played=true$'; then
+   && grep -qE '^SPEECH_TIMING engine=espeak-ng .* ok=true line=full played=true$' <<<"$OUT"; then
     pass "--speech-test with a failing piper prints BOTH measurements (the failure with its reason)"
 else
     fail "--speech-test failing piper" "$(echo "$OUT" | grep SPEECH_TIMING)"
@@ -1102,28 +1102,28 @@ run_verify() {
 }
 
 OUT="$(run_verify good)"; RC=$?
-if [[ $RC -eq 0 ]] && echo "$OUT" | grep -q 'verified: 20004 bytes'; then
+if [[ $RC -eq 0 ]] && grep -q 'verified: 20004 bytes' <<<"$OUT"; then
     pass "a working voice VERIFIES, and the proof is the byte count"
 else
     fail "a working voice verifies" "rc=$RC $OUT"
 fi
 
 OUT="$(run_verify tiny)"; RC=$?
-if [[ $RC -ne 0 ]] && echo "$OUT" | grep -q 'not real speech'; then
+if [[ $RC -ne 0 ]] && grep -q 'not real speech' <<<"$OUT"; then
     pass "a 4-byte 'WAV' is REJECTED (exit 0 from piper is not proof)"
 else
     fail "a 4-byte WAV is rejected" "rc=$RC $OUT"
 fi
 
 OUT="$(run_verify nowav)"; RC=$?
-if [[ $RC -ne 0 ]] && echo "$OUT" | grep -q 'not a RIFF WAV'; then
+if [[ $RC -ne 0 ]] && grep -q 'not a RIFF WAV' <<<"$OUT"; then
     pass "20 kB of non-audio is REJECTED (size alone is not proof)"
 else
     fail "non-RIFF output is rejected" "rc=$RC $OUT"
 fi
 
 OUT="$(run_verify fail)"; RC=$?
-if [[ $RC -ne 0 ]] && echo "$OUT" | grep -q 'failed to synthesise'; then
+if [[ $RC -ne 0 ]] && grep -q 'failed to synthesise' <<<"$OUT"; then
     pass "a piper that errors is REJECTED with a named diagnosis command"
 else
     fail "a failing piper is rejected" "rc=$RC $OUT"
@@ -1131,7 +1131,7 @@ fi
 
 OUT="$(STUB_MODE=good PATH="$WORK/bin:$PATH" ORIONX_VOICE_DIR="$WORK/empty" \
     ORIONX_INSTALLER_LIB="$ILIB" bash "$INSTALLER" --verify-only 2>&1)"; RC=$?
-if [[ $RC -ne 0 ]] && echo "$OUT" | grep -q 'no voice model'; then
+if [[ $RC -ne 0 ]] && grep -q 'no voice model' <<<"$OUT"; then
     pass "a missing voice model is REJECTED, not reported as working"
 else
     fail "a missing voice model is rejected" "rc=$RC $OUT"
@@ -1166,7 +1166,7 @@ fi
 section "WIRING — owned by another file, cannot be fixed from scripts/rain/"
 PENDING=0
 pending() { PENDING=$((PENDING+1)); printf "  ${RED}WIRING PENDING${NC}: %s — %s\n" "$1" "$2"; }
-CC_DRAWER="$REPO_ROOT/scripts/control_center/settings_drawer.py"
+CC_DRAWER="$REPO_ROOT/scripts/cockpit_tabs/settings_drawer.py"
 # The Cockpit's R.A.I.N. controls (the settings drawer since #95) must save
 # rain.json as a MERGE over rain_lib.load_config(), so keys they do not own
 # survive, and must own "speech" themselves (DEC-PHASE12-046). A fresh dict
@@ -1184,7 +1184,7 @@ CCPY
         pass "the settings drawer merges over rain_lib.load_config() and owns the speech key"
     else
         pending "the settings drawer clobbers rain.json keys it does not know" \
-"scripts/control_center/settings_drawer.py:_rain_cfg_from_widgets() must start from rain_lib.load_config() \
+"scripts/cockpit_tabs/settings_drawer.py:_rain_cfg_from_widgets() must start from rain_lib.load_config() \
 and set \"speech\" from its toggle (DEC-PHASE12-046). rain.json's authority is scripts/rain/rain_lib.py."
     fi
 else

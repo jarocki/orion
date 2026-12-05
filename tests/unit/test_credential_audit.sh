@@ -156,7 +156,7 @@ else
     fail "'--help' exits 0" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -qi 'usage'; then
+if grep -qi 'usage' <<<"$output"; then
     pass "'--help' shows usage information"
 else
     fail "'--help' shows usage information" "Output did not contain usage"
@@ -178,13 +178,13 @@ else
     fail "Audit exits 0 on clean project" "Exit code: $scan_rc, Output: $scan_output"
 fi
 
-if echo "$scan_output" | grep -q 'Credential Audit'; then
+if grep -q 'Credential Audit' <<<"$scan_output"; then
     pass "Output includes audit header"
 else
     fail "Output includes audit header" "Missing header in output"
 fi
 
-if echo "$scan_output" | grep -q '0 findings'; then
+if grep -q '0 findings' <<<"$scan_output"; then
     pass "Reports 0 findings"
 else
     fail "Reports 0 findings" "Output: $scan_output"
@@ -197,7 +197,7 @@ section "Exclusions: Test Files"
 
 # The audit script should exclude the tests/ directory.
 # Verify by checking that no test file paths appear as FINDING lines.
-if echo "$scan_output" | grep -q 'FINDING.*tests/'; then
+if grep -q 'FINDING.*tests/' <<<"$scan_output"; then
     fail "Test files are excluded from findings" "Found a FINDING referencing tests/"
 else
     pass "Test files are excluded from findings"
@@ -210,14 +210,14 @@ section "Exclusions: Template Placeholders"
 
 # docker/matrix/homeserver.yaml has ORIONX_REGISTRATION_SECRET etc.
 # These are template placeholders, not hardcoded credentials.
-if echo "$scan_output" | grep -q 'FINDING.*homeserver.yaml'; then
+if grep -q 'FINDING.*homeserver.yaml' <<<"$scan_output"; then
     fail "Template placeholders (ORIONX_*) are excluded" "Found FINDING for homeserver.yaml"
 else
     pass "Template placeholders (ORIONX_*) are excluded"
 fi
 
 # docker-compose.matrix-test.yml has labeled test secrets — should not be flagged
-if echo "$scan_output" | grep -q 'FINDING.*docker-compose.matrix-test.yml'; then
+if grep -q 'FINDING.*docker-compose.matrix-test.yml' <<<"$scan_output"; then
     fail "Labeled docker test secrets are excluded" "Found FINDING for docker-compose.matrix-test.yml"
 else
     pass "Labeled docker test secrets are excluded"
@@ -228,7 +228,7 @@ fi
 # ===========================================================================
 section "Exclusions: Self-Exclusion"
 
-if echo "$scan_output" | grep -q 'FINDING.*audit-credentials.sh'; then
+if grep -q 'FINDING.*audit-credentials.sh' <<<"$scan_output"; then
     fail "Audit script excludes itself from findings" "Found FINDING for audit-credentials.sh"
 else
     pass "Audit script excludes itself from findings"
@@ -269,7 +269,7 @@ set -e
 
 if [[ $rc1 -eq 0 ]] && echo "$r1" | grep -qi 'usage' \
    && [[ $rc2 -eq 0 ]] \
-   && echo "$r2" | grep -q '0 findings'; then
+   && grep -q '0 findings' <<<"$r2"; then
     pass "CI security gate: help + full scan passes cleanly"
 else
     fail "CI security gate sequence" "rc1=$rc1 rc2=$rc2"
@@ -317,14 +317,14 @@ set +e
 selfcheck_output=$(bash "$AUDIT_SCRIPT" 2>&1)
 set -e
 
-if echo "$selfcheck_output" | grep -q 'FINDING.*zz-audit-selfcheck-pos'; then
+if grep -q 'FINDING.*zz-audit-selfcheck-pos' <<<"$selfcheck_output"; then
     pass "Detects a planted hardcoded credential (no false negatives)"
 else
     fail "Detects a planted hardcoded credential (no false negatives)" \
          "A literal password/api_key in $POS_FIXTURE was NOT reported — the patterns match nothing, so '0 findings' proves nothing"
 fi
 
-if echo "$selfcheck_output" | grep -q 'FINDING.*zz-audit-selfcheck-neg'; then
+if grep -q 'FINDING.*zz-audit-selfcheck-neg' <<<"$selfcheck_output"; then
     fail "Keyword arguments are not reported as credentials (no false positives)" \
          "password=True / api_key=api_key were flagged — the pattern matches any '=', not a literal value"
 else

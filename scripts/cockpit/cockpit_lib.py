@@ -40,15 +40,84 @@ from pathlib import Path
 from typing import Any
 
 # ---------------------------------------------------------------------------
-# Palette (RGB floats for Cairo) — Phoenix identity
+# Palette — Phoenix identity. THE palette of every Cockpit surface.
+#
+# @decision DEC-PHASE13-094
+# @category UX
+# @title One palette and one state vocabulary: cockpit_lib.HEX and STATE_WORDS
+# @status accepted
+# @date 2026-11-29
+# @rationale UI/UX review F10: LIVE drew with these RGB floats while the GTK
+#   tabs each carried their own hex strings ("#ffb300" amber on Awareness,
+#   "#ffb330" on Orion Tools, "#ff6a4a" vs "#ff5c40" red, "#9aa0a6" vs
+#   "#8c99a8" grey), and the same state had different words (ONLINE, RUNNING,
+#   ACTIVE; DOWN for a crash and for a mesh nobody joined). HEX below is the
+#   one table: the Cairo floats are derived from it, GTK markup uses it
+#   directly. STATE_WORDS gives every running thing and every installable
+#   thing its word and colour from one place; a grey word (dim) is always
+#   drawn with the OFF LED, so "stopped on purpose" looks the same on every
+#   tab. The tier's wording has one source too (TIER_NAMES below).
 # ---------------------------------------------------------------------------
-EMBER = (1.00, 0.42, 0.07)      # #FF6A13
+HEX = {
+    "ember": "#ff6a13",
+    "cyan": "#33d9ff",
+    "green": "#34ff9e",
+    "amber": "#ffb330",
+    "red": "#ff5c40",
+    "dim": "#8c99a8",      # secondary text, and the word of a state that is off on purpose
+    "off": "#3a4552",      # an LED that is off; never a word (2.0:1 on the page, F12)
+    "text": "#d9d9d9",
+}
+
+
+def _rgb(hexcol: str) -> tuple[float, float, float]:
+    return tuple(int(hexcol[i:i + 2], 16) / 255.0 for i in (1, 3, 5))  # type: ignore[return-value]
+
+
+EMBER = _rgb(HEX["ember"])
 EMBER_DIM = (0.78, 0.30, 0.09)
-CYAN = (0.20, 0.85, 1.00)
-GREEN = (0.20, 1.00, 0.62)      # #34ff9e
-AMBER = (1.00, 0.70, 0.19)
-RED = (1.00, 0.36, 0.25)
-DIM = (0.55, 0.60, 0.66)
+CYAN = _rgb(HEX["cyan"])
+GREEN = _rgb(HEX["green"])
+AMBER = _rgb(HEX["amber"])
+RED = _rgb(HEX["red"])
+DIM = _rgb(HEX["dim"])
+OFF = _rgb(HEX["off"])
+TEXT = _rgb(HEX["text"])
+RGB = {name: _rgb(h) for name, h in HEX.items()}
+
+# (word, colour name) for every state a Cockpit surface draws. "service" is
+# anything that runs (a unit, a sensor, a daemon, the mesh); "install" is an
+# optional tool. A dim word goes with the OFF LED (led_colour).
+STATE_WORDS: dict[str, dict[str, tuple[str, str]]] = {
+    "service": {
+        "running": ("RUNNING", "green"),
+        "starting": ("STARTING…", "amber"),
+        "stopped": ("STOPPED", "dim"),         # stopped on purpose: not an alarm (DEC-PHASE13-075)
+        "not_joined": ("NOT JOINED", "dim"),   # a mesh nobody joined is not a fault (F9)
+        "down": ("DOWN", "red"),               # must run and does not (firewall, R.A.I.N.)
+        "failed": ("FAILED", "red"),
+        "unknown": ("UNKNOWN", "amber"),
+    },
+    "install": {
+        "installed": ("INSTALLED", "green"),
+        "not_installed": ("NOT INSTALLED", "dim"),
+        "installing": ("INSTALLING {n}/{m}", "amber"),
+        "failed": ("FAILED", "red"),
+    },
+}
+
+
+def state_look(kind: str, state: str, **fmt: Any) -> tuple[str, str]:
+    """(word, colour name) for a state; an unknown state is UNKNOWN amber, never green."""
+    word, colour = STATE_WORDS.get(kind, {}).get(state, ("UNKNOWN", "amber"))
+    return (word.format(**fmt) if fmt else word), colour
+
+
+def led_colour(colour: str) -> str:
+    """The LED colour that goes with a word colour: a dim (off-on-purpose) word has the OFF LED."""
+    return "off" if colour == "dim" else colour
+
+
 BG_TOP = (0.06, 0.07, 0.09)
 BG_BOTTOM = (0.02, 0.02, 0.03)
 GRID = (0.12, 0.16, 0.22)
@@ -124,6 +193,9 @@ class EventTail:
         self._fh = None
         self._inode = -1
         self._pos = 0
+        # Events ever appended (F1): the paused stream counts what arrived
+        # since it froze. The deque drops old events; this never goes down.
+        self.seq = 0
         # @decision DEC-PHASE12-066
         # @title A bus line read before its writer finished is completed, not dropped
         # @status accepted
@@ -160,9 +232,14 @@ class EventTail:
         for ln in tail:
             ev = parse_event(ln)
             if ev:
-                self.events.append(ev)
+                self.push(ev)
         self._pos = fh.tell()
         return True
+
+    def push(self, ev: dict[str, Any]) -> None:
+        """Append one event (the bus reader, and --demo)."""
+        self.events.append(ev)
+        self.seq += 1
 
     def poll(self) -> list[dict[str, Any]]:
         """Return events appended since the last poll (possibly empty)."""
@@ -194,7 +271,7 @@ class EventTail:
                 ev = parse_event(line)
                 if ev:
                     new.append(ev)
-                    self.events.append(ev)
+                    self.push(ev)
             self._pos = self._fh.tell()
         except OSError:
             pass
@@ -262,6 +339,257 @@ def pressure_color(p: float) -> tuple[float, float, float]:
     if p < 60:
         return AMBER
     return RED
+
+
+def is_self_status(ev: dict[str, Any]) -> bool:
+    """The deck describing itself (SELF_STATUS_CATEGORIES), not something happening to it."""
+    return ev.get("category") in SELF_STATUS_CATEGORIES
+
+
+# @decision DEC-PHASE13-091
+# @category COCKPIT
+# @title Only a threat flashes the deck; the deck's own warnings pulse the verdict pill once
+# @status accepted
+# @date 2026-11-29
+# @rationale UI/UX review F2: the full-screen red flash fired for ANY warning
+#   or critical, so a CPU crossing amber, Zeek reporting on itself, the
+#   settings drawer's own "posture change requested" and orionx-postured's
+#   "Tier 2 deception ARMED" (published as `deception`, the category real
+#   decoy hits use, so it also counted toward THREAT PRESSURE) all looked like
+#   an intrusion. The operator's own action set off the alarm. Now the flash
+#   follows the same rule as pressure(): a self-status category or the deck's
+#   own traffic (origin=self) never flashes; a self-status warning gives the
+#   header's verdict pill one amber pulse instead. orionx-postured publishes
+#   arming, disarming and the decoy firewall-opening failure as `posture`;
+#   `deception` is kept for decoy and canary hits. R.A.I.N. is unchanged: it
+#   still sounds warning+ of every category (rain_lib.default_config), so the
+#   ARMED notice still plays a warning tone.
+def flash_kind(ev: dict[str, Any]) -> str:
+    """'flash' (threat, warning+), 'pulse' (the deck's own warning+), or '' (quiet)."""
+    if ev.get("severity") not in ("warning", "critical"):
+        return ""
+    if is_self_status(ev) or (ev.get("detail") or {}).get("origin") == "self":
+        return "pulse"
+    return "flash"
+
+
+# ---------------------------------------------------------------------------
+# EVENT STREAM rows, filter and pause (UI/UX review F1, F13)
+#
+# @decision DEC-PHASE13-090
+# @category COCKPIT
+# @title The selected event is an event, not a row number; a selected,
+#   opened or scrolled stream holds still
+# @status accepted
+# @date 2026-11-29
+# @rationale UI/UX review F1: the selection was an index into the rows as
+#   last drawn, which were rebuilt newest-first every frame. Each new event
+#   shifted every row down one, so the drill-down changed under the analyst
+#   and s/t squelched or tuned an event they had never read. StreamView keeps
+#   the selection as a stable key (event_key) and, while a row is selected,
+#   the detail is open or the stream is scrolled back, freezes the rows on
+#   the events that were on screen; the title says "PAUSED · N new — Home
+#   resumes". Detail, squelch and tune all read StreamView.selected().
+#
+# @decision DEC-PHASE13-095
+# @category COCKPIT
+# @title EVENT STREAM folds repeats into one row ×N, tags the deck's own
+#   status SYS, and `f` shows threats only
+# @status accepted
+# @date 2026-11-29
+# @rationale UI/UX review F13: on an idle deck the stream was the deck
+#   talking to itself (four identical "Zeek ingest ACTIVE" rows), and the
+#   title spent its room on the bus path. stream_rows() merges events with the
+#   same severity, source, category and message within STREAM_MERGE_S of the group's
+#   newest one into one row with a count; a self-status row is tagged SYS and
+#   drawn dim; `f` hides SYS rows and the title counts what is hidden.
+STREAM_MERGE_S = 900.0
+
+
+def event_key(ev: dict[str, Any]) -> tuple:
+    """A stable identity for one bus event: its id when it has one."""
+    if ev.get("id"):
+        return ("id", ev["id"])
+    return ("ev", ev.get("ts"), ev.get("source"), ev.get("category"), ev.get("message"))
+
+
+def stream_rows(events, threats_only: bool = False, merge_s: float = STREAM_MERGE_S) -> list[dict[str, Any]]:
+    """EVENT STREAM rows, newest first: [{'ev', 'count', 'oldest_ts', 'sys', 'key'}].
+
+    `ev` is the newest event of its group. Grouping depends only on the
+    events, never on the clock, so a frozen snapshot always gives the same
+    rows. With threats_only, self-status rows are left out.
+    """
+    rows: list[dict[str, Any]] = []
+    open_groups: dict[tuple, dict[str, Any]] = {}
+    for ev in reversed(list(events)):                 # newest first
+        sys_row = is_self_status(ev)
+        if threats_only and sys_row:
+            continue
+        # Severity is part of the identity: a repeat that escalates is a new row.
+        gk = (ev.get("severity"), ev.get("source"), ev.get("category"), ev.get("message"))
+        g = open_groups.get(gk)
+        ts = float(ev.get("ts") or 0.0)
+        if g is not None and float(g["ev"].get("ts") or 0.0) - ts <= merge_s:
+            g["count"] += 1
+            g["oldest_ts"] = ts
+            continue
+        g = {"ev": ev, "count": 1, "oldest_ts": ts, "sys": sys_row, "key": event_key(ev)}
+        open_groups[gk] = g
+        rows.append(g)
+    return rows
+
+
+def hidden_count(events) -> int:
+    """Self-status events the threats-only filter hides."""
+    return sum(1 for ev in events if is_self_status(ev))
+
+
+class StreamView:
+    """What EVENT STREAM shows, and what the operator has selected. Pure.
+
+    The renderer calls rows() once per frame with the live buffer; keys and
+    clicks call select()/move()/resume(). While paused() the rows come from
+    the events that were on screen when the pause began, so nothing moves
+    under a selected row, an open detail or a scrolled-back stream.
+    """
+
+    def __init__(self) -> None:
+        self.threats_only = False
+        self.scroll = 0                 # rows back from the newest (0 = live)
+        self.drill = False              # detail overlay open
+        self.sel_key: tuple | None = None
+        self.visible = 0                # rows that fit, as last drawn
+        self._last: tuple[list, int] = ([], 0)        # events + seq of the last live frame
+        self._frozen: tuple[list, int] | None = None
+        self._rows: list[dict[str, Any]] = []
+
+    def paused(self) -> bool:
+        return self.sel_key is not None or self.drill or self.scroll > 0
+
+    def rows(self, events, seq: int) -> list[dict[str, Any]]:
+        """The rows to draw this frame (all of them; the caller windows by scroll)."""
+        if self.paused():
+            if self._frozen is None:
+                self._frozen = self._last
+            evs = self._frozen[0]
+        else:
+            self._frozen = None
+            evs = list(events)
+            self._last = (evs, seq)
+        self._rows = stream_rows(evs, self.threats_only)
+        if self.sel_key is not None and self.index() is None:
+            self.sel_key, self.drill = None, False     # its row left (filter): nothing selected
+        maxoff = max(0, len(self._rows) - max(1, self.visible))
+        self.scroll = max(0, min(self.scroll, maxoff))
+        return self._rows
+
+    def new_since_pause(self, seq: int) -> int:
+        return max(0, seq - self._frozen[1]) if self._frozen is not None else 0
+
+    def events_shown(self) -> list:
+        return self._frozen[0] if self._frozen is not None else self._last[0]
+
+    def index(self) -> int | None:
+        for i, r in enumerate(self._rows):
+            if r["key"] == self.sel_key:
+                return i
+        return None
+
+    def selected(self) -> dict[str, Any] | None:
+        i = self.index()
+        return self._rows[i] if i is not None else None
+
+    def freeze(self) -> None:
+        """Pause on what is on screen now (before a selection changes the rows' source)."""
+        if self._frozen is None:
+            self._frozen = self._last
+            self._rows = stream_rows(self._frozen[0], self.threats_only)
+
+    def select_row(self, i: int) -> bool:
+        """Select row i of the rows as last drawn (a click on the i-th visible row is scroll + i)."""
+        self.freeze()
+        if not 0 <= i < len(self._rows):
+            return False
+        self.sel_key = self._rows[i]["key"]
+        return True
+
+    def move(self, step: int) -> bool:
+        """Up (-1) / Down (+1): the next row, keeping it on screen."""
+        self.freeze()
+        if not self._rows:
+            return False
+        i = self.index()
+        i = min(self.scroll, len(self._rows) - 1) if i is None else (i + step) % len(self._rows)
+        self.sel_key = self._rows[i]["key"]
+        vis = max(1, self.visible)
+        if i < self.scroll:
+            self.scroll = i
+        elif i >= self.scroll + vis:
+            self.scroll = i - vis + 1
+        return True
+
+    def toggle_threats_only(self) -> None:
+        self.threats_only = not self.threats_only
+        src = self._frozen[0] if self._frozen is not None else self._last[0]
+        self._rows = stream_rows(src, self.threats_only)
+        if self.sel_key is not None and self.index() is None:
+            self.sel_key, self.drill = None, False
+
+    def resume(self) -> None:
+        """Home: back to live — nothing selected, detail closed, scrolled to the newest."""
+        self.sel_key, self.drill, self.scroll, self._frozen = None, False, 0, None
+
+
+def stream_title(view: StreamView, seq: int) -> tuple[str, str]:
+    """EVENT STREAM's title after its name: (what is shown and hidden, the pause notice or '')."""
+    evs = view.events_shown()
+    hid = hidden_count(evs)
+    if view.threats_only:
+        counts = f"threats only · {hid} self-status hidden (f: show all)"
+    else:
+        counts = f"{len(evs)} events · {hid} SYS (f: threats only)"
+    paused = f"PAUSED · {view.new_since_pause(seq)} new — Home resumes" if view.paused() else ""
+    return counts, paused
+
+
+def led_state(name: str, value: Any) -> str:
+    """STATE_WORDS['service'] key for a SYSTEMS LED value (True, False, None, "stopped", "not_joined").
+
+    False is FAILED for Nebula (systemd said failed, DEC-PHASE13-075) and DOWN
+    for what must always run (the firewall, R.A.I.N.)."""
+    if value is True:
+        return "running"
+    if value in ("stopped", "not_joined"):
+        return str(value)
+    if value is None:
+        return "unknown"
+    return "failed" if name == "NEBULA" else "down"
+
+
+VERDICT_MIN_W = 300.0     # F11: the verdict pill is never narrower than this
+
+
+def shortcuts(n_tabs: int) -> list[tuple[str, str]]:
+    """Every Cockpit key, in the order the `?` overlay lists them (F20)."""
+    return [
+        ("?  or  F1", "this list"),
+        ("F2", "Settings drawer (threat posture, R.A.I.N., engine); Esc closes it"),
+        ("F3", "Attack Map (browser)"),
+        ("F4", "Workbench (browser)"),
+        ("F11", "fullscreen on / off"),
+        (f"Alt+1 … Alt+{n_tabs}", "jump to a tab; Ctrl+PgUp/PgDn also switch"),
+        ("Ctrl+Q", "quit the Cockpit (a stray q or Esc never does)"),
+        ("Up / Down", "select an event (the stream pauses)"),
+        ("Enter", "open the selected event's detail"),
+        ("s / t", "in the detail: squelch 1 h / tune off for good"),
+        ("PgUp / PgDn", "scroll the stream (in the detail: page)"),
+        ("Home", "resume the live stream"),
+        ("Esc", "close the detail, then deselect"),
+        ("f", "threats only / everything"),
+        ("a", "approve the waiting action (asks first)"),
+        ("Tab", "next waiting action"),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -362,6 +690,42 @@ def service_active(unit: str) -> bool:
         return False
 
 
+def service_state(unit: str) -> str:
+    """`systemctl is-active` verbatim: active, inactive, failed, activating, …;
+    "unknown" when it cannot be asked.
+
+    inactive after a clean stop and failed after a crash are different facts:
+    `nebula stop` (DEC-PHASE13-070) leaves nebula-runtime inactive, and a
+    service the operator stopped on purpose is not an alarm (DEC-PHASE13-075).
+    """
+    if shutil.which("systemctl") is None:
+        return "unknown"
+    try:
+        out = subprocess.run(["systemctl", "is-active", unit],
+                             capture_output=True, text=True, timeout=3, check=False)
+        return out.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def stopped_or_up(state: str):
+    """SYSTEMS LED value: True up, "stopped" deliberately stopped, False down/failed.
+
+    @decision DEC-PHASE13-075
+    @title A service stopped on purpose is shown STOPPED, not DOWN
+    @status accepted
+    @rationale With `nebula stop` and the Orion Tools start/stop switches
+      (DEC-PHASE13-070/073), stopping Nebula is an operator action. LIVE and
+      Awareness drew it red "DOWN", the same as a crash, which teaches the
+      operator to ignore red. systemd already tells the two apart: a clean
+      stop leaves the unit "inactive", a crash leaves it "failed". Only
+      "failed" (or anything else unexpected) is red.
+    """
+    if state == "active":
+        return True
+    return "stopped" if state == "inactive" else False
+
+
 def process_running(name: str) -> bool:
     """True if a process whose cmdline contains `name` exists (pgrep -f)."""
     if shutil.which("pgrep") is None:
@@ -382,7 +746,14 @@ def posture_tier(path: Path = POSTURE_FILE) -> str:
         return "0"
 
 
-POSTURE_LABEL = {"0": "TIER 0 · PASSIVE", "1": "TIER 1 · ACTIVE", "2": "TIER 2 · DECEPTION"}
+# The tier's words, once (F10). TIER_LABEL is the long form the settings
+# drawer, its toasts and the sensor tiles use (posture_data.TIER_LABEL is this
+# dict); POSTURE_LABEL is the header pill's short form. orionx-postured runs as
+# root without this module and keeps a literal copy, held equal by
+# tests/unit/test_cockpit_ux_review.py.
+TIER_NAMES = {"0": ("Passive", ""), "1": ("Active", " Monitoring"), "2": ("Deception", "")}
+TIER_LABEL = {t: f"Tier {t} · {w}{rest}" for t, (w, rest) in TIER_NAMES.items()}
+POSTURE_LABEL = {t: f"TIER {t} · {w.upper()}" for t, (w, _rest) in TIER_NAMES.items()}
 
 
 def posture_status(path: Path = POSTURE_STATUS_FILE) -> dict[str, Any]:
@@ -400,7 +771,8 @@ def posture_badge(tier: str, status: dict[str, Any] | None = None) -> tuple[str,
     'blind' is the honest answer for a tier that promises IDS coverage while
     Suricata has no threat rules: the badge must not read like everything is
     fine when nothing can be detected. 'warn' means the daemon that enforces
-    the tier is not reporting at all, so the badge is a wish, not a fact.
+    the tier is not reporting at all, so the badge is a wish, not a fact, or
+    (F3) Tier 2 is enforced without its decoys armed.
     """
     label = POSTURE_LABEL.get(tier, POSTURE_LABEL["0"])
     status = status or {}
@@ -410,9 +782,101 @@ def posture_badge(tier: str, status: dict[str, Any] | None = None) -> tuple[str,
         return label + "  ⚠ UNENFORCED", "warn"
     if status.get("ids_expected") and not status.get("rules_usable", False):
         return label + "  ⚠ NO IDS RULES", "blind"
+    # DEC-PHASE13-110: while the daemon is applying the tier (its loop is
+    # blocked in a start) or systemd says the engine is activating, the IDS
+    # is STARTING, not DOWN; 'pending' is amber, never BLIND.
     if status.get("ids_expected") and not status.get("ids_active", False):
+        if ids_starting(status):
+            return label + "  … IDS STARTING", "pending"
         return label + "  ⚠ IDS DOWN", "warn"
+    if tier == "2" and not status.get("deception_armed", False):
+        if status.get("applying"):
+            return label + "  … ARMING DECOYS", "pending"
+        return label + "  ⚠ DECEPTION NOT ARMED", "warn"
     return label, "ok"
+
+
+# @decision DEC-PHASE13-110
+# @title A tier being applied reads STARTING, not IDS DOWN, and a warning toast
+#   is withdrawn when its condition clears
+# @status accepted
+# @date 2026-11-29
+# @category COCKPIT
+# @rationale QA on the v3.2.0 candidate (QEMU, 1296c1b): right after selecting
+#   Tier 1, Settings said "⚠ Tier 1 · Active Monitoring selected but IDS DOWN"
+#   in red and toasted it; the toast was still up 2.5 min after Suricata was
+#   capturing, because error toasts stay until dismissed (DEC-PHASE12-074).
+#   orionx-postured publishes applying=true before its blocking start and
+#   systemd says activating, so the deck knows the IDS is on its way up. The
+#   badge now says "… IDS STARTING" (state pending: amber in the header, never
+#   BLIND in the deck verdict; Tier 2's decoys "… ARMING DECOYS"), the
+#   drawer's verdict stays pending so nothing is toasted until the result,
+#   and when a warning the drawer did toast clears, ux.resolve() replaces it
+#   with the resolved line if it is still on screen (and only logs it if a
+#   newer toast is showing). IDS DOWN remains for a wanted IDS that is
+#   neither applying nor activating: failed, or stopped behind the daemon.
+def ids_starting(status: dict[str, Any] | None) -> bool:
+    """Is Suricata on its way up rather than down? (DEC-PHASE13-110). Pure.
+
+    True while orionx-postured is applying (it publishes applying=true before a
+    blocking start) or while systemd reports suricata.service activating or
+    reloading. Bounded: applying is bounded by posture_data.APPLY_STALE_AFTER
+    and activating by the unit's own TimeoutStartSec, after which the state is
+    failed and the badge says IDS DOWN."""
+    status = status or {}
+    if status.get("applying"):
+        return True
+    sn = ((status.get("sensors") or {}).get("suricata") or {})
+    return isinstance(sn, dict) and str(sn.get("state") or "") in ("activating", "reloading")
+
+
+_BADGE_WHY = {"UNENFORCED": "orionx-postured is not reporting: nothing enforces the tier",
+              "NO IDS RULES": "IDS has no rules", "IDS DOWN": "IDS is not running",
+              "DECEPTION NOT ARMED": "Tier 2 decoys are not armed"}
+# The badge's words for a state that is on its way, not wrong (DEC-PHASE13-110).
+_BADGE_MARKS = ("⚠", "…")
+
+
+def _badge_tail(label: str) -> str:
+    for mark in _BADGE_MARKS:
+        if mark in label:
+            return label.split(mark, 1)[-1].strip()
+    return ""
+
+
+def posture_header(requested: str, status: dict[str, Any] | None, fresh: bool,
+                   request_state: str = "") -> dict[str, str]:
+    """What the header's tier pill says (F3): the ENFORCED tier, never just the request.
+
+    `requested` is the request file, `status` orionx-postured's status and
+    `fresh` whether it is current (posture_data.is_fresh, the one staleness
+    rule). `request_state` is posture_data.verdict()'s state for the request;
+    "not-enforced" turns a pending request into a warning. Returns
+    {'label', 'state' (ok|pending|warn|blind), 'enforced', 'requested', 'why'}:
+    `why` is the BLIND verdict's detail, '' when the tier is fine.
+
+    QEMU, 2026-11-29: with the daemon enforcing Tier 0 the pill read
+    "TIER 1 · ACTIVE", because it drew the request file.
+    """
+    status = status or {}
+    requested = requested if requested in POSTURE_LABEL else "0"
+    have = str(status.get("tier", "")) if fresh else ""
+    if have in POSTURE_LABEL:
+        label, state = posture_badge(have, status)
+        why = _BADGE_WHY.get(_badge_tail(label), "") if state in ("warn", "blind") else ""
+        if requested != have:
+            label = f"{label} → {requested} requested"
+            if state in ("ok", "pending"):
+                state = "warn" if request_state == "not-enforced" else "pending"
+                if state == "warn":
+                    why = f"Tier {requested} requested, not enforced"
+        return {"label": label, "state": state, "enforced": have, "requested": requested, "why": why}
+    # No current status: nothing confirms what is enforced. Tier 0 needs
+    # nothing from the daemon; any other request is a wish (UNENFORCED).
+    label, state = posture_badge(requested, {})
+    why = _BADGE_WHY["UNENFORCED"] if state != "ok" else ""
+    return {"label": label, "state": state, "enforced": "" if state != "ok" else requested,
+            "requested": requested, "why": why}
 
 
 def lerp(a: float, b: float, t: float) -> float:
@@ -429,8 +893,8 @@ __all__ = [
     "SEVERITY_COLOR", "SEVERITY_WEIGHT", "SEVERITIES", "EVENT_LOG", "POSTURE_FILE",
     "parse_event", "EventTail", "pressure", "pressure_color", "read_net_bytes", "RateTracker",
     "sparkline_points", "fmt_rate", "fmt_age", "service_active", "process_running",
-    "posture_tier", "POSTURE_LABEL", "POSTURE_STATUS_FILE", "posture_status",
-    "posture_badge", "lerp", "now", "math",
+    "posture_tier", "POSTURE_LABEL", "TIER_LABEL", "POSTURE_STATUS_FILE", "posture_status",
+    "posture_badge", "posture_header", "lerp", "now", "math", "HEX", "STATE_WORDS",
 ]
 
 # ---------------------------------------------------------------------------
@@ -608,8 +1072,8 @@ def actions_pane(heal: dict[str, Any], sources: dict[str, Any] | None,
     now = time.time() if now is None else now
     rows: list[dict[str, str]] = []
 
-    def add(text: str, tone: str = "text", label: str = "", kind: str = "line") -> None:
-        rows.append({"kind": kind, "tone": tone, "label": label, "text": text})
+    def add(text: str, tone: str = "text", label: str = "", kind: str = "line", tip: str = "") -> None:
+        rows.append({"kind": kind, "tone": tone, "label": label, "text": text, "tip": tip})
 
     if not heal.get("readable", False):
         # "no pending actions" and "I could not look" must not look the same.
@@ -630,13 +1094,13 @@ def actions_pane(heal: dict[str, Any], sources: dict[str, Any] | None,
         for i, rec in enumerate(act):
             exp = rec.get("expires_ts")
             left = f"  (reverts in {fmt_age(exp - now)})" if exp and exp > now else ""
-            add(f"{rec.get('action', '?')} → {rec.get('target', '?')}{left}", "text",
-                f"IN FORCE ({len(act)}): " if i == 0 else "• ")
+            add(f"{action_words(rec.get('action', '?'), rec.get('target', ''))}{left}", "text",
+                f"IN FORCE ({len(act)}): " if i == 0 else "• ", tip=action_tip(rec))
         for i, rec in enumerate(prop):
             times = f" ×{rec['count']}" if rec.get("count", 1) > 1 else ""
             seen = fmt_age(now - rec["ts"]) + " ago" if rec.get("ts") else "?"
-            add(f"{rec['action']} → {rec['target'] or 'this host'}{times}  · {seen}", "amber",
-                f"SUGGESTED ({len(prop)}): " if i == 0 else "• ")
+            add(f"{action_words(rec['action'], rec['target'])}{times}  · {seen}", "amber",
+                f"SUGGESTED ({len(prop)}): " if i == 0 else "• ", tip=action_tip(rec))
             if i == 0:
                 add(f"run: sudo orionx-heal run {rec['action']}"
                     + (f" --target {rec['target']}" if rec["target"] else ""), "dim")
@@ -645,9 +1109,10 @@ def actions_pane(heal: dict[str, Any], sources: dict[str, Any] | None,
         if not (pend or act or prop):
             add("nothing awaiting approval, in force or suggested", "dim")
             if all_off:
-                # #95: consent moved to the Workbench; the command is the writer.
-                add("autonomy is OFF for every action class — Workbench → Engine, "
-                    "or: orionx-heal autonomy CLASS propose", "amber")
+                # #201: consent is set in the Settings drawer; the command is the writer.
+                # Grey (F9): off is the shipped default, not a fault.
+                add("autonomy is OFF for every action class — Settings (F2) → Engine, "
+                    "or: orionx-heal autonomy CLASS propose", "dim")
             else:
                 add(f"no bus event met a healing trigger in the last {win}", "dim")
 
@@ -663,7 +1128,7 @@ def actions_pane(heal: dict[str, Any], sources: dict[str, Any] | None,
             add(_source_line(s, now), "text", "• ")
         more = sources["total"] - len(sources["rows"])
         if more > 0:
-            add(f"+{more} more — the Attack Map (click this panel) lists all", "dim")
+            add(f"+{more} more — the Attack Map ↗ (in this pane's title) lists all", "dim")
     return rows
 
 
@@ -755,7 +1220,10 @@ def tune_message(text: str) -> str:
 #   minimum font size is MIN_FONT; fade never drops below FADE_FLOOR; every
 #   row carries a severity word.
 MIN_FONT = 11.0
-FADE_FLOOR = 0.6
+# F12 (UI/UX review): 0.6 took DIM text to 2.87:1 on the panel. Text fades to
+# no less than 0.85 (5.0:1); the severity dot carries the age (DOT_FADE_FLOOR).
+FADE_FLOOR = 0.85
+DOT_FADE_FLOOR = 0.3
 SEVERITY_TAG = {"info": "INFO", "notice": "NOTE", "warning": "WARN", "critical": "CRIT"}
 SYSTEMS_MIN_H = 90
 
@@ -825,7 +1293,11 @@ def live_layout(W: float, H: float, pad: int = 16,
 #   already has a launcher that reuses the running osint server and the
 #   dedicated Firefox profile (DEC-PHASE12-142).
 # ---------------------------------------------------------------------------
-ATTACK_MAP_PANELS = ("gauge", "actions")
+# F16 (UI/UX review): DEFENSIVE ACTIONS no longer opens the browser on a
+# click anywhere in it (it hid the Cockpit under Firefox when the operator
+# was reading the pane); its title carries an explicit "Attack Map ↗" link.
+ATTACK_MAP_PANELS = ("gauge",)
+ATTACK_MAP_LINK = "Attack Map ↗"
 ATTACK_MAP_ARGV = ("orionx-osint", "--page", "pewpew")
 
 
@@ -864,9 +1336,37 @@ def ellipsize(text: str, max_w: float, measure) -> str:
     return (text[:lo].rstrip() + "…") if lo else ""
 
 
-def fade_for(age: float) -> float:
-    """Row brightness by age; never below FADE_FLOOR (age is in its own column)."""
-    return max(FADE_FLOOR, 1.0 - min(max(age, 0.0), 600.0) / 800.0)
+def fade_for(age: float, floor: float = FADE_FLOOR) -> float:
+    """Row brightness by age; never below `floor` (age is in its own column)."""
+    return max(floor, 1.0 - min(max(age, 0.0), 600.0) / 600.0 * (1.0 - floor))
+
+
+def fit_host_ip(host: str, ip: str, max_w: float, measure) -> str:
+    """'host · ip' fitted to max_w: the hostname is ellipsised first, the address last (F11)."""
+    host, ip = str(host or ""), str(ip or "")
+    full = " · ".join(x for x in (host, ip) if x)
+    if measure(full) <= max_w or not (host and ip):
+        return ellipsize(full, max_w, measure)
+    tail = " · " + ip
+    room = max_w - measure(tail)
+    short = ellipsize(host, room, measure) if room > 0 else ""
+    if short and short != "…":
+        return short + tail
+    return ellipsize(ip, max_w, measure)
+
+
+def mesh_state(summary_state: str, wg_up: bool) -> str:
+    """STATE_WORDS['service'] key for the mesh (F9): a mesh nobody joined is NOT JOINED (grey).
+
+    mesh_data.mesh_summary's 'down' is "not joined"; no snapshot with no wg0
+    is the same fact on a deck where the mesh was never set up. No snapshot
+    while wg0 is up, or a stale one, is genuinely unknown.
+    """
+    if summary_state == "active":
+        return "running"
+    if summary_state == "down" or (summary_state == "no-snapshot" and not wg_up):
+        return "not_joined"
+    return "unknown"
 
 
 def source_label(ev: dict[str, Any]) -> str:
@@ -925,6 +1425,136 @@ def approve_action(action_id: str) -> tuple[bool, str]:
     tail = (out or "").strip().splitlines()
     why = tail[-1][:80] if tail else f"exit {rc}"
     return False, f"not approved ({why}) — run: sudo orionx-heal confirm {aid}"
+
+
+# @decision DEC-PHASE13-093
+# @category COCKPIT
+# @title APPROVE asks first, in plain words, about the action it captured, and re-checks it is still pending
+# @status accepted
+# @date 2026-11-29
+# @rationale UI/UX review F4: APPROVE? was one unconfirmed click or keypress
+#   acting on pending[heal_sel], an index into a list heald's next snapshot
+#   could reorder, so a press could approve a different action from the one
+#   on screen. `a` or a click now opens a dialog that names the action in
+#   plain language with its target and how long it lasts before it reverts
+#   ("Approve: block all traffic from 10.0.2.2 for 1 h?"), the raw id in its
+#   tooltip, and an extra warning when the target is the default gateway or
+#   one of this deck's own addresses. The action id is captured when the
+#   dialog opens; on Approve the worker re-reads heald's snapshot and confirms
+#   only if that id is still pending. The pane's selection is an id too, so a
+#   refresh cannot move it.
+ACTION_PHRASE = {
+    "block_ip": "block all traffic from {t}",
+    "kill_process": "kill process {t}",
+    "quarantine_file": "quarantine the file {t}",
+    "isolate_node": "cut this deck off the network",
+    "rotate_mesh_keys": "rotate this deck's mesh keys",
+    "revoke_matrix_session": "revoke the Matrix session of {t}",
+}
+
+
+def fmt_span(seconds: float) -> str:
+    """3600 -> '1 h', 1800 -> '30 min', 90 -> '2 min'."""
+    s = max(0.0, float(seconds))
+    if s >= 3600 and s % 3600 == 0:
+        return f"{s / 3600:.0f} h"
+    if s >= 3600:
+        return f"{s / 3600:.1f} h"
+    return f"{max(1.0, round(s / 60)):.0f} min"
+
+
+def action_ttl(action: str) -> float | None:
+    """How long heald will keep this action before reverting it: healing_lib's
+    own ttl_for() over the operator's healing.json (the file heald reads).
+    None when the healing module is not on this deck."""
+    hdir = str(Path(__file__).resolve().parent.parent / "healing")
+    if hdir not in sys.path:
+        sys.path.insert(0, hdir)
+    try:
+        import healing_lib  # noqa: PLC0415
+    except ImportError:
+        return None
+    return healing_lib.ttl_for(action, healing_lib.load_config())
+
+
+# @decision DEC-PHASE13-113
+# @title DEFENSIVE ACTIONS names an action in the approve dialog's words; the
+#   engine's id is the tooltip
+# @status accepted
+# @date 2026-11-29
+# @category COCKPIT
+# @rationale QA on the v3.2.0 candidate: LIVE's DEFENSIVE ACTIONS still drew
+#   "block_ip → 203.0.113.9" (IN FORCE, SUGGESTED, and the line above
+#   APPROVE…) while the approve dialog (DEC-PHASE13-093) said "block all
+#   traffic from 203.0.113.9". Both now come from action_words() over
+#   ACTION_PHRASE, which names the instance (verb and target); the engine id
+#   and the action id are the row's hover text (action_tip(), the dialog's
+#   own tooltip). healing_lib's Playbook.label (F17) names the CLASS
+#   ("Block an attacking address") for the Settings drawer's consent rows,
+#   where there is no target; it is not reused here because a row is one
+#   action against one target. The `run: sudo orionx-heal run …` line keeps
+#   the id: it is a command to type.
+def action_words(action: str, target: str = "") -> str:
+    """'block all traffic from 203.0.113.9' for ('block_ip', '203.0.113.9'). Pure."""
+    action, target = str(action or "?"), str(target or "")
+    if target == "?":
+        target = ""
+    return ACTION_PHRASE.get(action, action.replace("_", " ") + (" {t}" if target else "")).format(
+        t=target or "this host")
+
+
+def action_tip(rec: dict[str, Any]) -> str:
+    """The engine's words for one action, for a tooltip: 'block_ip → 203.0.113.9  ·  id p1'."""
+    aid = str(rec.get("id") or "")
+    return (f"{rec.get('action', '?')} → {rec.get('target') or '(no target)'}"
+            + (f"  ·  id {aid}" if aid else ""))
+
+
+def approve_prompt(rec: dict[str, Any], vitals: dict[str, Any] | None,
+                   ttl: float | None) -> dict[str, Any]:
+    """The approval dialog's words for one pending action. Pure.
+
+    {'title', 'body', 'warnings': [lines], 'tooltip'}. `ttl` is action_ttl():
+    0 means no automatic revert, None unknown.
+    """
+    action, target, aid = str(rec.get("action", "?")), str(rec.get("target", "")), str(rec.get("id", ""))
+    what = action_words(action, target)
+    span = ("" if ttl is None else f" for {fmt_span(ttl)}" if ttl > 0 else " with no automatic revert")
+    v = vitals or {}
+    mine = {a.split("/")[0] for it in (v.get("interfaces") or []) for a in (it.get("ipv4") or [])}
+    if v.get("primary_ipv4"):
+        mine.add(str(v["primary_ipv4"]))
+    warnings = []
+    if target and target == v.get("gateway"):
+        warnings.append(f"⚠ {target} is this deck's default gateway: blocking it cuts the deck off the network.")
+    if target and target in mine:
+        warnings.append(f"⚠ {target} is this deck's own address.")
+    if ttl and ttl > 0:
+        body = (f"It reverts on its own after {fmt_span(ttl)}. Undo it sooner with: "
+                f"sudo orionx-heal undo {aid}")
+    elif ttl == 0:
+        body = f"It does not revert on its own. Undo it with: sudo orionx-heal undo {aid}"
+    else:
+        body = f"Undo it with: sudo orionx-heal undo {aid}"
+    return {"title": f"Approve: {what}{span}?", "body": body, "warnings": warnings,
+            "tooltip": action_tip(rec)}
+
+
+def approve_if_pending(action_id: str, read=None, approve=None) -> tuple[bool, str]:
+    """Approve `action_id` only if heald's CURRENT snapshot still lists it as pending.
+
+    The dialog captured the id when it opened; by the time the operator
+    presses Approve the action may have lapsed, been confirmed elsewhere or
+    been declined. Worker thread.
+    """
+    heal = (read or (lambda: healing_actions(HEAL_STATUS)))()
+    approve = approve or approve_action
+    if not heal.get("readable"):
+        return False, f"not approved: cannot confirm {action_id} is still pending ({heal.get('reason') or 'no snapshot'})"
+    if action_id not in {r.get("id") for r in heal.get("pending") or []}:
+        return False, (f"not approved: {action_id} is no longer pending "
+                       "(it lapsed, or was approved or declined elsewhere)")
+    return approve(action_id)
 
 
 # ---------------------------------------------------------------------------
@@ -1033,33 +1663,120 @@ def tasks_from(states: list[dict], now: float) -> list[dict]:
     return out
 
 
+def _doing(task: dict) -> str:
+    """'install clamav' -> 'installing clamav' (the verdict's words for work in progress)."""
+    name = str(task.get("name") or "task")
+    verb, _sp, rest = name.partition(" ")
+    ing = {"install": "installing", "remove": "removing"}.get(verb)
+    return f"{ing} {rest}" if ing and rest else name
+
+
+def sensor_gaps(status: dict[str, Any] | None, fresh: bool) -> list[str]:
+    """Sensors orionx-postured wants running that are not (F3): ['zeek failed'].
+
+    A sensor that is starting, waiting for an interface (nothing to capture
+    yet, F9) or being applied right now is not a gap; neither is anything a
+    stale status says.
+    """
+    status = status or {}
+    if not fresh or status.get("applying"):
+        return []
+    out = []
+    for name, sn in sorted((status.get("sensors") or {}).items()):
+        if not isinstance(sn, dict) or not sn.get("wanted") or not sn.get("capture_ifaces"):
+            continue
+        state = str(sn.get("state") or ("active" if sn.get("active") else "inactive"))
+        if state not in ("active", "activating", "reloading"):
+            out.append(f"{name} {'failed' if state == 'failed' else 'not running'}")
+    return out
+
+
+def deck_health(posture: dict[str, str] | None, status: dict[str, Any] | None, fresh: bool,
+                systems: dict[str, Any] | None, heal: dict[str, Any] | None) -> dict[str, Any]:
+    """The verdict's non-resource inputs (F3). Pure.
+
+    {'blind': why the deck cannot see ('' when it can), 'degraded': [reasons],
+    'approvals': actions waiting for the operator}. `posture` is
+    posture_header()'s dict; `systems` the SYSTEMS LED values; `heal`
+    healing_actions().
+    """
+    posture, systems, heal = posture or {}, systems or {}, heal or {}
+    blind = posture.get("why", "") if posture.get("state") in ("warn", "blind") else ""
+    degraded = sensor_gaps(status, fresh)
+    if systems.get("FIREWALL") is False:
+        degraded.append("firewall down")
+    if heal.get("chain_ok") is False:
+        degraded.append("healing audit chain does not verify")
+    approvals = len(heal.get("pending") or []) if heal.get("readable") else 0
+    return {"blind": blind, "degraded": degraded, "approvals": approvals}
+
+
+# @decision DEC-PHASE13-092
+# @category COCKPIT
+# @title The deck verdict cannot say NOMINAL while the deck is blind, degraded or waiting for the operator
+# @status accepted
+# @date 2026-11-29
+# @rationale UI/UX review F3: deck_verdict read pressure, resources and tasks
+#   only, so an IDS with no rules, a failed sensor the tier wants, a stopped
+#   firewall or an approval waiting all read NOMINAL in green. Precedence is
+#   now UNDER ATTACK > BLIND (the posture pill is warn/blind: NO IDS RULES,
+#   IDS DOWN, UNENFORCED, decoys not armed, a request not enforced; red, no
+#   flash) > DEGRADED (a resource past red, a wanted sensor not running, the
+#   firewall down, the healing chain broken) > ACTION NEEDED (amber, "1
+#   approval waiting") > WATCH > BUSY > NOMINAL. A CPU past amber while a task
+#   runs is the task, not a warning: BUSY "cpu 91% · installing clamav". The
+#   header's tier pill shows the ENFORCED tier and a pending request as
+#   "TIER 0 · PASSIVE → 1 requested" (posture_header).
 def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, tasks: list[dict],
-                 pressure_delta: float | None = None) -> tuple[str, str, tuple[float, float, float]]:
+                 pressure_delta: float | None = None,
+                 health: dict[str, Any] | None = None) -> tuple[str, str, tuple[float, float, float]]:
     """(word, detail, colour): the one answer to 'is the deck all right?'."""
+    health = health or {}
     red = [k for k, v in levels.items() if v.get("level") == "red"]
     amber = [k for k, v in levels.items() if v.get("level") == "amber"]
+    # A task drives the CPU: that is the task, not a warning (F3), however
+    # hard it drives it. QA (D14): an ordinary optional install read
+    # NOMINAL → BUSY → DEGRADED (cpu 99%) because only amber was excused.
+    # Memory, disk and battery past red stay DEGRADED: a task does not make
+    # those safe.
+    alarming_amber = [k for k in amber if not (tasks and k == "cpu")]
+    red_alarm = [k for k in red if not (tasks and k == "cpu")]
+    degraded = list(health.get("degraded") or [])
+    approvals = int(health.get("approvals") or 0)
     parts = []
     if pressure_value >= 60 or (sources.get("new", 0) >= 2 and (pressure_delta or 0) > 10):
         word, col = "UNDER ATTACK", RED
         parts.append(f"threat {pressure_value:.0f}" + (f" ({pressure_delta:+.0f})" if pressure_delta else ""))
         if sources.get("active"):
             parts.append(f"{sources['active']} sources" + (f", {sources['new']} new" if sources.get("new") else ""))
-    elif red:
+    elif health.get("blind"):
+        word, col = "BLIND", RED
+        parts.append(health["blind"])
+    elif red_alarm or degraded:
         word, col = "DEGRADED", RED
-    elif amber or pressure_value >= 25:
+    elif approvals:
+        word, col = "ACTION NEEDED", AMBER
+    elif alarming_amber or pressure_value >= 25:
         word, col = "WATCH", AMBER
-        if pressure_value >= 25:
-            parts.append(f"threat {pressure_value:.0f}")
     elif tasks:
         word, col = "BUSY", CYAN
     else:
         word, col = "NOMINAL", GREEN
+    parts.extend(degraded)
+    if approvals:
+        parts.append(f"{approvals} approval{'s' if approvals != 1 else ''} waiting")
+    if word != "UNDER ATTACK" and pressure_value >= 25:
+        parts.append(f"threat {pressure_value:.0f}")
     for k in red + amber:
         pct = levels[k].get("pct")
         parts.append(f"{k} {pct:.0f}%" if k != "battery" else f"battery {100 - pct:.0f}% left")
     if tasks:
-        parts.append(f"{len(tasks)} task{'s' if len(tasks) != 1 else ''} running")
+        parts.append(_doing(tasks[0]) + (f" +{len(tasks) - 1} more" if len(tasks) > 1 else ""))
     return word, " · ".join(parts), col
+
+
+# Words that pulse the verdict pill: something is happening that needs eyes.
+VERDICT_HOT = ("UNDER ATTACK", "DEGRADED")
 
 
 def read_task_states(state_dir: str = "/run/orionx/optional") -> list[dict]:

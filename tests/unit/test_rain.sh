@@ -74,9 +74,9 @@ fi
 # ---------------------------------------------------------------------------
 section "Cockpit: events go out through orionx-event; R.A.I.N. controls in the settings drawer (#95)"
 # ---------------------------------------------------------------------------
-UX="$REPO_ROOT/scripts/control_center/helpers/ux.py"
-DRAWER="$REPO_ROOT/scripts/control_center/settings_drawer.py"
-if grep -q '"orionx-event"' "$UX" && grep -q 'ux.emit_event(' "$REPO_ROOT/scripts/control_center/sections/awareness.py" \
+UX="$REPO_ROOT/scripts/cockpit_tabs/helpers/ux.py"
+DRAWER="$REPO_ROOT/scripts/cockpit_tabs/settings_drawer.py"
+if grep -q '"orionx-event"' "$UX" && grep -q 'ux.emit_event(' "$REPO_ROOT/scripts/cockpit_tabs/sections/awareness.py" \
    && grep -q 'ux.emit_event(' "$DRAWER"; then
     pass "health alerts and posture requests publish via the orionx-event CLI (allowlist-safe, one helper)"
 else

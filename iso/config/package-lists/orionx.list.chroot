@@ -178,6 +178,52 @@ apparmor-profiles
 apparmor-profiles-extra
 aircrack-ng
 cryptsetup
+# @decision DEC-PHASE13-104
+# @title Encrypted persistence works: the initramfs carries cryptsetup, the
+#   passphrase prompt is visible on the screen, and a boot that asked for
+#   encryption but came up amnesic says so
+# @status accepted
+# @category BOOT
+# @rationale QA of CI ISO 46328362422 (commit 1296c1b, serial-uefi2.log): the
+#   "Orion-X Live (encrypted persistence)" entry never asked for a passphrase
+#   and booted amnesic in silence. live-boot (1:20250815~deb13u1,
+#   9990-cmdline-old) printed "Unable to load module dm-crypt" and
+#   "cryptsetup is unavailable" and stripped luks from
+#   PERSISTENCE_ENCRYPTION: it requires /sbin/cryptsetup,
+#   /lib/cryptsetup/askpass and dm-crypt.ko INSIDE the initramfs, and its own
+#   initramfs hook copies none of them. They come from cryptsetup-initramfs's
+#   cryptroot hook, which this list never named (`cryptsetup` alone is the
+#   runtime tools). live-build's stock 1010-enable-cryptsetup hook already
+#   sets CRYPTSETUP=y so the hook includes them with no crypttab. Measured in
+#   a trixie container (kernel 6.12.118+deb13-amd64, plymouth + live-boot,
+#   identical config otherwise): the initrd grows 56,292,460 -> 57,468,454
+#   bytes (+1,175,994, about 2.1 percent), adding usr/sbin/cryptsetup,
+#   usr/lib/cryptsetup/askpass, dm-crypt.ko.xz and 97 crypto modules.
+#   --apt-recommends also pulls console-setup + kbd (Recommends of
+#   cryptsetup-initramfs; installed sizes: cryptsetup-initramfs 122 KiB,
+#   console-setup 411 KiB, console-setup-linux 7,283 KiB, kbd 1,874 KiB),
+#   which put the keymap into the initramfs for the passphrase prompt and
+#   set the tty font at boot (console-setup.service).
+#   Where the prompt appears: live-boot's open_luks_device() uses
+#   `plymouth ask-for-password` whenever /bin/plymouth is in the initramfs
+#   (it is: DEC-PHASE11-044), else /lib/cryptsetup/askpass on /dev/console
+#   (= ttyS0 here, serial only). With a serial port present, plymouth 24
+#   finds ttyS0 in /sys/class/tty/console/active and runs in details mode
+#   on every console (ply-device-manager.c create_devices_from_terminals):
+#   the prompt is printed, and typed, on the VGA console (tty1) AND on
+#   serial. With no serial port, plymouth draws the orionx-phoenix script
+#   theme, whose password callback called Text.new(), which plymouth's
+#   script API does not have (only Image.Text), so the prompt was invisible;
+#   orionx-phoenix.script is fixed in the same change.
+#   Not covered: a hand-edited kernel line with `nosplash` (no plymouthd)
+#   plus persistence-encryption=luks loops in live-boot (plymouth binary
+#   present, daemon absent, retry answer never "n"). No menu entry combines
+#   them; the failsafe entry carries no encryption.
+#   When the volume is not opened (none found, wrong passphrase, retry
+#   declined) live-boot continues amnesic. The first-boot wizard runs on
+#   every amnesic boot, so it is the honest place to say so: it warns on its
+#   first screen and in its summary, and logs to the journal.
+cryptsetup-initramfs
 # fail2ban — SSH brute-force defense; modernized replacement for the obsolete
 # denyhosts concept in gecko/bin/start-denyhosts.sh. The package postinst
 # enables fail2ban-server.service via dh_installsystemd (same pattern as

@@ -440,7 +440,7 @@ fi
 
 # (b) No other Nebula PATH symlinks added in this slice (nebula-mcp etc. are W10-3+)
 #     Assert that no 'nebula-mcp' or 'nebula-chat' symlink was added here.
-if ! echo "$HOOK_CONTENT" | grep -qE '\["nebula-mcp"\]|\["nebula-chat"\]'; then
+if ! grep -qE '\["nebula-mcp"\]|\["nebula-chat"\]' <<<"$HOOK_CONTENT"; then
     pass "W10-1: no W10-3+ nebula-mcp/chat symlinks added (out-of-scope)"
 else
     fail "W10-1: no W10-3+ out-of-scope nebula symlinks" \

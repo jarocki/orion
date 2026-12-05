@@ -81,7 +81,7 @@ Categories:
   packages          dpkg -l for expected Phase 11 packages; clamav ABSENT gate
   files             Nebula model, comms, yara, suricata, optional, branding assets
   systemd           nebula-integrity-check, nebula-runtime.service, suricata, NM, lightdm
-  python            control_center.app importable; yara Python binding loads
+  python            cockpit_tabs.app importable; yara Python binding loads
   nebula            ollama binary + model SHA match + last-run status
   branding          Plymouth theme + plymouthd.conf, GTK theme, MOTD wordmark
   freshen           orionx-freshen-yara + orionx-freshen-suricata on PATH
@@ -271,17 +271,20 @@ emit_json() {
 run_identity_checks() {
     local cat="identity"
 
-    # 1a: whoami == orionx-operator
+    # 1a: the invoker is the operator: the account with uid 1000
+    # (DEC-PHASE13-076), whatever the first-boot wizard renamed it to. A
+    # check of the login NAME failed on every renamed deck.
     # This tool documents "invoke as: sudo orionx-diag", under which whoami is
     # root — so a bare whoami check could NEVER pass when used as documented.
     # SUDO_USER carries the real invoker; fall back to whoami without sudo.
-    local actual_user
+    local actual_user actual_uid
     actual_user="${SUDO_USER:-$(whoami 2>/dev/null || echo unknown)}"
-    if [[ "$actual_user" == "orionx-operator" ]]; then
-        check_pass "$cat" "whoami == orionx-operator" "$actual_user"
+    actual_uid="$(id -u "$actual_user" 2>/dev/null || echo "?")"
+    if [[ "$actual_uid" == "1000" ]]; then
+        check_pass "$cat" "invoked by the operator account (uid 1000)" "$actual_user"
     else
-        check_fail "$cat" "whoami == orionx-operator" \
-            "expected=orionx-operator actual=$actual_user"
+        check_fail "$cat" "invoked by the operator account (uid 1000)" \
+            "expected uid=1000 actual=$actual_user (uid $actual_uid)"
     fi
 
     # @decision DEC-PHASE12-021
@@ -429,17 +432,26 @@ run_packages_checks() {
     if dpkg -l python3-pefile 2>/dev/null | grep -q "^ii"; then
         check_pass "$cat" "pefile available (dpkg python3-pefile)" ""
     elif [[ -f "/opt/orionx/venv/re/bin/python3" ]] && \
-         /opt/orionx/venv/re/bin/python3 -c "import pefile" 2>/dev/null; then
+         /opt/orionx/venv/re/bin/python3 -I -c "import pefile" 2>/dev/null; then
         check_pass "$cat" "pefile available (venv pip install)" ""
     else
         check_fail "$cat" "pefile available (dpkg python3-pefile or venv pip)" \
             "python3-pefile not installed via dpkg and not importable from /opt/orionx/venv/re/"
     fi
 
-    # 3h: clamav MUST be absent (W11-7 debloat gate)
+    # 3h: clamav MUST NOT come with the image (W11-7 debloat gate). Since
+    # v3.2.0 the operator adds it with `orionx-optional install clamav`, which
+    # leaves an install record; a clamav with that record is the supported
+    # optional install, not a base-image regression. Without a record it came
+    # with the image (or another route), which is what this gate catches.
+    local optional_records="${ORIONX_OPTIONAL_RECORD_DIR:-/var/lib/orionx/optional}"
     if dpkg -l clamav 2>/dev/null | grep -q "^ii"; then
-        check_fail "$cat" "clamav ABSENT from base (W11-7 DEC-PHASE11-009)" \
-            "clamav is installed but must be optional-only; run install-clamav.sh to use it"
+        if [[ -f "$optional_records/clamav.json" ]]; then
+            check_pass "$cat" "clamav not in the base image (installed by orionx-optional; DEC-PHASE11-009)" ""
+        else
+            check_fail "$cat" "clamav ABSENT from base (W11-7 DEC-PHASE11-009)" \
+                "clamav is installed with no orionx-optional record ($optional_records/clamav.json): it came with the image or another route; the base must not ship it (add it with: sudo orionx-optional install clamav)"
+        fi
     else
         check_pass "$cat" "clamav ABSENT from base (W11-7 DEC-PHASE11-009)" ""
     fi
@@ -686,26 +698,29 @@ run_systemd_checks() {
 run_python_checks() {
     local cat="python"
 
-    # 6a: control_center.app importable
+    # 6a: cockpit_tabs.app importable
     local cc_out cc_exit=0
-    # control_center lives at /opt/orionx/scripts/control_center, which is not
+    # cockpit_tabs lives at /opt/orionx/scripts/cockpit_tabs, which is not
     # on the default sys.path — orionx-cockpit inserts its parent directory
     # before importing. A bare `python3 -c` does not, so this failed on a
     # working install and was filed as issue #66 ("module missing from
     # sys.path"). Mirror what the Cockpit does; SECTIONS is the tab authority
     # it reads (#192 removed the launcher's run_app).
+    # -P / -I: `sudo orionx-diag` runs as root with no password
+    # (DEC-PHASE13-123), so the caller's working directory must not be on
+    # sys.path, where a planted yara.py or json.py would run as root.
     cc_out="$(PYTHONPATH="/opt/orionx/scripts${PYTHONPATH:+:$PYTHONPATH}" \
-              python3 -c 'from control_center.app import SECTIONS' 2>&1)" || cc_exit=$?
+              python3 -P -c 'from cockpit_tabs.app import SECTIONS' 2>&1)" || cc_exit=$?
     if [[ $cc_exit -eq 0 ]]; then
-        check_pass "$cat" "control_center.app importable" ""
+        check_pass "$cat" "cockpit_tabs.app importable" ""
     else
-        check_fail "$cat" "control_center.app importable" \
+        check_fail "$cat" "cockpit_tabs.app importable" \
             "import failed (exit $cc_exit): $(echo "$cc_out" | head -3)"
     fi
 
     # 6b: python3 yara binding loads
     local yara_exit=0
-    python3 -c 'import yara' 2>/dev/null || yara_exit=$?
+    python3 -I -c 'import yara' 2>/dev/null || yara_exit=$?
     if [[ $yara_exit -eq 0 ]]; then
         check_pass "$cat" "python3 'import yara' loads" ""
     else

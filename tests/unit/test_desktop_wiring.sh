@@ -20,7 +20,7 @@ section() { printf "\n[%s]\n" "$1"; }
 WP="$REPO_ROOT/scripts/set-wallpaper.sh"
 AUTOSTART="$REPO_ROOT/iso/config/includes.chroot/etc/xdg/autostart/orionx-wallpaper.desktop"
 HOOK="$REPO_ROOT/iso/config/hooks/normal/0100-create-user.hook.chroot"
-WIDGETS="$REPO_ROOT/scripts/control_center/widgets"
+WIDGETS="$REPO_ROOT/scripts/cockpit_tabs/widgets"
 
 section "Wallpaper: monitor-name-agnostic (DEC-PHASE12-004)"
 if [[ -x "$WP" ]]; then pass "set-wallpaper.sh present + executable"; else fail "set-wallpaper.sh present+exec" "missing/not +x"; fi
@@ -455,18 +455,18 @@ grep -qF "$TLS/Desktop/b.desktop|metadata::xfce-exe-checksum|$(tl_sha "$TLS/Desk
 [[ -x "$TLS/Desktop/b.desktop" ]] && pass "a launcher without +x is made executable (Thunar classifies on it too)" || fail "b.desktop +x"
 grep -q "notes.txt" "$TLS/db" && fail "non-launcher file was touched" || pass "notes.txt (not a launcher) is left alone"
 grep -q "link.desktop" "$TLS/db" && fail "symlink launcher was trusted" || pass "a symlink is never trusted (not the operator's file)"
-echo "$TL_OUT" | grep -q '2 marked, 1 made executable, 0 failed' && pass "summary line reports 2 marked, 1 made executable" || fail "summary" "$TL_OUT"
+grep -q '2 marked, 1 made executable, 0 failed' <<<"$TL_OUT" && pass "summary line reports 2 marked, 1 made executable" || fail "summary" "$TL_OUT"
 : > "$TLS/db.calls"
 TL_OUT2="$(tl_run 2>&1)"
 grep -q '^set' "$TLS/db.calls" && fail "second run rewrote attributes (not idempotent)" || pass "second run writes nothing (idempotent)"
-echo "$TL_OUT2" | grep -q '2 already trusted, 0 marked' && pass "second run reports everything already trusted" || fail "second run summary" "$TL_OUT2"
+grep -q '2 already trusted, 0 marked' <<<"$TL_OUT2" && pass "second run reports everything already trusted" || fail "second run summary" "$TL_OUT2"
 tl_run --check >/dev/null 2>&1 && pass "--check after apply exits 0" || fail "--check after apply"
 printf '[Desktop Entry]\nType=Application\nName=A2\nExec=true\n' > "$TLS/Desktop/a.desktop"
 tl_run --check >/dev/null 2>&1; [[ $? -eq 1 ]] && pass "a changed launcher is untrusted again (content hash, not a flag)" || fail "content change not detected"
 : > "$TLS/db.calls"
 TL_DRY="$(tl_run --dry-run 2>&1)"
-echo "$TL_DRY" | grep -q '0 need trust/permission repair, 1 unsafe/modified left unchanged' &&
-    echo "$TL_DRY" | grep -q 'modified shipped content' && ! grep -q '^set' "$TLS/db.calls" && pass "--dry-run refuses modified shipped content without writes" || fail "--dry-run" "$TL_DRY"
+grep -q '0 need trust/permission repair, 1 unsafe/modified left unchanged' <<<"$TL_DRY" &&
+    grep -q 'modified shipped content' <<<"$TL_DRY" && ! grep -q '^set' "$TLS/db.calls" && pass "--dry-run refuses modified shipped content without writes" || fail "--dry-run" "$TL_DRY"
 
 # Added and edited launchers must not be silently approved on the next login.
 chmod 644 "$TLS/Desktop/a.desktop"

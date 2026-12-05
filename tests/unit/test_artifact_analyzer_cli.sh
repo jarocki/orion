@@ -17,10 +17,10 @@ if ls -d "$T"/home/Analysis/results/sample.bin-* >/dev/null 2>&1; then
 else
     fail "default output location" "rc=$rc; $(echo "$out" | tail -2)"
 fi
-echo "$out" | grep -q "Traceback" && fail "no traceback from an unwritable CWD" "$(echo "$out" | grep -m1 Error)" || pass "an unwritable CWD no longer matters (no traceback)"
+grep -q "Traceback" <<<"$out" && fail "no traceback from an unwritable CWD" "$(echo "$out" | grep -m1 Error)" || pass "an unwritable CWD no longer matters (no traceback)"
 
 out="$(HOME="$T/home" python3 "$ROOT/scripts/artifact-analyzer.py" "$T/sample.bin" -o "$T/ro/sub" 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && echo "$out" | grep -q "Cannot create output directory" && ! echo "$out" | grep -q Traceback; then
+if [ "$rc" -eq 2 ] && grep -q "Cannot create output directory" <<<"$out" && ! echo "$out" | grep -q Traceback; then
     pass "an unwritable -o fails with a sentence and exit 2"
 else
     fail "unwritable -o" "rc=$rc; $(echo "$out" | tail -2)"

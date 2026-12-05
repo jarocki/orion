@@ -10,7 +10,7 @@ if python3 - "$ROOT/scripts" "$WORK" <<'PY'
 import json, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from control_center.helpers import net_data as N
+from cockpit_tabs.helpers import net_data as N
 V = N.V
 work = Path(sys.argv[2])
 def ck(c, m):

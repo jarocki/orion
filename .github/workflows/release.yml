@@ -54,7 +54,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # Full history so CHANGELOG.md and git describe work on tag events.
           fetch-depth: 0
@@ -199,12 +199,16 @@ jobs:
       - name: Install release tooling on the runner (xorriso, squashfs-tools)
         if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.can_sign == 'true'
         run: |
+          # The runner image configures Microsoft's apt repository, which this job
+          # does not use. It answered 403 on 2026-11-27 (runs 45922215757 and
+          # 45939173768) and apt-get update failed the job. Drop it first.
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xorriso squashfs-tools
 
       - name: Import GPG signing key
         if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.can_sign == 'true'
-        uses: crazy-max/ghaction-import-gpg@v6
+        uses: crazy-max/ghaction-import-gpg@v7
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_PASSPHRASE }}
@@ -235,7 +239,7 @@ jobs:
       # Every listed file must exist (fail_on_unmatched_files: true).
       - name: Create DRAFT GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.can_sign == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: ${{ github.ref_name }}
           draft: true
@@ -254,7 +258,7 @@ jobs:
 
       - name: Upload build artifacts to Actions
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-artifacts-${{ github.run_id }}
           path: |

@@ -1,0 +1,39 @@
+# Orion-X: keep persistence volumes off the desktop and out of file managers.
+#
+# @decision DEC-PHASE13-108
+# @title Persistence volumes are hidden from udisks: the label `persistence`,
+#   a GPT partition named `persistence`, and an encrypted partition on the
+#   live stick itself
+# @status accepted
+# @category BOOT
+# @rationale QA of CI ISO 46328362422 (raw/u1-desktop.png): on an amnesic
+#   boot the stick's persistence partitions showed up as mountable desktop
+#   icons, "persistence" and "1.2 GB Encrypted". One click mounts the
+#   persistence volume behind live-boot's back (or offers to unlock it);
+#   on a boot that DID use it, it is the root overlay and unmounting it from
+#   the desktop pulls the floor out. UDISKS_IGNORE=1 is udisks's documented
+#   hint that desktop shells and file managers (gvfs, so xfdesktop and
+#   Thunar) must not show the device; it hides nothing from lsblk, blkid,
+#   cryptsetup or mount, so the manual steps in the User Guide still work.
+#   What identifies a persistence volume is what live-boot itself matches:
+#   the filesystem label (ID_FS_LABEL, also the LUKS2 header label) or the
+#   GPT partition name (ID_PART_ENTRY_NAME). The User Guide's encrypted
+#   recipe (`cryptsetup luksFormat` with no --label, on the dd'd stick's
+#   MBR table) leaves the LUKS container with neither, and the inner label
+#   is unreadable until unlocked, so that container is matched by place
+#   instead: a crypto_LUKS partition on the same disk as /run/live/medium.
+#   The stick holds the read-only image and, by the guide's design, only the
+#   persistence partition besides it; an encrypted partition on the
+#   computer's own disks is never hidden.
+#   Verify on a booted ISO with a persistence stick: `udevadm info
+#   /dev/sdX3 | grep UDISKS_IGNORE` prints UDISKS_IGNORE=1 and the desktop
+#   shows no icon for it.
+
+ACTION=="remove", GOTO="orionx_persistence_end"
+SUBSYSTEM!="block", GOTO="orionx_persistence_end"
+
+ENV{ID_FS_LABEL}=="persistence", ENV{UDISKS_IGNORE}="1"
+ENV{ID_PART_ENTRY_NAME}=="persistence", ENV{UDISKS_IGNORE}="1"
+ENV{DEVTYPE}=="partition", ENV{ID_FS_TYPE}=="crypto_LUKS", IMPORT{program}="/usr/lib/orionx/live-medium-sibling %k"
+
+LABEL="orionx_persistence_end"

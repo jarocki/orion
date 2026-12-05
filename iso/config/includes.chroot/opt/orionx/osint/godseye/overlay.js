@@ -60,7 +60,15 @@
       "flex:none;background:#171a21;color:#9aa0a6;border:1px solid #303848;" +
       "border-radius:5px;padding:4px 10px;font:11px ui-monospace,monospace;cursor:pointer");
     close.addEventListener("click", function () { bar.remove(); });
+    // DEC-PHASE13-089: the same way home as every other Workbench page.
+    var home = document.createElement("a");
+    home.href = "/";
+    home.textContent = "← Workbench";
+    css(home,
+      "flex:none;color:#7ab8ff;border:1px solid #303848;border-radius:5px;" +
+      "padding:4px 10px;font:11px ui-monospace,monospace;text-decoration:none");
     bar.appendChild(text);
+    bar.appendChild(home);
     bar.appendChild(close);
     return bar;
   }
@@ -125,6 +133,11 @@
     a.textContent = "← back to the GODSEYE preflight";
     css(a, "color:#7ab8ff");
     back.appendChild(a);
+    var wb = document.createElement("a");
+    wb.href = "/";
+    wb.textContent = "← Workbench";
+    css(wb, "color:#7ab8ff;margin-left:22px");
+    back.appendChild(wb);
     inner.appendChild(back);
 
     box.appendChild(inner);

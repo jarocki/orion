@@ -106,9 +106,9 @@ else fail "no KEV snapshot committed" "a committed catalog would rot silently"; 
 section "Sources — all four selectable, local needs nothing"
 HELP="$(python3 "$LQ" --help 2>&1)"
 for s in local r2 s3 api; do
-    if echo "$HELP" | grep -q "$s"; then pass "--source $s offered"; else fail "--source $s offered"; fi
+    if grep -q "$s" <<<"$HELP"; then pass "--source $s offered"; else fail "--source $s offered"; fi
 done
-if echo "$HELP" | grep -q 'default: local'; then pass "local is the default source"
+if grep -q 'default: local' <<<"$HELP"; then pass "local is the default source"
 else fail "local is the default source" "the credential-free path must be the default"; fi
 
 # The load-bearing one: a real report off a real file with NOTHING configured.
@@ -117,24 +117,24 @@ CLEANENV=(env -u R2_ACCOUNT_ID -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY
           -u S3_BUCKET -u HOME NO_COLOR=1
           "ORIONX_LOGQUERY_INTEL_DIR=$ORIONX_LOGQUERY_INTEL_DIR")
 if OUT="$("${CLEANENV[@]}" python3 "$LQ" --path "$WORK/evidence/access.log" \
-        --report sources --format csv 2>"$WORK/err.txt")" && echo "$OUT" | grep -q '198.51.100.7'; then
+        --report sources --format csv 2>"$WORK/err.txt")" && grep -q '198.51.100.7' <<<"$OUT"; then
     pass "local file reports with zero credentials and no HOME"
 else fail "local file reports with zero credentials" "$(cat "$WORK/err.txt")"; fi
 
 OUT="$(python3 "$LQ" --path "$WORK/evidence" --report summary --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q 'firewall_drop'; then
+if grep -q 'firewall_drop' <<<"$OUT"; then
     pass "a directory of mixed evidence is read (CLF + drop log + bus)"
 else fail "directory of mixed evidence" "$OUT"; fi
-if echo "$OUT" | grep -q 'normal'; then pass "access-log records parsed from the same directory"
+if grep -q 'normal' <<<"$OUT"; then pass "access-log records parsed from the same directory"
 else fail "access-log records parsed from the same directory" "$OUT"; fi
 
 OUT="$(cat "$WORK/evidence/access.log" | python3 "$LQ" --path - --report sources --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q '198.51.100.7'; then pass "stdin is a local source"
+if grep -q '198.51.100.7' <<<"$OUT"; then pass "stdin is a local source"
 else fail "stdin is a local source" "$OUT"; fi
 
 for s in r2 s3; do
     ERR="$("${CLEANENV[@]}" python3 "$LQ" --source "$s" --report summary 2>&1)"
-    if echo "$ERR" | grep -qi 'missing credential'; then
+    if grep -qi 'missing credential' <<<"$ERR"; then
         pass "$s without credentials fails with a named-variable message"
     else fail "$s without credentials names the variables" "$ERR"; fi
     if echo "$ERR" | grep -q -- '--path'; then
@@ -200,7 +200,7 @@ then pass "freshness classification and banners"; else fail "freshness classific
 # current. This is the silent-degradation case the whole design exists for.
 printf '{"CVE-2018-13379": {"ransomware": true}}\n' > "$WORK/intel/kev.json"
 STATUS="$(python3 "$LQ" --intel-status 2>&1)"
-if echo "$STATUS" | grep -qi 'undated\|age unknown'; then
+if grep -qi 'undated\|age unknown' <<<"$STATUS"; then
     pass "catalog with no recorded fetch time is reported UNDATED"
 else fail "catalog with no fetch time is UNDATED" "$STATUS"; fi
 
@@ -215,15 +215,15 @@ I.write_metadata(d, "https://example.invalid/kev.json",
                  now=time.time() - 95 * 86400)
 PY
 STATUS="$(python3 "$LQ" --intel-status 2>&1)"
-if echo "$STATUS" | grep -q 'STALE'; then pass "--intel-status reports a 95-day cache as STALE"
+if grep -q 'STALE' <<<"$STATUS"; then pass "--intel-status reports a 95-day cache as STALE"
 else fail "--intel-status reports STALE" "$STATUS"; fi
 if ! python3 "$LQ" --intel-status >/dev/null 2>&1; then pass "--intel-status exits non-zero when intel is degraded"
 else fail "--intel-status exits non-zero when degraded" "a script must be able to detect this"; fi
 
 RUN="$(python3 "$LQ" --path "$WORK/evidence/access.log" --report threats 2>&1 >/dev/null)"
-if echo "$RUN" | grep -q 'STALE'; then pass "every run's banner states the stale intel"
+if grep -q 'STALE' <<<"$RUN"; then pass "every run's banner states the stale intel"
 else fail "run banner states stale intel" "$RUN"; fi
-if echo "$RUN" | grep -qi "report 'threats'"; then
+if grep -qi "report 'threats'" <<<"$RUN"; then
     pass "an intel-dependent report warns again at the point of use"
 else fail "intel-dependent report warns at point of use" "$RUN"; fi
 
@@ -233,7 +233,7 @@ then pass "machine-readable output carries the intel state"
 else fail "JSON output carries the intel state" "a script consuming this must see staleness too"; fi
 
 DRY="$(python3 "$LQ" --path "$WORK/evidence/access.log" --report targeted --dry-run 2>&1 >/dev/null)"
-if echo "$DRY" | grep -q 'bus:warning/intel'; then
+if grep -q 'bus:warning/intel' <<<"$DRY"; then
     pass "stale intel is published to the R.A.I.N. bus as a warning"
 else fail "stale intel published to the bus" "$DRY"; fi
 
@@ -248,18 +248,18 @@ I.write_metadata(d, "https://example.invalid/kev.json",
                  now=time.time() - 2 * 86400)
 PY
 RUN="$(python3 "$LQ" --path "$WORK/evidence/access.log" --report summary 2>&1 >/dev/null)"
-if echo "$RUN" | grep -q 'intel: fresh'; then pass "a fresh cache reports 'fresh' with its age"
+if grep -q 'intel: fresh' <<<"$RUN"; then pass "a fresh cache reports 'fresh' with its age"
 else fail "fresh cache reports fresh" "$RUN"; fi
-if ! echo "$RUN" | grep -q 'STALE'; then pass "a fresh cache does not cry wolf"
+if ! grep -q 'STALE' <<<"$RUN"; then pass "a fresh cache does not cry wolf"
 else fail "fresh cache does not cry wolf" "$RUN"; fi
 DRY="$(python3 "$LQ" --path "$WORK/evidence/access.log" --report targeted --dry-run 2>&1 >/dev/null)"
-if ! echo "$DRY" | grep -q 'bus:warning/intel'; then
+if ! grep -q 'bus:warning/intel' <<<"$DRY"; then
     pass "a fresh cache publishes no staleness warning"
 else fail "fresh cache publishes no staleness warning" "$DRY"; fi
 
 # Enrichment must actually use the fetched catalog, or freshness is theatre.
 OUT="$(python3 "$LQ" --path "$WORK/evidence/access.log" --report threats --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q 'KEV+RANSOMWARE'; then
+if grep -q 'KEV+RANSOMWARE' <<<"$OUT"; then
     pass "the fetched catalog is applied (CVE-2018-13379 -> KEV+RANSOMWARE)"
 else fail "fetched catalog is applied" "$OUT"; fi
 
@@ -411,23 +411,23 @@ PY
 then pass "correlation assertions"; else fail "correlation assertions" "see output above"; fi
 
 OUT="$(python3 "$LQ" --path "$WORK/evidence" --report targeted 2>/dev/null)"
-if echo "$OUT" | grep -q 'targeted .*198.51.100.7'; then
+if grep -q 'targeted .*198.51.100.7' <<<"$OUT"; then
     pass "end-to-end: the targeted verdict reaches the operator's screen"
 else fail "end-to-end targeted verdict" "$OUT"; fi
-if echo "$OUT" | grep -q 'not that you are safe'; then
+if grep -q 'not that you are safe' <<<"$OUT"; then
     pass "the report states that 'widespread' is not a clean bill of health"
 else fail "report states absence-of-evidence caveat" "$OUT"; fi
 
 section "Focus"
 OUT="$(python3 "$LQ" --path "$WORK/evidence/access.log" --focus 203.0.113.0/24 --report sources --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q '203.0.113.5' && ! echo "$OUT" | grep -q '198.51.100.7'; then
+if grep -q '203.0.113.5' <<<"$OUT" && ! grep -q '198.51.100.7' <<<"$OUT"; then
     pass "--focus CIDR narrows the corpus"
 else fail "--focus CIDR narrows the corpus" "$OUT"; fi
 OUT="$(python3 "$LQ" --path "$WORK/evidence/access.log" --focus path:/.env --report sources --format csv 2>/dev/null)"
 if [[ "$(echo "$OUT" | grep -c '^[0-9]')" -eq 5 ]]; then pass "--focus path selects the five .env requesters"
 else fail "--focus path" "$OUT"; fi
 ERR="$(python3 "$LQ" --path "$WORK/evidence/access.log" --focus 'not-an-ioc!' --report summary 2>&1 >/dev/null)"
-if echo "$ERR" | grep -q 'unrecognized --focus token'; then
+if grep -q 'unrecognized --focus token' <<<"$ERR"; then
     pass "an unparseable focus token warns rather than silently matching all"
 else fail "unparseable focus token warns" "$ERR"; fi
 
@@ -546,33 +546,33 @@ then pass "detail flattening, precedence and sidecar assertions"; else fail "det
 
 # End to end: the reports now see what the detectors saw.
 OUT="$(python3 "$LQ" --path "$WORK/evidence/events.jsonl" --report ids --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q '^ET SCAN Nmap.*,2009582,T1046 Network Service Discovery,suricata,1,1,1,3,'; then
+if grep -q '^ET SCAN Nmap.*,2009582,T1046 Network Service Discovery,suricata,1,1,1,3,' <<<"$OUT"; then
     pass "--report ids: the Suricata signature row carries sid, technique, detector, sources, ports, tier"
 else fail "--report ids Suricata row" "$OUT"; fi
-if echo "$OUT" | grep -q '^Scan::Port_Scan,,T1046 Network Service Discovery,zeek,1,1,0,1,'; then
+if grep -q '^Scan::Port_Scan,,T1046 Network Service Discovery,zeek,1,1,0,1,' <<<"$OUT"; then
     pass "--report ids: the Zeek notice is a signature row too"
 else fail "--report ids Zeek row" "$OUT"; fi
-if ! echo "$OUT" | grep -q 'orionx-scanwatch'; then pass "--report ids excludes scanwatch (not an IDS)"
+if ! grep -q 'orionx-scanwatch' <<<"$OUT"; then pass "--report ids excludes scanwatch (not an IDS)"
 else fail "--report ids excludes scanwatch" "$OUT"; fi
 OUT="$(python3 "$LQ" --path "$WORK/evidence/events.jsonl" --report scans --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q '^198.51.100.7,2,2,suricata,ET SCAN Nmap.*,T1046 Network Service Discovery,2,80,4029,tcp,3,'; then
+if grep -q '^198.51.100.7,2,2,suricata,ET SCAN Nmap.*,T1046 Network Service Discovery,2,80,4029,tcp,3,' <<<"$OUT"; then
     pass "--report scans: per-source row joins scanwatch + Suricata (2 detectors, ports 80..4029)"
 else fail "--report scans 198.51.100.7 row" "$OUT"; fi
-if echo "$OUT" | grep -q '^203.0.113.60,1,1,zeek,Scan::Port_Scan,'; then
+if grep -q '^203.0.113.60,1,1,zeek,Scan::Port_Scan,' <<<"$OUT"; then
     pass "--report scans: the Zeek-only scanner is a row (visible only through detail)"
 else fail "--report scans Zeek-only row" "$OUT"; fi
 # #128: a producer-set detail.tool is the last column of the scans and ids rows.
 printf '%s\n' '{"ts": 1790000200, "severity": "critical", "source": "suricata", "category": "ids", "message": "ET SCAN Masscan Scan — 198.51.100.9 → 10.0.0.1:443", "id": "d4e5f60718293041", "detail": {"engine": "suricata", "src_ip": "198.51.100.9", "dest_ip": "10.0.0.1", "proto": "tcp", "sid": 2018489, "signature": "ET SCAN Masscan Scan", "dest_port": 443, "tool": "masscan", "tool_conf": "high"}}' > "$WORK/tool_events.jsonl"
 OUT="$(python3 "$LQ" --path "$WORK/tool_events.jsonl" --report scans --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q '^198.51.100.9,1,1,suricata,ET SCAN Masscan Scan,.*,masscan'; then
+if grep -q '^198.51.100.9,1,1,suricata,ET SCAN Masscan Scan,.*,masscan' <<<"$OUT"; then
     pass "--report scans: the producer-set tool reaches the per-source row"
 else fail "--report scans tool column" "$OUT"; fi
 OUT="$(python3 "$LQ" --path "$WORK/tool_events.jsonl" --report ids --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q '^ET SCAN Masscan Scan,2018489,.*,masscan'; then
+if grep -q '^ET SCAN Masscan Scan,2018489,.*,masscan' <<<"$OUT"; then
     pass "--report ids: the producer-set tool reaches the per-signature row"
 else fail "--report ids tool column" "$OUT"; fi
 OUT="$(python3 "$LQ" --path "$WORK/evidence" --report sources --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q '^203.0.113.60,'; then
+if grep -q '^203.0.113.60,' <<<"$OUT"; then
     pass "--report sources now counts a source that exists only in bus detail"
 else fail "--report sources sees detail-only source" "$OUT"; fi
 OUT="$(python3 "$LQ" --path "$WORK/evidence" --focus 203.0.113.60 --report requests --format csv 2>/dev/null)"
@@ -580,7 +580,7 @@ if [[ "$(echo "$OUT" | grep -c 'Zeek Scan::Port_Scan')" -eq 1 ]]; then
     pass "--focus <ip> --report requests reaches a Zeek event by its flattened address"
 else fail "--focus on a detail-only address" "$OUT"; fi
 OUT="$(python3 "$LQ" --path "$WORK/evidence/events.jsonl" --report threats --format csv 2>/dev/null)"
-if echo "$OUT" | grep -q 'ids,198.51.100.7'; then
+if grep -q 'ids,198.51.100.7' <<<"$OUT"; then
     pass "--report threats (tier-gated) lists the critical Suricata alert via severity->tier"
 else fail "--report threats sees the IDS alert" "$OUT"; fi
 OUT="$(python3 "$LQ" --path "$WORK/evidence" --report targeted --format json 2>/dev/null)"
@@ -590,12 +590,12 @@ sys.exit(0 if r['198.51.100.7']['hits'] >= 6 and r['198.51.100.7']['verdict']=='
     pass "targeted correlation folds bus events into the per-source verdict"
 else fail "targeted folds bus events" "$OUT"; fi
 LIST="$(python3 "$LQ" --list-reports 2>&1)"
-if echo "$LIST" | grep -q '^  ids ' && echo "$LIST" | grep -q '^  scans '; then
+if grep -q '^  ids ' <<<"$LIST" && grep -q '^  scans ' <<<"$LIST"; then
     pass "--list-reports offers ids and scans"
 else fail "--list-reports offers ids and scans" "$LIST"; fi
 GUIDE="$(python3 "$LQ" --guide 2>&1)"
 if echo "$GUIDE" | grep -q -- '--report ids' && echo "$GUIDE" | grep -q -- '--report scans' \
-   && echo "$GUIDE" | grep -qi 'sidecar\|/run/orionx/details'; then
+   && grep -qi 'sidecar\|/run/orionx/details' <<<"$GUIDE"; then
     pass "--guide names the ids/scans reports and the sidecar follow"
 else fail "--guide names ids/scans and sidecars"; fi
 
@@ -623,7 +623,7 @@ OUT="$(python3 "$WORK/sidecar_cli.py" "$LQ_DIR" "$WORK" 2>"$WORK/sidecar.err")"
 # A literal, not y\{700\}: BSD grep's RE_DUP_MAX is 255 and a larger bound is
 # an invalid pattern that fails quietly.
 FULL_ROW="ET EXPLOIT $(printf 'y%.0s' $(seq 1 700)),42,"
-if echo "$OUT" | grep -qF "$FULL_ROW"; then
+if grep -qF "$FULL_ROW" <<<"$OUT"; then
     pass "end to end: the ids report shows the full signature recovered from the sidecar"
 else fail "ids report shows the sidecar's full signature" "$(echo "$OUT" | cut -c1-120)"; fi
 if grep -q '1 completed from a sidecar' "$WORK/sidecar.err"; then
@@ -714,17 +714,17 @@ except SystemExit:
     pass
 PY
 ERR="$(python3 "$WORK/block_duckdb.py" "$LQ" "$WORK/evidence/access.log" 2>&1)"
-if echo "$ERR" | grep -q 'orionx-optional install duckdb'; then
+if grep -q 'orionx-optional install duckdb' <<<"$ERR"; then
     pass "a missing duckdb names the optional installer"
 else fail "missing duckdb names the installer" "$ERR"; fi
-if echo "$ERR" | grep -qi 'sqlite'; then
+if grep -qi 'sqlite' <<<"$ERR"; then
     pass "a missing duckdb points at the stdlib engine that already works"
 else fail "missing duckdb points at sqlite" "$ERR"; fi
-if ! echo "$ERR" | grep -q 'Traceback'; then pass "a missing duckdb produces no traceback"
+if ! grep -q 'Traceback' <<<"$ERR"; then pass "a missing duckdb produces no traceback"
 else fail "missing duckdb produces no traceback" "$ERR"; fi
 
 ERR="$(python3 "$LQ" --source r2 --report summary --env "$WORK/nonexistent.env" 2>&1)"
-if ! echo "$ERR" | grep -q 'Traceback'; then pass "a missing credentials file produces no traceback"
+if ! grep -q 'Traceback' <<<"$ERR"; then pass "a missing credentials file produces no traceback"
 else fail "missing credentials file produces no traceback" "$ERR"; fi
 
 if grep -q 'regex_available' "$LQ_DIR/logquery_engine.py" && \
@@ -749,16 +749,16 @@ chmod 600 "$WORK/creds/token.txt"
 ALL="$(python3 "$LQ" --source r2 --env "$WORK/creds/r2.env" --report summary 2>&1)
 $(python3 "$LQ" --source api --api-url http://127.0.0.1:1/none \
     --api-token-file "$WORK/creds/token.txt" --report summary 2>&1)"
-if ! echo "$ALL" | grep -q "$SECRET"; then pass "the R2 secret never appears in output"
+if ! grep -q "$SECRET" <<<"$ALL"; then pass "the R2 secret never appears in output"
 else fail "R2 secret never appears in output" "LEAKED"; fi
-if ! echo "$ALL" | grep -q "$TOKEN"; then pass "the API bearer token never appears in output"
+if ! grep -q "$TOKEN" <<<"$ALL"; then pass "the API bearer token never appears in output"
 else fail "API token never appears in output" "LEAKED"; fi
-if ! echo "$ALL" | grep -q 'AKIADONOTLEAK'; then pass "the access key id never appears in output"
+if ! grep -q 'AKIADONOTLEAK' <<<"$ALL"; then pass "the access key id never appears in output"
 else fail "access key id never appears in output" "LEAKED"; fi
 
 chmod 644 "$WORK/creds/r2.env"
 ERR="$(python3 "$LQ" --source r2 --env "$WORK/creds/r2.env" --report summary 2>&1)"
-if echo "$ERR" | grep -q 'group/world accessible'; then pass "a world-readable credentials file is flagged"
+if grep -q 'group/world accessible' <<<"$ERR"; then pass "a world-readable credentials file is flagged"
 else fail "world-readable credentials file is flagged" "$ERR"; fi
 chmod 600 "$WORK/creds/r2.env"
 
@@ -852,19 +852,19 @@ else fail "publishes via the orionx-event CLI"; fi
 if grep -q '"--source", "logquery"' "$LQ"; then pass "events are attributed to logquery"
 else fail "events are attributed to logquery"; fi
 DRY="$(python3 "$LQ" --path "$WORK/evidence" --report targeted --dry-run 2>&1 >/dev/null)"
-if echo "$DRY" | grep -q 'bus:.*forensics.*198.51.100.7'; then
+if grep -q 'bus:.*forensics.*198.51.100.7' <<<"$DRY"; then
     pass "a targeted verdict is published to the bus"
 else fail "targeted verdict published to the bus" "$DRY"; fi
 QUIET="$(python3 "$LQ" --path "$WORK/evidence" --report targeted 2>&1 >/dev/null)"
-if ! echo "$QUIET" | grep -q 'bus:'; then
+if ! grep -q 'bus:' <<<"$QUIET"; then
     pass "nothing is published unless --publish or --dry-run is given"
 else fail "no publishing without --publish" "$QUIET"; fi
 
-if echo "$DRY" | grep -q 'detail={'; then
+if grep -q 'detail={' <<<"$DRY"; then
     pass "findings carry structured --detail evidence for the Cockpit drill-down"
 else fail "findings carry --detail evidence" "$DRY"; fi
-if echo "$DRY" | grep -qE '"recurring": (true|false)' && \
-   echo "$DRY" | grep -q '"locally_uncommon_probe"'; then
+if grep -qE '"recurring": (true|false)' <<<"$DRY" && \
+   grep -q '"locally_uncommon_probe"' <<<"$DRY"; then
     pass "the detail carries recurrence and probe-uncommonness"
 else fail "detail carries recurrence and uncommonness" "$DRY"; fi
 if grep -q '"--detail"' "$LQ"; then pass "uses the orionx-event --detail flag"
@@ -1001,7 +1001,7 @@ done
 _LT="$(mktemp -d "$REPO_ROOT/tmp/linktest.XXXXXX")"
 ln -sf "$REPO_ROOT/scripts/logquery/orionx-freshen-intel" "$_LT/orionx-freshen-intel"
 _OUT="$(ORIONX_LOGQUERY_INTEL_DIR="$_LT/cache" bash "$_LT/orionx-freshen-intel" --no-root 2>&1 || true)"
-if echo "$_OUT" | grep -q 'ModuleNotFoundError'; then
+if grep -q 'ModuleNotFoundError' <<<"$_OUT"; then
     fail "freshen-intel imports its siblings when run via a symlink" "$(echo "$_OUT" | tail -2)"
 else
     pass "freshen-intel imports its siblings when run via a symlink"

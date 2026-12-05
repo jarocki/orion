@@ -326,12 +326,12 @@ CATOUT="$(python3 "$PD" --once --dry-run --no-nebula --posture-file "$CATTMP/pos
           --rules-dir "$CATTMP/rules" --canary-dir "$CATTMP/canary" \
           --live-window 0 --zeek-log-dir "$CATTMP/zeek" 2>&1)"
 if [[ -n "$CATOUT" ]]; then pass "dry run emits events to inspect"; else fail "dry run emits events" "no output"; fi
-if ! echo "$CATOUT" | grep -q '/ids:'; then
+if ! grep -q '/ids:' <<<"$CATOUT"; then
   pass "no self-diagnosis event is categorised 'ids' (would inflate THREAT PRESSURE)"
 else
   fail "self-diagnosis categorised as ids" "$(echo "$CATOUT" | grep '/ids:' | head -2)"
 fi
-if echo "$CATOUT" | grep -q 'IDS COVERAGE GAP'; then
+if grep -q 'IDS COVERAGE GAP' <<<"$CATOUT"; then
   if echo "$CATOUT" | grep 'IDS COVERAGE GAP' | grep -q '/health:'; then
     pass "the no-rules coverage gap is published as health"
   else
@@ -340,9 +340,9 @@ if echo "$CATOUT" | grep -q 'IDS COVERAGE GAP'; then
 else
   fail "no-rules coverage gap announced" "$CATOUT"
 fi
-if echo "$CATOUT" | grep -q 'Zeek' && echo "$CATOUT" | grep 'Zeek' | grep -q '/health:'; then
+if grep -q 'Zeek' <<<"$CATOUT" && echo "$CATOUT" | grep 'Zeek' | grep -q '/health:'; then
   pass "Zeek capability self-status is published as health"
-elif ! echo "$CATOUT" | grep -q 'Zeek'; then
+elif ! grep -q 'Zeek' <<<"$CATOUT"; then
   pass "Zeek capability self-status not emitted in this run (nothing to report)"
 else
   fail "Zeek self-status category" "$(echo "$CATOUT" | grep 'Zeek' | head -1)"

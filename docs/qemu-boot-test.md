@@ -63,6 +63,7 @@ bash scripts/qemu-boot-test.sh [options]
 | `--timeout <sec>` | Per-mode boot timeout in seconds | `300` |
 | `--post-boot-script <path>` | W7-4 attach point: host-side script run after boot marker is detected; receives `RUN_ID` and `SERIAL_LOG` as positional args | (none) |
 | `--keep-running` | W7-4 attach point: hold QEMU alive after marker detection so an external driver can attach | off |
+| `--disk-witness` | Attach a clean 64 MiB ext4 image to each boot as a writable virtio disk (a stand-in for the computer's own disk) and fail the mode if its superblock (`Filesystem state`, `Mount count`, `Last mount time`, `Last write time`, from `dumpe2fs -h`) or its SHA-256 changed. Needs `mkfs.ext4` and `dumpe2fs` (e2fsprogs); refused with `--keep-running`. CI passes it (issue #223, DEC-PHASE13-122) | off |
 | `--dry-run` | Validate prerequisites (ISO, QEMU, OVMF) without launching QEMU | off |
 | `--help` / `-h` | Show usage and exit | — |
 
@@ -99,10 +100,11 @@ bash scripts/qemu-boot-test.sh --mode uefi --ovmf /opt/ovmf/OVMF_CODE.fd
 | Package | Debian/Ubuntu | Fedora/RHEL | macOS |
 |---|---|---|---|
 | QEMU x86_64 system emulator | `qemu-system-x86` | `qemu-system-x86` | `brew install qemu` |
-| OVMF UEFI firmware | `ovmf` | `edk2-ovmf` | Homebrew `qemu` ships edk2 as `$(brew --prefix)/share/qemu/edk2-x86_64-code.fd`, not `OVMF_CODE.fd` — pass `--ovmf "$(brew --prefix)/share/qemu/edk2-x86_64-code.fd"` |
+| OVMF UEFI firmware | `ovmf` | `edk2-ovmf` | Homebrew `qemu` ships edk2 as `share/qemu/edk2-x86_64-code.fd`, not `OVMF_CODE.fd`; the harness finds it under `/opt/homebrew` and `/usr/local` (pass `--ovmf` for any other location) |
+| `mkfs.ext4`, `dumpe2fs` (only for `--disk-witness`) | `e2fsprogs` | `e2fsprogs` | `brew install e2fsprogs` (keg-only; the harness finds its `sbin`) |
 | `sha256sum` (or `shasum`) | `coreutils` (default) | `coreutils` (default) | built-in |
 
-CI installs `qemu-system-x86 ovmf` via apt on `ubuntu-latest`. Local
+CI installs `qemu-system-x86 ovmf e2fsprogs` via apt on `ubuntu-24.04`. Local
 developers typically already have these from prior Phase 7 work.
 
 ## KVM vs TCG
@@ -115,8 +117,9 @@ flags accordingly:
 | KVM (Linux host with `/dev/kvm` access) | `-enable-kvm -cpu host` | ~30s |
 | TCG fallback (no KVM, e.g. macOS, restricted CI runner) | `-accel tcg -cpu max` | ~120-270s |
 
-The default `--timeout 300` covers the slowest realistic TCG path on any
-`ubuntu-latest` SKU. Local KVM developers can pass `--timeout 90` for the
+The default `--timeout 300` was sized for the slowest realistic TCG path on
+a GitHub runner (DEC-PHASE7-021); CI passes `--timeout 1200` for TCG
+headroom, since hosted runners usually have no `/dev/kvm` (issue #27). Local KVM developers can pass `--timeout 90` for the
 fast path. **Performance is informational only** per DEC-PHASE7-004 — PASS is
 granted on marker detection within the timeout window; we do not gate on
 boot speed.
@@ -152,6 +155,8 @@ tmp/qemu-artifacts/<run-id>/
   serial-bios.log              # Full BIOS-mode serial console capture
   serial-uefi.log              # Full UEFI-mode serial console capture
   OVMF_VARS.fd                 # Per-run writable UEFI variable store (UEFI mode only)
+  disk-witness-<mode>.img.before/.after  # --disk-witness: superblock fields + SHA-256 before/after
+  disk-witness-<mode>.img      # --disk-witness: kept only when the boot changed it
   qemu-boot-summary.json       # Per-mode status, timing, ISO SHA-256, OVMF path, KVM state
 ```
 
@@ -169,13 +174,14 @@ back-to-back runs never collide.
   "host_kvm": true,
   "ovmf_path": "/usr/share/OVMF/OVMF_CODE.fd",
   "timeout_sec": 300,
-  "bios": { "status": "PASS", "boot_seconds": 28 },
-  "uefi": { "status": "PASS", "boot_seconds": 31 }
+  "bios": { "status": "PASS", "boot_seconds": 28, "disk_witness": "PASS" },
+  "uefi": { "status": "PASS", "boot_seconds": 31, "disk_witness": "PASS" }
 }
 ```
 
 `status` values: `PASS`, `FAIL`, `SKIP`, `NOT_RUN`. `ovmf_path` is `null` when
-no UEFI mode ran.
+no UEFI mode ran. `disk_witness` is `OFF` without `--disk-witness`, otherwise
+`PASS` or `FAIL`; a witness `FAIL` also makes that mode's `status` `FAIL`.
 
 ## W7-4 attach contract
 
@@ -233,22 +239,64 @@ mean what this section says** for the lifetime of W7-3.
 `.github/workflows/qemu-test.yml` runs the harness on every push and pull
 request to `develop`:
 
-- Runner: `ubuntu-latest`
-- Timeout: `timeout-minutes: 60` on the job (the ISO build alone is well past
+- Runner: `ubuntu-24.04` (pinned, DEC-PHASE13-037)
+- Timeout: `timeout-minutes: 90` on the job (the ISO build alone is well past
   the 10–15 min it took before the model import/consolidation step; each TCG
-  boot is another 5–15 min)
-- Steps: checkout → install `qemu-system-x86 ovmf` → log QEMU/OVMF/KVM
+  boot is another 5–15 min, and the in-guest probes wait for the model hash)
+- Steps: checkout → install `qemu-system-x86 ovmf e2fsprogs` → log QEMU/OVMF/KVM
   state and detect the OVMF path → set up Python 3.13 → install
   `requirements.txt` → build the ISO with `bash scripts/build-iso.sh` inside a
   privileged `debian:trixie-slim` container (live-build must see a Debian host;
   the container matches `iso/auto/config`'s `DISTRIBUTION="trixie"`) → restore
   workspace ownership → upload the ISO → `tests/integration/test-iso-hooks-applied.sh`
   (#32) → `tests/integration/test-iso-content-presence.sh` on the built ISO
-  (#43 gate) → `scripts/qemu-boot-test.sh --mode both --timeout 900 [--ovmf …]`
+  (#43 gate) → `scripts/qemu-boot-test.sh --mode both --timeout 1200 --disk-witness [--ovmf …]`
   → W7-4-B runtime verification, W7-5 performance benchmark, W7-6
-  failure-resilience check (each `continue-on-error`) → upload
+  failure-resilience check (all three are gates) → upload
   `tmp/qemu-artifacts/` as `qemu-artifacts-<github.run_id>` (always, even on
   failure), plus W7-4-B / W7-5 artifacts on failure.
+
+### In-guest gates (W7-4-B, W7-5)
+
+Two probes inside the booted guest, `/usr/lib/orionx/runtime-verify.sh` and
+`/usr/lib/orionx/perf-measure.sh`, write `ORIONX_VERIFY:` / `ORIONX_PERF:`
+lines to the serial console; the host-side tests
+(`tests/integration/test-w7-4-b-runtime-verify.sh`,
+`tests/integration/test-w7-5-performance.sh`) parse them and own every
+threshold (DEC-PHASE13-067). Both units start after `multi-user.target`, which
+waits for `nebula-integrity-check` to hash the 1.93 GB model: about 250 s
+under TCG emulation, more on a slow runner. The host waits up to 1200 s for
+each probe (`VERIFY_WAIT`, `PERF_WAIT`). Until v3.2.0 the waits were 90–120 s,
+so no probe line ever arrived, and `continue-on-error` kept the job green (#40).
+
+- **W7-4-B** checks the mesh units (opt-in: no `wg0` on a stock deck passes;
+  only a failed unit fails), AppArmor enforcement, the Matrix and Zeek unit
+  states, and what an operator sees: `graphical.target` active, the autologin
+  user's `xfce4-session` running (waited for up to 300 s), and no screen
+  locker running or installed (light-locker, xfce4-screensaver, xscreensaver;
+  the rc5 regression, #76/#78).
+- **W7-5** reports `virt`, `multi_user_seconds`, `boot_time_seconds` (the
+  start of the desktop session, `user@UID.service`), `desktop_ready`,
+  `ram_settled` and `idle_ram_bytes` (MemTotal − MemAvailable), with a
+  meminfo breakdown and the twelve largest processes for diagnosis. The ISO
+  size is measured host-side. Limits: ISO < 4 GiB; idle RAM < 1.25 GiB; boot
+  < 90 s under KVM or on hardware. Under TCG (`virt=qemu`) the boot time is
+  recorded, not judged: it measures the runner.
+- **Idle RAM is judged only on a settled desktop** (DEC-PHASE13-069). The
+  probe waits up to 300 s for `xfce4-panel`, its plugin processes
+  (`wrapper-2.0`), `xfdesktop` and `nm-applet`, then up to 180 s for two
+  readings 15 s apart to agree within 16 MB. A reading taken without both
+  (`desktop_ready=no`, `ram_settled=no`) fails as *not judged*. The fixed
+  20 s delay this replaced read 731 MB on a fast runner (the panel plugins
+  had not started) and 1,084–1,145 MB on slow ones. Settled, the 2 GiB VM
+  reads 1,137–1,144 MB (runs 45935445926, 45935445498, 45936482841); #218
+  tracks bringing it back under 1 GiB.
+
+To read a probe's output, open `serial-bios.log` in the run's artifacts and
+search for `ORIONX_VERIFY` or `ORIONX_PERF`. For a local boot that shows the
+whole journal on the serial line, add
+`systemd.journald.forward_to_kmsg=1 systemd.journald.max_level_kmsg=info` to
+the kernel command line.
 
 Until the switch to `debian:trixie-slim` (release/2.2.0), this workflow and
 `release.yml` built inside `debian:bullseye-slim` and could not produce the
@@ -311,7 +359,7 @@ summaries:
 
 | Annotation location | Decisions |
 |---|---|
-| `scripts/qemu-boot-test.sh` (header) | DEC-PHASE7-017, 018, 019, 020, 021, 022 |
+| `scripts/qemu-boot-test.sh` (header) | DEC-PHASE7-017, 018, 019, 020, 021, 022; DEC-PHASE13-122 (host-disk witness) |
 | `.github/workflows/qemu-test.yml` (header) | DEC-PHASE7-019, 021 |
 | `Makefile` (`test-qemu-boot` target) | DEC-PHASE7-017 |
 

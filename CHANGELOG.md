@@ -7,9 +7,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [v3.2.0] — 2026-11-27 (the Cockpit manages the deck)
+
+The Cockpit becomes the place to manage the deck. Optional tools install and
+remove from its Orion Tools tab through one manager, `orionx-optional`, which
+records what each install added and removes only that; the Workbench mirrors
+the state read-only. Auto-healing consent and Nebula warm-up move into the
+Settings drawer's Engine group. LIVE says where things stand and where they
+are heading: a one-word deck verdict, a TASKS strip, resource alarms that
+R.A.I.N. speaks, and 15-minute trends for threat pressure and attack sources.
+Ollama moves to 0.40.17 with the model store still read-only. Refused bus
+events are counted, and critical Zeek notices from an attacker can propose a
+block. The QEMU job's in-guest checks, silent since the model moved into the
+image, run again as gates and check the desktop session; with an honest
+reading, the idle-RAM budget is 1.25 GiB. `deck-check.sh` collects the
+hardware evidence in one command. After the first deck test, Suricata and
+Zeek run on any connected interface at Tier 1 and 2 and have Start/Stop
+switches, every Orion Tools entry shows its status and its switches,
+`nebula stop` frees the model's memory, and the header opens the Attack Map
+and the Workbench. After the second deck test, tiering survives an account rename in the first-boot wizard, the wizard's questions are no longer covered by kernel messages, the boot menu names its persistence modes, the Network tab carries the whole This network picture, the Workbench filters work, and a UI review for analyst use made selection, approval, posture changes and alarms safer. QA on the CI image then fixed encrypted persistence (it never unlocked), Firefox's background traffic, and the Cockpit's false "not enforced" alarms. gomuks and the `orionx-control-center` launcher are
+removed. The bundled Nebula model now carries its real licence (Qwen Research
+License: research and evaluation use only) and ships with it. CI builds and gates the ISO from the tag, the owner
+signs (DEC-PHASE13-029).
+
+Tried on the development image in QEMU (CI run 45936482841, 2026-11-27):
+ClamAV installed from the command line (5 packages, ACTIVE with signatures;
+the Tools tab and LIVE's TASKS strip followed it live) and uninstalled
+(exactly those 5 purged, the package count back to its starting value).
+
+*Needs the deck:* everything above ran in QEMU only. Narration timing (#96),
+the apt evidence (#121) and the v3.1.5 deck checks (#188) wait on a hardware
+boot; `sudo /opt/orionx/optional/deck-check.sh` collects all three. Idle RAM
+on the 2 GB deck with the Nebula model loaded is unmeasured (#218).
 
 ### Added
+
+- **Named persistence modes in the boot menu (DEC-PHASE13-081).** UEFI and
+  BIOS menus: "Orion-X Live (persistence if set up)" (the default, unchanged),
+  "Orion-X Live (encrypted persistence)" (`persistence-encryption=luks`, no
+  more editing the kernel line) and "Orion-X Live (amnesic: no persistence)",
+  which ignores a persistence volume. Installing to a hard drive is planned
+  for v3.5.0 (#221).
+- **This network on the Cockpit's Network tab (DEC-PHASE13-086).** The whole
+  passive picture: hosts, local/internet split, Zeek and OUI state, the
+  WPAD/NetBIOS/LLMNR/mDNS/LDAP/DHCP/SSDP/IoT chatter with who was heard, the
+  neighbour table with vendors, and the gateway and upstream probes with the
+  posture gate's current answer. Same module and same gate as the Workbench
+  page, which stays.
+- **Changing the threat posture asks first (DEC-PHASE13-097).** Tier 2 names
+  the interfaces decoys will answer on; Tier 0 says Suricata and Zeek stop.
+  Cancel changes nothing, and arrow keys ask too. Clicking the header's tier
+  opens Settings at Threat posture.
+- **Approving a defensive action asks first (DEC-PHASE13-093).** In plain
+  words with the revert time ("block all traffic from 10.0.2.2 for 1 h?"),
+  with a warning for the gateway or the deck's own address, and only if that
+  action is still pending.
+- **At Tier 2, downloads ask first (DEC-PHASE13-098).** Orion Tools says
+  installs contact deb.debian.org from this network; Install, Retry and
+  Download Samples confirm (nothing is blocked).
+- **BLIND and ACTION NEEDED in the deck verdict (DEC-PHASE13-092).** BLIND when
+  the IDS has no rules or is down, the tier is not enforced, or Tier 2's decoys
+  are not armed; ACTION NEEDED when approvals wait. DEGRADED also covers a
+  wanted sensor not running, the firewall down and a broken healing chain.
+  CPU during an install reads BUSY.
+- **Keys:** `?`/F1 lists them, F3 opens the Attack Map, F4 the Workbench, `f`
+  shows threats only, and Esc or a click on the dimmed tab closes Settings.
+
+- **Start/Stop for Suricata and Zeek (DEC-PHASE13-073).** Orion Tools →
+  Sensors has a tile for each with Start, Stop and Follow tier. The buttons
+  write a request (`~/.config/orionx/sensors`); `orionx-postured` stays the
+  one thing that starts and stops the sensors and folds the request into the
+  tier's plan, so its 30-second reassert no longer fights a hand-started
+  sensor. Choosing a tier clears the overrides. `posture-status.json` gains
+  a `sensors` block (wanted, why, running, interfaces). Asked for in the
+  v3.2.0 deck test.
+
+- **Orion Tools: every tool is a status tile with its switches
+  (DEC-PHASE13-074).** Sensors & services (Suricata, Zeek, the Nebula
+  runtime, the Workbench server), Optional tools, Guided actions and On this
+  deck are drawn by one tile: status light, status word, one line saying why,
+  and the buttons that apply (start/stop, install/uninstall, run/open). On
+  this deck lists the whole catalogue and marks an absent entry MISSING
+  instead of hiding it. Group boxes no longer share one height, which left
+  the empty space visible in the earlier screenshot.
+
+- **Attack Map and Workbench buttons in the Cockpit header**, beside
+  Settings, on every tab. They were reachable only through Settings → Open
+  the Workbench and by clicking two LIVE panels.
+
+- **`nebula stop` and `nebula start` (DEC-PHASE13-070).** `nebula stop`
+  unloads every loaded model through the loopback API, then stops
+  `nebula-warmup` and `nebula-runtime` with plain `systemctl` (polkit asks if
+  it needs to), and says how much memory came back. Already stopped is not an
+  error; a refused stop exits non-zero and says why. Nothing restarts the
+  runtime until `nebula start` or a reboot. Asked for in the v3.2.0 deck test.
 
 - **`/opt/orionx/optional/deck-check.sh`: the hardware boot test in one
   command.** For the v3.2.0 boot test: it bundles, read-only, the evidence
@@ -81,6 +172,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One palette and one set of state words on every tab (DEC-PHASE13-094).**
+  STOPPED and NOT JOINED are grey, an inactive firewall is red everywhere, the
+  tier pill is red only when something is wrong, and status words are
+  readable (NOT INSTALLED 6.7:1, LIVE's oldest rows 5:1, the Workbench's faint
+  text 5.8:1).
+- **LIVE's stream folds repeats into one row ×N and tags the deck's own
+  messages SYS (DEC-PHASE13-095).** The header fits 1280 px with hostname and
+  address (DEC-PHASE13-096).
+- **Plain words on screen.** Auto-healing actions read "Block an attacking
+  address" with the class id on hover; decision IDs and test paths are gone
+  from the Workbench; the Settings drawer's duplicate Workbench button is gone.
+
 - **Ollama 0.30.7 → 0.40.17 (#163, DEC-PHASE13-068).** The new version
   stores each model tag as a link to a manifest blob (`manifests-v2/`), so
   the build's store consolidation learned that layout: it keeps the manifest
@@ -95,6 +198,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three blobs; installed size 77.1 MB after the GPU prune (65.9 MB before).
   The content gate checks the shipped store (section 45). Not yet verified on
   a deck with AppArmor enforcing; that is the v3.2.0 boot test.
+- **The Cockpit's tab package is `scripts/cockpit_tabs/` (DEC-PHASE13-126).**
+  It was `scripts/control_center/`, the last use of the Control Center's name
+  after #192. The image path moves with it (`/opt/orionx/scripts/cockpit_tabs/`),
+  as do the panel widgets' genmon commands; nothing else changes. A home
+  directory kept on a persistence volume from an earlier release still points
+  its four panel widgets at the old path: copy
+  `/etc/skel/.config/xfce4/panel/genmon-{4,5,6,7}.rc` into
+  `~/.config/xfce4/panel/` and run `xfce4-panel -r`.
+- **CI baseline (DEC-PHASE13-128).** No workflow floats on `ubuntu-latest`
+  any more (Lint and E2E pin `ubuntu-26.04`, the image they last passed on);
+  every action moved to its Node 24 major (checkout v7, setup-python v7,
+  upload-artifact v7, action-gh-release v3, ghaction-import-gpg v7), which
+  ends the "Node.js 20 is deprecated" warning on every run; Lint has a
+  30-minute timeout; and a new push to a PR or release branch cancels the run
+  it supersedes (never on `develop`, never for a tag build).
+  `tests/unit/test_ci_workflows.sh` keeps all four.
+- **The QEMU gate's `graphical_target` check no longer races the display
+  manager (DEC-PHASE13-129).** It read `graphical.target` once, the moment
+  the probe started (right after `multi-user.target`); on a slow boot that is
+  before LightDM is up, so one of two runs on the same commit failed
+  (47030456599). It now runs after the desktop wait and polls for up to
+  300 s; a failure names the jobs systemd still has queued.
+
+### Security
+
+- **Once the first-boot wizard has set a password, `sudo` asks for it except
+  for a reviewed list of Orion-X commands (#203, DEC-PHASE13-123).** The
+  wizard installs `/etc/sudoers.d/zz-orionx-operator` (checked with
+  `visudo` before and after it is moved into place) for the uid-1000
+  account: full `sudo` with the password, and no password for
+  `orionx-mesh join|status|peers|leave|candidates|psk status`,
+  `orionx-capture start|stop IFACE|status|list`, `orionx-diag`,
+  `orionx-freshen-intel|yara|suricata` and
+  `orionx-heal status|verify|pending|list|log|confirm|deny|undo ID`, with
+  their arguments pinned and started in `/` (and their inline `python3 -c`
+  calls now run with `-I`/`-P`, so a planted module in the caller's directory
+  is never imported as root). It also replaces live-config's
+  polkit rule that approved every desktop privilege request with a comment,
+  so `pkexec` and the Cockpit's optional-tool installs ask for the password
+  too. Everything else asks: `orionx-optional`, `setup-matrix.sh`,
+  `setup-wireguard.sh`, `run-lynis.sh`, `orionx-capture export`, the
+  WireGuard import, `orionx-wizard`, `systemctl`, `apt`. Every Cockpit and
+  menu launch that uses `sudo` runs in a terminal, so the prompt can
+  appear. Without a new password (left blank, the no-questions boot) nothing
+  changes, and the wizard's summary and the journal say `sudo` stays
+  password-free. Checked in CI against Debian's sudo 1.9.16 (a
+  `debian:trixie` container) and on a booted image in QEMU (sudo, polkit and
+  the desktop actions that stay password-free).
+- **`orionx-mesh`, `orionx-freshen-intel`, `orionx-freshen-yara` and
+  `orionx-freshen-suricata` no longer refuse when typed without `sudo` (#228,
+  DEC-PHASE13-127).** On the deck, `orionx-mesh join` stopped with "requires
+  root privileges"; the allowlist only helped an operator who knew to type
+  `sudo`. Started without root from a terminal, each now says so in one line
+  and re-runs itself with `sudo`: an allowlisted invocation asks no password,
+  anything else gets sudo's usual prompt. Without a terminal (timers, the
+  Cockpit) they refuse as before; `ORIONX_NO_AUTO_SUDO=1` turns it off.
 
 ### Removed
 
@@ -107,9 +266,208 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (the loopback page never writes) moved with its rule to `osint_server.py`.
   The Orion Tools tab already lists on-deck tools from the Workbench
   catalogue at runtime, so the two surfaces cannot drift.
+- **gomuks (#206, DEC-PHASE13-124).** Its optional installer could never
+  install (no pinned artifact, and the old download URL returned 404), so the
+  catalogue listed it as blocked. The legacy terminal client is built on the
+  deprecated libolm, and the current one needs a separate gomuks backend
+  running beside it, so the owner dropped it; DEC-PHASE13-003 (2026-10-18)
+  had decided the same but was never carried out. Element (GUI, optional) and
+  matrix-commander (CLI, in the image) are the Matrix clients. gomuks will be
+  reconsidered when gomuks/gomuks#662 ships a terminal client with the
+  backend embedded.
 
 ### Fixed
 
+- **`orionx-mesh join --config FILE` joined in discovery mode, broadcasting
+  LAN beacons (DEC-PHASE13-130).** The documented form put `--config` after
+  `join`, where it was ignored; and with `--config` first, a missing file only
+  warned and joined with no peers. An operator who chose a pre-planned config
+  to stay quiet got the opposite. `join` now takes `--config FILE` in either
+  position, refuses any other argument, and stops before touching keys or
+  interfaces when the file cannot be read. Present since the mesh CLI; found in
+  the v3.2.0 final QA.
+- **The bundled Nebula model was labelled Apache-2.0 and shipped without its
+  licence (#224, DEC-PHASE13-120).** Qwen2.5-3B-Instruct is under the Qwen
+  RESEARCH LICENSE AGREEMENT, which allows use and redistribution for research
+  or evaluation purposes only and requires every copy to carry the agreement
+  and a NOTICE file. The image now ships both next to the model
+  (`/opt/orionx/nebula/models/LICENSE`, `NOTICE`) and in
+  `/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct/`; the build refuses a
+  missing file or a changed licence text. The model manifest, README, User
+  Guide §8 and `manifest.json` now name the licence. The model and Nebula's
+  behaviour are unchanged. v3.0.0 to v3.1.6 shipped the same model,
+  mislabelled as Apache-2.0, without its licence files; each of those
+  releases gets a licence note (DEC-PHASE13-121). v3.5.0 replaces the model
+  with an Apache-2.0 one (#227).
+- **The default boot entry wrote to the computer's own disks (#223,
+  DEC-PHASE13-122).** The default, "no questions" and "failsafe" entries asked
+  for persistence without saying where to look, so live-boot mounted every
+  partition of the computer read-write while searching, which changed ext4
+  mount counts and mount times (and can replay a journal or set a FAT dirty
+  bit). Every persistence entry now carries `persistence-storage=filesystem`:
+  live-boot reads partition labels and mounts only a partition labelled
+  `persistence`. The QEMU gate now boots with a clean ext4 disk attached and
+  fails if its superblock or contents changed.
+- **The "encrypted persistence" entry booted amnesic without a word
+  (DEC-PHASE13-104).** live-boot needs cryptsetup, its askpass and dm-crypt in
+  the initramfs and silently drops the request without them; the image had no
+  `cryptsetup-initramfs`. It now does (+1.1 MB initrd). The passphrase prompt
+  shows on the screen (and on serial when a serial port exists), and the Phoenix
+  splash script, which called functions plymouth does not have, draws the prompt
+  again. If encryption was asked for and nothing unlocked, the first-boot wizard
+  says the session is amnesic.
+- **Firefox contacted Mozilla and Google on its own, even at Tier 2
+  (DEC-PHASE13-116).** Opening the Workbench fetched updates, Safe Browsing
+  lists, remote settings, push, geolocation, studies, the OpenH264 codec and
+  DNS over HTTPS: 16 hosts and 36.9 MB in 5 idle minutes in a trixie
+  container, and none afterwards. Enterprise policies and locked preferences now
+  apply to every Firefox on the deck; pages opened on purpose still load. The
+  cost: no Safe Browsing, OCSP, DRM video, geolocation or Translations.
+- **The deck looked up its download hosts every 30 s, even at Tier 2
+  (DEC-PHASE13-119).** `orionx-optional status`, which the Workbench and the
+  Cockpit poll, resolved github.com, huggingface.co, pypi.org and five more
+  on every call: 321 DNS queries in 13.5 minutes in the final QA capture, a
+  list that names the deck to the network's resolver. `status` now reports
+  from the routing table and sends nothing; a host is looked up when you
+  install, or with `status --resolve`.
+- **One Workbench server and one tab (DEC-PHASE13-117/118).** Each launch
+  after Firefox closed started another server (8787, 8788, 8789), and a busy
+  server read as stopped; every Open added a tab and Firefox offered to restore
+  the session. The server holds a lock for its life, launches reuse it, the
+  Workbench opens in one reused tab, keeps its cache in memory, and comes to the
+  front.
+- **False "Tier 1 NOT enforced" on a healthy deck (DEC-PHASE13-109).**
+  `orionx-postured` wrote its status every 30 s and the Cockpit called it stale
+  after 30 s. It now writes every 2 s and says so; one rule (20 s) decides
+  staleness everywhere.
+- **"IDS DOWN" during a normal start, in a toast that never cleared
+  (DEC-PHASE13-110).** A tier being applied reads "IDS STARTING" in amber; a
+  warning toast that clears is replaced by "(resolved)".
+- **Toasts swallowed clicks up to 220 px above them (DEC-PHASE13-111)**, so
+  Dismiss and Retry looked dead after a failed install.
+- **Sensor and service buttons moved under the cursor (DEC-PHASE13-112).**
+  Every tile keeps the same buttons in the same places in every state (a button
+  that does not apply is greyed, with the reason on hover), updates in place and
+  follows the deck every 2 s. Starting or stopping Nebula never raises an alarm.
+- **The first-boot wizard's summary vanished within 2 s (DEC-PHASE13-105).** It
+  now waits for Enter (or 30 s) before the desktop starts; console text is
+  ASCII and a timed-out prompt ends its line.
+- **Power-off waited for "remove the live-medium … press ENTER" on the serial
+  console (DEC-PHASE13-106)**; the menus carry `noeject`.
+- **Firewall drop logging flooded the screen and serial console
+  (DEC-PHASE13-107).** It is budgeted per source (25/s) and overall (100/s) at
+  debug level; every packet is still dropped and the scan detector still sees
+  scans.
+- **The This network picture claimed "no connections" when it ran out of
+  time**; it now says the read was incomplete, calls an installed Zeek "not
+  running" rather than "absent", and "Open the page" keeps the window.
+- **Also:** the optional-tools panel no longer reflows the grid and keeps each
+  tool's log; a network failure is named as the cause; `dig` is found; the Mesh
+  tab says "not joined" instead of blaming a timer; with Settings open the keys
+  drive the drawer, not LIVE behind it; the tier radio moves only after
+  confirmation; the verdict holds resource levels like the bus alarm;
+  DEFENSIVE ACTIONS and consent events use plain words; the failsafe entry
+  drops `splash`; the GRUB highlight is white on red (7.8:1); persistence
+  partitions are hidden from the desktop.
+
+- **After the first-boot wizard renamed the account, the threat-posture tier
+  and the sensor Start/Stop did nothing (DEC-PHASE13-076).** The deck stayed at
+  Tier 0. `orionx-postured` and `orionx-heald` found the operator by the
+  live-config name in their units (`ORIONX_OPERATOR_USER=orionx-operator`), so
+  after a rename they read requests from a home that no longer existed. Both
+  now find the operator as the account with uid 1000, using its real home, on
+  every read. Reproduced and fixed in QEMU with the account renamed to `john`:
+  Tier 1 starts Suricata and Zeek in 38 s, Tier 0 stops them in 9 s.
+- **A Start no longer reads "stopped by you … Tier 0" (DEC-PHASE13-077).** The
+  sensor tile joined the local request with the daemon's state. One table now
+  gives each state its own word and line: STARTING… / STOPPING… (button
+  disabled), NOT APPLIED (with where the daemon reads requests), REFUSED (with
+  its reason), FAILED kept apart from STARTING, and WAITING in amber. Nebula's
+  tile shows STARTING… / STOPPING… until `nebula start|stop` returns.
+- **The rest of the rename (DEC-PHASE13-099).** The wizard now repoints every
+  LightDM `autologin-user` (live-config also writes one into
+  `/etc/lightdm/lightdm.conf`, so the deck stopped at the login screen),
+  gives `nebula-mcp` the new home's `Analysis` folder through a drop-in, and
+  `orionx-diag` checks the operator by uid 1000. The wizard summary shows the
+  hostname actually set.
+- **Kernel and firewall messages covered the first-boot questions
+  (DEC-PHASE13-080).** While the wizard asks, kernel console output goes to
+  tty12 (Alt+F12 shows it, Alt+F1 returns); serial and the journal keep every
+  line. Each question starts on a cleared screen and warnings are repeated in
+  the summary.
+- **The Workbench filter chips seemed to do nothing (DEC-PHASE13-088).** They
+  filtered only the off-deck list, about 5,300 px below them. A **Show** row
+  now picks the section (the others hide) and an **Off-deck topic** row
+  narrows the links, with counts, a status line, **clear filters**, and `/`
+  and Esc in the search box.
+- **The Workbench's way back said "surface" (DEC-PHASE13-089).** The Attack
+  Map, This network and the GODSEYE preflight show **← Workbench** at the top
+  left (Alt+Left too); the preflight had no way back.
+- **Orion Tools' "This network" tile opened the Workbench launcher**, not the
+  page.
+- **The optional-tool install panel resized while an install ran
+  (DEC-PHASE13-084/085, -101).** It keeps one size, with Install, Pop out and
+  Dismiss at its top; neither stops the install, and a failure stays readable.
+  Tiles update in place instead of being rebuilt on every poll, toasts no
+  longer resize the tabs, and LIVE's TASKS strip keeps its place.
+- **The deck's own actions raised alarms (DEC-PHASE13-091).** Arming Tier 2
+  deception counted as a threat, and any warning, including CPU AMBER and the
+  posture request, flashed the screen red. Arming and disarming are now
+  `posture` events, and only threats flash; the deck's own warnings pulse the
+  verdict once.
+- **LIVE's selection followed a row, not an event (DEC-PHASE13-090).** New
+  events moved the selected row, so the detail view, squelch and tune could
+  act on an event the analyst had not read. Selection follows the event, and
+  the stream pauses while a row is selected ("PAUSED · N new — Home resumes").
+- **The header showed the requested tier as if it were in force.** It now shows
+  the enforced tier, and a pending request as "TIER 0 · PASSIVE → 1 requested".
+- **Stopping Suricata while it started left it "failed" (DEC-PHASE13-100).**
+  `suricatasc -c shutdown` exits 1 before the command socket exists; the stop
+  command's failure is now tolerated, so the unit ends inactive.
+
+- **Tier 1 and 2 ran no sensor on a quiet network (DEC-PHASE13-071).** Suricata
+  and Zeek captured only on an interface that received 5 packets in 30
+  seconds. On the deck at Tier 2 neither ran, and in QEMU a running Suricata
+  was stopped as soon as the link went quiet, then restarted when traffic
+  came back. An interface the kernel reports up (a connected Wi-Fi card, a
+  cabled port) is now captured whether or not it is busy; the packet test
+  still decides for interfaces with no such state (WireGuard, tun).
+- **A false CRITICAL "Suricata REJECTED its configuration" on every start
+  (DEC-PHASE13-072).** `orionx-postured` tests the config before starting the
+  engine, inside its own sandbox, where `/var/log/suricata` is read-only. The
+  test failed with "The logging directory ... is not writable", the daemon
+  published a CRITICAL saying the IDS could not start, and held the start
+  back until its 30-second recovery started it anyway. Pointing the test at
+  a writable directory then exposed a second fault that the first had hidden:
+  loading the 3,200 shipped rules peaks at 124.3 MB, the daemon's cap is
+  128 MB, and the kernel's out-of-memory killer took the daemon down in a
+  restart loop. The test now runs in a transient systemd unit of its own
+  (`systemd-run --wait --pipe`), capped at `suricata.service`'s own
+  MemoryMax and writing its logs to a directory systemd creates and removes.
+  Both found in QEMU on the v3.2.0 image; verified there afterwards: no
+  rejection, no restarts, Suricata confirmed capturing.
+- **`nebula start` ended in a traceback when the runtime was slow to come
+  up.** The runtime first runs the model integrity check (4 min 22 s of CPU
+  under QEMU); the 120-second limit on `systemctl start` raised
+  `TimeoutExpired`. The limit is now 300 s and a timeout is reported as
+  "still starting", with where to look.
+- **Disabled buttons looked enabled on every Cockpit tab.** The page-wide
+  label colour out-ranked the disabled style for the label inside a button,
+  so, for example, Zeek's Uninstall (it ships with the image) looked
+  clickable. Seen in the v3.2.0 screenshots.
+- **A Nebula runtime stopped on purpose showed as DOWN (DEC-PHASE13-075).**
+  LIVE's SYSTEMS panel and the Awareness tab drew any stopped runtime red,
+  the same as a crash. A clean stop (systemd's `inactive`, e.g. after
+  `nebula stop`) is now a grey STOPPED; only `failed` is red.
+- **README: Suricata ships rules.** The Suricata entry still said it ships no
+  threat rules and detects nothing until `orionx-freshen-suricata` runs; the
+  curated ET-Open set has been on the image since DEC-PHASE13-043.
+- **The memory alarm names the programs using the memory.** It ended with
+  "the largest processes: ps aux --sort=-rss | head", a command to type,
+  which R.A.I.N. spoke as if `ps aux` were the biggest process. It now reads
+  `/proc` and names the top three programs by resident memory, each
+  program's processes summed (e.g. "largest: ollama 2.1 GiB, firefox-esr
+  612.0 MiB (9 processes), Xorg 140.0 MiB"). Found in the v3.2.0 deck test.
 - **Refused bus events leave evidence (#189, DEC-PHASE13-065).** heald and
   postured drop unsigned, forged, stale and replayed bus events, correctly but
   silently. Each now counts them by reason, in memory, publishes the counts
@@ -166,11 +524,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openjdk-21-jdk`. TrID's definitions pin had gone stale because upstream
   replaces `triddefs.zip` in place; the definitions are now checked for shape
   (one `triddefs.trd`, under 64 MB) and their hash logged, while the TrID
-  program stays pinned (DEC-PHASE13-059). gomuks is removed (DEC-PHASE13-003 of
-  2026-10-18, recorded but never carried out; reconfirmed 2026-11-26, #206):
-  its legacy terminal client is built on the deprecated libolm and the
-  current one needs a separate backend. Element (GUI) and matrix-commander
-  (CLI, in the image) are the Matrix clients.
+  program stays pinned (DEC-PHASE13-059). gomuks is removed (see Removed).
 - **Release staging asks for the gpg passphrase first, and recovers from a
   failed signature by itself (#193, DEC-PHASE13-056).** `owner-release.sh`
   points gpg-agent's pinentry at the owner's terminal and asks once before it
@@ -180,6 +534,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recorded source matches and refuses any other. v3.1.4, v3.1.5 and v3.1.6 each
   lost a staging run to an unseen pinentry timeout and needed a hand-written
   resume script.
+- **The Cockpit no longer promises a password prompt that never appears.**
+  The Orion Tools tab said "admin password asked once, then remembered about
+  5 minutes (polkit)", and the Engine group's at-boot switch said it asks for
+  the admin password. On the built image, live-config's
+  `sudo_on_live.rules` approves every polkit action for the live account, and
+  `pkcheck` authorizes `org.orionx.optional.manage` with no prompt (exit 0,
+  2026-11-27; DEC-PHASE13-058 records the measurement). That holds until the
+  first-boot wizard sets a password, which now replaces the rule (#203,
+  DEC-PHASE13-123, under Security above); both lines say exactly that, and
+  the User Guide's §15 matches its §3.
+- **The Cockpit pointed to the Workbench for controls that moved (#201).** The
+  DEFENSIVE ACTIONS pane's "autonomy is OFF" line and the Nebula tab's warm-up
+  line said *Workbench → Engine*; both say *Settings (F2) → Engine* now.
+- **`orionx-diag` failed on a deck where ClamAV was installed the supported
+  way.** Its base-image gate (DEC-PHASE11-009) failed whenever ClamAV was
+  installed, and told the operator to run `install-clamav.sh`. It now passes
+  when `orionx-optional` recorded the install
+  (`/var/lib/orionx/optional/clamav.json`) and still fails for a ClamAV with
+  no record, which is what came with the image; the remedy names
+  `orionx-optional`. `tests/unit/test_orionx_diag_clamav.sh` runs the real
+  script with a stubbed dpkg for all three cases.
+- **CI no longer fails when Microsoft's apt repository does.** GitHub's runner
+  image configures `packages.microsoft.com`, which no job uses; it answered
+  403 twice on 2026-11-27 and `apt-get update` failed the QEMU job before it
+  started (runs 45922215757, 45939173768). The QEMU, E2E and release jobs drop
+  that source before updating.
+- **Documentation brought up to v3.2.0.** README: what is new, the optional
+  tools as one manager, the Settings → Engine home for auto-healing consent,
+  the Cockpit's actual tabs, Ollama 0.40.17, and Known issues that are open
+  now (the v3.1.0 hardware findings it still listed were fixed in v3.1.1 and
+  v3.1.5). User Guide: the Settings drawer's Engine group, `orionx-optional`,
+  `orionx-heal`, `nebula warmup`, `deck-check.sh` and `apt-evidence.sh` in the
+  command reference; three pointers to controls that had moved; `--tab`
+  listed a `healing` tab that does not exist. `docs/qemu-boot-test.md`: what
+  the in-guest gates check and their limits; the in-guest steps are no longer
+  `continue-on-error`. New screenshots from the development image in QEMU:
+  the desktop and the login screen; the Cockpit's LIVE tab, Orion Tools tab
+  (top, and its Guided actions and On this deck groups) and Settings drawer
+  were retaken on the release-branch image after the deck-test fixes.
 
 ---
 

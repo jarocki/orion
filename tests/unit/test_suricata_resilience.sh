@@ -55,6 +55,11 @@ if grep -qE '^ExecStart=$' "$DROPIN"; then pass "drop-in resets ExecStart before
 # One authority for restarts. systemd's own Restart=on-failure fighting
 # orionx-postured's bounded recovery is what produced the observed storm.
 if grep -qE '^Restart=no$' "$DROPIN"; then pass "systemd restart disabled; postured is the single restart authority"; else fail "Restart=no missing" "two components will restart one service"; fi
+# DEC-PHASE13-100: before the engine opens its command socket, suricatasc
+# exits 1; without '-' that made a stop during start-up a FAILED unit.
+if grep -qE '^ExecStop=$' "$DROPIN" && grep -qE '^ExecStop=-/usr/bin/suricatasc -c shutdown /var/lib/suricata/orionx-command.socket$' "$DROPIN"; then
+  pass "ExecStop tolerates a missing command socket (stop during start-up ends inactive, not failed)"
+else fail "ExecStop '-' prefix" "$(grep -n '^ExecStop' "$DROPIN")"; fi
 
 section "Interface selection from kernel counters"
 if python3 - "$MOD" <<'PY'
@@ -506,8 +511,8 @@ echo 0 > "$TMP/posture"
 E2E0="$(python3 "$PD" --once --dry-run --no-nebula --posture-file "$TMP/posture" \
         --sysfs "$SYSFS" --interfaces-yaml "$TMP/ifaces.yaml" \
         --suricata-config "$TOPCFG" --rules-dir "$TMP/rules" --canary-dir "$TMP/canary" 2>&1)"
-if ! echo "$E2E0" | grep -qE 'systemctl (start|restart) suricata'; then pass "Tier 0 end to end starts no service"; else fail "Tier 0 starts nothing" "$E2E0"; fi
-if ! echo "$E2E0" | grep -q 'gate create'; then pass "Tier 0 creates no lazy-start gate"; else fail "Tier 0 creates no gate" "$E2E0"; fi
+if ! grep -qE 'systemctl (start|restart) suricata' <<<"$E2E0"; then pass "Tier 0 end to end starts no service"; else fail "Tier 0 starts nothing" "$E2E0"; fi
+if ! grep -q 'gate create' <<<"$E2E0"; then pass "Tier 0 creates no lazy-start gate"; else fail "Tier 0 creates no gate" "$E2E0"; fi
 if [[ ! -f "$TMP/ifaces.yaml" ]]; then pass "Tier 0 writes no interface config"; else fail "Tier 0 writes no interface config"; fi
 
 echo 1 > "$TMP/posture"
@@ -517,15 +522,15 @@ echo 1 > "$TMP/posture"
 WARM="$(python3 "$PD" --once --dry-run --no-nebula --posture-file "$TMP/posture" \
         --sysfs "$SYSFS" --interfaces-yaml "$TMP/ifaces.yaml" \
         --suricata-config "$TOPCFG" --rules-dir "$TMP/rules" --canary-dir "$TMP/canary" 2>&1)"
-if ! echo "$WARM" | grep -q 'no network interface is carrying traffic'; then pass "during warm-up the deck does not cry wolf about interfaces"; else fail "warm-up suppression" "$WARM"; fi
+if ! grep -q 'no network interface is carrying traffic' <<<"$WARM"; then pass "during warm-up the deck does not cry wolf about interfaces"; else fail "warm-up suppression" "$WARM"; fi
 
 # Once the measurement window has genuinely elapsed, it must say so.
 E2E1="$(python3 "$PD" --once --dry-run --no-nebula --posture-file "$TMP/posture" \
         --sysfs "$SYSFS" --interfaces-yaml "$TMP/ifaces.yaml" --live-window 0 \
         --suricata-config "$TOPCFG" --rules-dir "$TMP/rules" --canary-dir "$TMP/canary" 2>&1)"
-if echo "$E2E1" | grep -q 'no network interface is carrying traffic'; then pass "Tier 1 with no live interface degrades loudly"; else fail "Tier 1 no-live-interface degradation" "$E2E1"; fi
-if echo "$E2E1" | grep -q 'suricata/health:'; then pass "capture self-status is published as health, not ids"; else fail "capture self-status category" "$E2E1"; fi
-if ! echo "$E2E1" | grep -qE 'systemctl (start|restart) suricata'; then pass "no doomed start when nothing is carrying packets"; else fail "no doomed start" "$E2E1"; fi
+if grep -q 'no network interface is carrying traffic' <<<"$E2E1"; then pass "Tier 1 with no live interface degrades loudly"; else fail "Tier 1 no-live-interface degradation" "$E2E1"; fi
+if grep -q 'suricata/health:' <<<"$E2E1"; then pass "capture self-status is published as health, not ids"; else fail "capture self-status category" "$E2E1"; fi
+if ! grep -qE 'systemctl (start|restart) suricata' <<<"$E2E1"; then pass "no doomed start when nothing is carrying packets"; else fail "no doomed start" "$E2E1"; fi
 
 section "End to end: the daemon drives a real start once packets appear"
 if python3 - "$PD" "$TMP" "$TOPCFG" <<'PY2'
@@ -700,11 +705,11 @@ PY
 
     OUT="$($RUN -v "$BASECFG:/var/lib/suricata/orionx-interfaces.yaml:ro" "$IMG" \
           bash -c "$SEED suricata -T -c /etc/suricata/orionx.yaml 2>&1; echo RC=\$?" 2>&1)"
-    if echo "$OUT" | grep -q 'RC=0'; then pass "shipped config + no-interface baseline loads cleanly (suricata -T)"; else fail "shipped config loads" "$OUT"; fi
+    if grep -q 'RC=0' <<<"$OUT"; then pass "shipped config + no-interface baseline loads cleanly (suricata -T)"; else fail "shipped config loads" "$OUT"; fi
 
     OUT2="$($RUN -v "$TMP/gen.yaml:/var/lib/suricata/orionx-interfaces.yaml:ro" "$IMG" \
            bash -c "$SEED suricata -T -c /etc/suricata/orionx.yaml 2>&1; echo RC=\$?" 2>&1)"
-    if echo "$OUT2" | grep -q 'RC=0'; then pass "GENERATED two-interface config loads cleanly (suricata -T)"; else fail "generated config loads" "$OUT2"; fi
+    if grep -q 'RC=0' <<<"$OUT2"; then pass "GENERATED two-interface config loads cleanly (suricata -T)"; else fail "generated config loads" "$OUT2"; fi
 
     # W11-6b (DEC-PHASE13-043): the VENDORED suricata.rules (the exact bytes
     # the ISO ships) must load in the real engine with 0 failures under the
@@ -721,7 +726,7 @@ PY
             -v "$VRULES:/var/lib/suricata/rules:ro" "$IMG" \
             bash -c "mkdir -p /tmp/l; suricata -T -v -c /etc/suricata/orionx.yaml -l /tmp/l 2>&1 | grep -E 'rules successfully|rror'; echo RC=\${PIPESTATUS[0]}" 2>&1)"
     LOADED6="$(echo "$OUT6" | sed -n 's/.*[^0-9]\([0-9][0-9]*\) rules successfully loaded.*/\1/p' | tail -n1)"
-    if echo "$OUT6" | grep -q 'RC=0' && echo "$OUT6" | grep -qE '[0-9]+ rules successfully loaded, 0 rules failed' \
+    if grep -q 'RC=0' <<<"$OUT6" && echo "$OUT6" | grep -qE '[0-9]+ rules successfully loaded, 0 rules failed' \
        && [[ -n "$PSIGS" && "$LOADED6" == "$PSIGS" ]]; then
       pass "the VENDORED suricata.rules loads in the real engine under the tuned orionx.yaml: $LOADED6 loaded, 0 failed, == provenance signatures ($PSIGS)"
     else
@@ -733,7 +738,7 @@ PY
     # should be revisited rather than quietly passing.
     OUT3="$(docker run --rm --net=none --privileged "$IMG" \
            bash -c "$SEED suricata --af-packet -c /etc/suricata/suricata.yaml 2>&1 | tail -3; exit \${PIPESTATUS[0]}" 2>&1)"
-    if echo "$OUT3" | grep -qi 'failed to find interface\|failed to init socket'; then
+    if grep -qi 'failed to find interface\|failed to init socket' <<<"$OUT3"; then
       pass "reproduces the shipped defect: Debian's stock config cannot open a capture socket without eth0"
     else fail "defect reproduction" "$OUT3"; fi
 
@@ -746,7 +751,7 @@ PY
           suricata -D -c /etc/suricata/orionx.yaml --af-packet --pidfile /run/suricata.pid >/dev/null 2>&1
           for i in \$(seq 1 40); do [ -S /var/lib/suricata/orionx-command.socket ] && break; sleep 1; done
           sleep 3; suricatasc -c iface-list /var/lib/suricata/orionx-command.socket" 2>&1)"
-    if echo "$OUT4" | grep -q '"eth0"' && echo "$OUT4" | grep -q '"dummy0"'; then
+    if grep -q '"eth0"' <<<"$OUT4" && grep -q '"dummy0"' <<<"$OUT4"; then
       pass "running engine confirms it attached to BOTH generated interfaces"
     else fail "engine attach verification" "$OUT4"; fi
 

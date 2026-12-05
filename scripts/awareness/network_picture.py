@@ -89,6 +89,18 @@ OUI_SOURCES = (
     "/usr/share/nmap/nmap-mac-prefixes",     # nmap's copy, if ieee-data is ever dropped
 )
 INSTALL_ZEEK = "sudo orionx-optional install zeek"
+ZEEK_BINS = zeek_logs.ZEEK_BIN_CANDIDATES   # tests point this at a temporary tree
+POSTURE_STATUS = Path("/run/orionx/posture-status.json")   # orionx-postured's runtime truth
+
+
+def zeek_running(path: Path = POSTURE_STATUS) -> bool:
+    """Does orionx-postured report the Zeek sensor active or activating? False when unknown."""
+    try:
+        st = json.loads(Path(path).read_text(encoding="utf-8"))
+        z = ((st.get("sensors") or {}).get("zeek") or {}) if isinstance(st, dict) else {}
+        return str(z.get("state") or ("active" if z.get("active") else "")) in ("active", "activating", "reloading")
+    except (OSError, ValueError, AttributeError):
+        return False
 
 NETBIOS_UDP = frozenset({137, 138})
 NETBIOS_TCP = frozenset({139, 445})
@@ -388,7 +400,8 @@ def read_log_tail(path, max_bytes: int, now: float, window: float,
     path = Path(path)
     info: dict[str, Any] = {"path": str(path), "bytes_read": 0, "lines": 0, "in_window": 0,
                             "tail_truncated": False, "coverage_seconds": None,
-                            "budget_exhausted": False, "error": ""}
+                            "budget_exhausted": False, "error": "",
+                            "lines_total": 0, "lines_scanned": 0}
     fields = zeek_logs.zeek_fields_from_file(path)
     try:
         with open(path, "rb") as fh:
@@ -410,9 +423,11 @@ def read_log_tail(path, max_bytes: int, now: float, window: float,
     since = now - window
     out: list[dict] = []
     oldest: float | None = None
+    info["lines_total"] = info["lines_scanned"] = len(lines)
     for n, line in enumerate(lines):
         if deadline is not None and n % 256 == 0 and time.monotonic() > deadline:
             info["budget_exhausted"] = True
+            info["lines_scanned"] = n
             break
         if not line or line[0] == "#":
             continue
@@ -470,6 +485,17 @@ def zeek_reason(assessment: dict[str, Any]) -> str:
     if state == "empty":
         return ("Zeek log directory %s holds no conn/dns/dhcp/ssdp log yet; Zeek may be "
                 "starting, or capturing an idle interface" % assessment.get("dir"))
+    if assessment.get("installed") and assessment.get("running"):
+        # QA (N4): at Tier 1 and 2 the page still said "absent … install zeek".
+        return ("Zeek is installed (%s) and orionx-postured reports it running, but no conn/dns/dhcp/ssdp "
+                "log is readable yet in %s: it may still be starting, or capturing an idle interface"
+                % (assessment["installed"], ", ".join(assessment.get("considered") or [])))
+    if assessment.get("installed"):
+        # QA (v3.2.0 candidate): at Tier 0 the page said "Zeek is absent … Fix:
+        # sudo orionx-optional install zeek" with /opt/zeek/bin/zeek installed.
+        return ("Zeek is installed (%s) but is not running, so it has written no logs: it runs at "
+                "Tier 1 and 2. Raise the posture (Settings, F2), or start it alone from Orion Tools → "
+                "Sensors" % assessment["installed"])
     return ("Zeek is not installed or has not run on this deck (no log directory among %s); "
             "install with %s or raise the posture to Tier 1 to start the managed sensor"
             % (", ".join(assessment.get("considered") or []), INSTALL_ZEEK))
@@ -760,9 +786,14 @@ def summary_of(picture: dict[str, Any]) -> dict[str, Any]:
     basis = f"ARP table + Zeek {win}" if picture["zeek"].get("conn.log") else "ARP table only"
     lower = " (at least)" if hosts.get("truncated") or picture["bounded"]["lower_bound"] else ""
     headline = f"{n} host{'s' if n != 1 else ''}{lower} · {basis} · {OBSERVED_LABEL}"
+    cut = (picture["bounded"].get("incomplete") or {}).get("conn.log")
     if split.get("available"):
         split_line = (f"{split['local_pct']:.0f}% local / {split['internet_pct']:.0f}% internet "
-                      f"by {split['basis']} · Zeek conn.log · {win}")
+                      f"by {split['basis']} · Zeek conn.log · {win}"
+                      + (f" · {incomplete_text(cut, picture['bounded'])}" if cut else ""))
+    elif cut:
+        # QA (D5): a parse the budget stopped is not evidence of a quiet network.
+        split_line = incomplete_text(cut, picture["bounded"])
     elif picture["zeek"].get("conn.log"):
         split_line = f"no connections in Zeek conn.log in the last {win}"
     else:
@@ -774,6 +805,12 @@ def summary_of(picture: dict[str, Any]) -> dict[str, Any]:
             "degraded": list(picture["degraded"])}
 
 
+def incomplete_text(cut: dict[str, Any], bounded: dict[str, Any]) -> str:
+    """'incomplete — time budget ran out after 1.5 s (read 812 of 4096 conn.log lines)'. Pure."""
+    return (f"incomplete — time budget ran out after {bounded.get('budget_seconds', BUDGET_SECONDS):.1f} s "
+            f"(read {cut.get('read', 0)} of {cut.get('of', 0)} {cut.get('log', 'log')} lines)")
+
+
 def collect(window: float = WINDOW_SECONDS, now: float | None = None,
             run: Callable[..., str] = _run, log_dirs=None, oui_paths=None,
             budget: float = BUDGET_SECONDS) -> dict[str, Any]:
@@ -783,7 +820,6 @@ def collect(window: float = WINDOW_SECONDS, now: float | None = None,
     rows that needed a Zeek log that was not there (the page prints them).
     """
     t_start = time.monotonic()
-    deadline = t_start + max(0.1, budget)
     now = time.time() if now is None else float(now)
     window = clamp_window(window)
     reasons: list[str] = []
@@ -843,13 +879,24 @@ def collect(window: float = WINDOW_SECONDS, now: float | None = None,
     except Exception as exc:  # noqa: BLE001
         assessment = {"state": "absent", "dir": "", "logs": [], "considered": [], "sources": [],
                       "unreadable": [], "error": str(exc)}
+    if assessment.get("state") == "absent":
+        assessment["installed"] = zeek_logs.installed_zeek(ZEEK_BINS)
+        if assessment["installed"]:
+            assessment["running"] = zeek_running(POSTURE_STATUS)
+            assessment["state"] = "starting" if assessment["running"] else "not running"
     zeek: dict[str, Any] = {"state": assessment.get("state"), "dir": assessment.get("dir", ""),
+                            "installed": assessment.get("installed", ""),
                             "logs": list(assessment.get("logs") or []),
                             "sources": [s["dir"] for s in (assessment.get("sources") or [])],
                             "reason": zeek_reason(assessment), "coverage": {}}
     recs: dict[str, list[dict]] = {name: [] for name in ZEEK_LOGS}
     have: dict[str, bool] = {name: False for name in ZEEK_LOGS}
     lower_bound = False
+    incomplete: dict[str, dict[str, Any]] = {}
+    # QA (D5): the budget is for parsing the logs. It used to start with
+    # collect(), so `ip` and the OUI load on a loaded deck could spend it
+    # before conn.log was opened, and the parse stopped at line 0.
+    deadline = time.monotonic() + max(0.1, budget)
     for source in assessment.get("sources") or []:
         for name in source.get("logs") or []:
             rows, info = read_log_tail(Path(source["dir"]) / name, TAIL_BYTES[name], now, window, deadline)
@@ -861,7 +908,11 @@ def collect(window: float = WINDOW_SECONDS, now: float | None = None,
             recs[name].extend(rows)
             if info["budget_exhausted"]:
                 lower_bound = True
-                reasons.append(f"zeek {name}: time budget of {budget:.1f} s exhausted; counts are a lower bound")
+                cut = incomplete.setdefault(name, {"log": name, "read": 0, "of": 0})
+                cut["read"] += info["lines_scanned"]
+                cut["of"] += info["lines_total"]
+                reasons.append(f"zeek {name}: time budget of {budget:.1f} s exhausted after "
+                               f"{info['lines_scanned']} of {info['lines_total']} lines; counts are a lower bound")
             elif info["tail_truncated"] and info["coverage_seconds"] is not None and info["coverage_seconds"] < window:
                 lower_bound = True
                 reasons.append(f"zeek {name}: the last {TAIL_BYTES[name] >> 10} KiB cover {fmt_window(info['coverage_seconds'])} "
@@ -884,9 +935,15 @@ def collect(window: float = WINDOW_SECONDS, now: float | None = None,
     out["split"] = split
     sightings = protocol_sightings(recs["conn.log"], recs["dns.log"], recs["dhcp.log"], recs["ssdp.log"], have)
     sightings["iot"] = iot_heuristics(arp_rows, recs["dns.log"], have["dns.log"], bool(table))
+    bounded_now = {"budget_seconds": budget}
     for key, s in sightings.items():
         s["label"] = SIGHTINGS[key]["label"]
         s["window_seconds"] = window
+        # A row the budget cut short and that found nothing has not shown absence.
+        cuts = [incomplete[n] for n in s.get("sources") or [] if n in incomplete]
+        if s["state"] == "absent" and cuts:
+            s["state"] = "unknown"
+            s["detail"] = incomplete_text(cuts[0], bounded_now)
     out["sightings"] = sightings
 
     degraded = []
@@ -895,7 +952,7 @@ def collect(window: float = WINDOW_SECONDS, now: float | None = None,
         degraded.append("hosts.zeek")
     degraded.extend(f"sightings.{k}" for k, s in sightings.items() if s["state"] == "unknown")
     out["degraded"] = degraded
-    out["bounded"] = {"budget_seconds": budget, "lower_bound": lower_bound,
+    out["bounded"] = {"budget_seconds": budget, "lower_bound": lower_bound, "incomplete": incomplete,
                       "elapsed_ms": round((time.monotonic() - t_start) * 1000.0, 1),
                       "caps": {"hosts": MAX_HOSTS, "arp_rows": MAX_ARP_ROWS, "tail_bytes": TAIL_BYTES}}
     out["active"] = active_extensions()

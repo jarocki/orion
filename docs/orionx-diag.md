@@ -58,7 +58,8 @@ orionx-diag --version
 ```
 
 `orionx-diag` requires no arguments for a full run. Root (`sudo`) is required
-for assertions that inspect systemd unit state and AppArmor profiles. The tool
+for the assertions that inspect systemd unit state (the `systemd` category and
+the Nebula integrity-check result); without it they are SKIPs. The tool
 never calls `sudo` itself.
 
 ---
@@ -72,9 +73,12 @@ accepts any of these names. Assertion texts below are the ones the tool prints.
 
 Verifies the live session's identity matches the build.
 
-- `whoami == orionx-operator` — read from `SUDO_USER` when present, since the
-  documented invocation is `sudo orionx-diag` and a bare `whoami` under sudo
-  is always `root`
+- `invoked by the operator account (uid 1000)` — the invoker is read from
+  `SUDO_USER` when present, since the documented invocation is
+  `sudo orionx-diag` and a bare `whoami` under sudo is always `root`. The
+  operator is the account with uid 1000, whatever the first-boot wizard
+  renamed it to (DEC-PHASE13-076); before v3.2.0 this compared the name with
+  `orionx-operator` and failed on every renamed deck
 - `hostname set and consistent with /etc/hostname` — the wizard's default is
   `orionx-node`; the check accepts whatever the operator chose, as long as
   `hostname` and `/etc/hostname` agree (DEC-PHASE12-021)
@@ -84,7 +88,7 @@ Verifies the live session's identity matches the build.
 Example output:
 
 ```
-[identity] whoami == orionx-operator ... PASS
+[identity] invoked by the operator account (uid 1000) ... PASS (orionx-operator)
 [identity] hostname set and consistent with /etc/hostname ... PASS (orionx-node)
 [identity] cmdline live-config.username=orionx-operator present ... PASS
 [identity] cmdline live-config.hostname=orionx present ... PASS
@@ -103,11 +107,15 @@ Verifies the Debian packages the image depends on:
 - `ssdeep` (fuzzy hashing), `hashdeep` (provides `md5deep`, `sha1deep`,
   `hashdeep`), `yara`, `python3-yara`, `suricata` installed
 - `pefile` importable (from `python3-pefile` or the RE venv)
-- `clamav` **ABSENT** (dropped from the base ISO per DEC-PHASE11-009; available
-  via `/opt/orionx/optional/install-clamav.sh`)
+- `clamav` **ABSENT** from the base ISO (DEC-PHASE11-009). Since v3.2.0 the
+  operator adds it with `sudo orionx-optional install clamav`, which leaves an
+  install record in `/var/lib/orionx/optional/clamav.json`; with that record
+  the check passes (*installed by orionx-optional*). ClamAV with no record
+  came with the image or another route, and fails.
 
 `radare2` is not asserted: it is not packaged in Debian trixie and is not on the
-image (#85). Ghidra is the reverse-engineering option, via `install-ghidra.sh`.
+image (#85). Ghidra is the reverse-engineering option, via
+`sudo orionx-optional install ghidra`.
 
 ### 4. `files`
 
@@ -122,7 +130,8 @@ Verifies files and directories that must exist in the live filesystem:
   rulesets themselves are fetched post-boot by `orionx-freshen-yara`)
 - `/var/lib/suricata/orionx-README.md`
 - Optional installer library `/opt/orionx/optional/lib/orionx-installer-common.sh`
-- Every optional installer present and executable
+- Every optional installer present and executable (`orionx-optional` runs
+  them; operators use `orionx-optional`, not the scripts)
   (`install-{bluetooth,clamav,duckdb,element,floss,geoip,ghidra,piper-voice,trid,zeek}.sh`)
 - GTK theme `/usr/share/themes/Orion-X-Cyberdeck/`
 - Plymouth theme `/usr/share/plymouth/themes/orionx-phoenix/`
@@ -157,7 +166,7 @@ No `systemctl unmask` step is needed; the gate is the sentinel file.
 
 ### 6. `python`
 
-- `from control_center.app import run_app` succeeds (the W9-2 import-path fix)
+- `from cockpit_tabs.app import SECTIONS` succeeds with `/opt/orionx/scripts` on `PYTHONPATH` (the W9-2 import-path fix)
 - `import yara` succeeds in the system Python (`python3-yara`)
 
 ### 7. `nebula`
@@ -197,7 +206,7 @@ this tree, in both cases telling the operator nothing true about the image.
 
 ### 10. `optional`
 
-- All 6 installer scripts source `orionx-installer-common.sh`
+- All 10 installer scripts source `orionx-installer-common.sh`
 - `orionx-installer-common.sh` defines all 7 required functions
   (`check_root`, `check_network`, `apt_install`, `wget_verified`,
   `verify_sha256`, `log_info`, `log_error`)
@@ -246,7 +255,7 @@ assertions (the version and timestamp below are an example from an older build):
     "identity": {
       "pass": 4, "fail": 0, "skip": 0,
       "assertions": [
-        {"name": "whoami == orionx-operator", "status": "PASS", "detail": ""}
+        {"name": "invoked by the operator account (uid 1000)", "status": "PASS", "detail": "orionx-operator"}
       ]
     },
     "packages": {"pass": 7, "fail": 0, "skip": 0, "assertions": [ ... ]}
@@ -319,16 +328,17 @@ neither falls back to a string that looks like a real release.
 
 ## Troubleshooting Common Failures
 
-**`[identity] whoami == orionx-operator ... FAIL`**
+**`[identity] invoked by the operator account (uid 1000) ... FAIL`**
 
 First check *how* you invoked the tool. It reads `SUDO_USER`, so `sudo
 orionx-diag` from the operator account passes; running as root directly (a root
-shell, or `su -`) leaves `SUDO_USER` unset and this reports `root`. That is the
-documented invocation doing its job, not a fault in the image.
+shell, or `su -`) leaves `SUDO_USER` unset and this reports `root (uid 0)`. That
+is the documented invocation doing its job, not a fault in the image.
 
-Otherwise the live session is running as a different user. Either the operator
-renamed the account in the first-boot wizard (expected — the check reports the
-new name) or `live-config.username=orionx-operator` is not reaching the kernel.
+Otherwise you ran it from an account other than the operator (the detail names
+it and its uid). A rename in the first-boot wizard keeps uid 1000 and passes.
+If no account has uid 1000, live-config did not create the live user:
+`live-config.username=orionx-operator` is not reaching the kernel.
 Check
 `/proc/cmdline` and verify the bootloader configs were generated by
 `scripts/build-iso.sh` (`# GENERATED` marker on line 1 of `grub.cfg` /
@@ -358,8 +368,10 @@ regenerated (`scripts/nebula/store.py consolidate` rebinds it).
 **`[packages] clamav ABSENT from base ... FAIL`**
 
 ClamAV is present on this image, which means it was not removed per
-DEC-PHASE11-009. This indicates a pre-W11-7 ISO. Use `install-clamav.sh` on a
-current image instead.
+DEC-PHASE11-009 and has no `orionx-optional` install record: it came with
+the image (a pre-W11-7 ISO, or a build regression) or was installed some other
+way. On a current image add it with `sudo orionx-optional install clamav`,
+which records the install, so this check passes.
 
 **`[branding] xsettings.xml contains Orion-X-Cyberdeck GTK theme ... FAIL`**
 

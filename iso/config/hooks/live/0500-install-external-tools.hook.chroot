@@ -508,7 +508,7 @@ echo "=== W11-3 capa venv install complete ==="
 # a guard that silently skips the install defeats DEC-PHASE11-018.
 #
 # After a successful install, /usr/local/bin/matrix-commander is symlinked
-# for convenience. Layer B (gomuks static binary) is deferred to W11-5b.
+# for convenience. gomuks is not shipped (DEC-PHASE13-124).
 # ---------------------------------------------------------------------------
 echo "=== W11-5: Installing matrix-commander to /opt/orionx/venv/comms/ ==="
 python3 -m venv /opt/orionx/venv/comms/ 2>&1 || {

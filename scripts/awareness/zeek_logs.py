@@ -32,6 +32,14 @@ ZEEK_LOG_DIRS = (
     Path("/var/log/zeek"),
     Path("/var/lib/orionx/zeek"),
 )
+# /opt/zeek is where the OBS zeek-core package lands (DEC-PHASE12-003); the
+# others cover a hand-built install and a distro package. orionx-postured and
+# network_picture read this one list.
+ZEEK_BIN_CANDIDATES = (
+    Path("/opt/zeek/bin/zeek"),
+    Path("/usr/local/zeek/bin/zeek"),
+    Path("/usr/bin/zeek"),
+)
 ZEEK_NOTICE_LOG = "notice.log"
 ZEEK_WEIRD_LOG = "weird.log"
 ZEEK_CONN_LOG = "conn.log"
@@ -187,3 +195,14 @@ def zeek_record(line: str, fields: list[str] | None) -> dict | None:
     for name, value in zip(fields, parts):
         out[name] = None if value in ("-", "(empty)", "", None) else value
     return out
+
+
+def installed_zeek(candidates=ZEEK_BIN_CANDIDATES) -> str:
+    """The first installed Zeek binary among `candidates`, or ''. No PATH search, no fork."""
+    for cand in candidates:
+        try:
+            if Path(cand).is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+        except OSError:
+            continue
+    return ""

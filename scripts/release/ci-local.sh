@@ -15,12 +15,13 @@
 #     e2e-test.yml  -> make test-e2e                       (--e2e; needs Docker)
 #     qemu-test.yml -> test-iso-hooks-applied.sh BUILD_LOG ; test-iso-content-
 #                      presence.sh ISO ; qemu-boot-test.sh --mode both
+#                      --disk-witness (needs e2fsprogs: brew install e2fsprogs)
 #                                                          (--iso + --build-log)
 #   It does not build the ISO (the lead builds it; one build per volume).
 #   Every job runs even after an earlier one fails; the summary lists each
 #   job's exit code and the script exits non-zero if any failed. Logs go to
 #   tmp/ci-local/<job>.log. Not run: the GitHub-hosted environment itself
-#   (ubuntu-latest, Python 3.13 from setup-python), so record the host's tool
+#   (ubuntu-26.04/24.04 runners, Python 3.13 from setup-python), so record the host's tool
 #   versions alongside the result; they are printed at the top.
 #
 # Usage:
@@ -37,7 +38,7 @@ while [[ $# -gt 0 ]]; do
         --iso) ISO="${2:?--iso needs a path}"; shift 2 ;;
         --build-log) BUILD_LOG="${2:?--build-log needs a path}"; shift 2 ;;
         --no-boot) BOOT=0; shift ;;
-        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
         *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -66,7 +67,7 @@ job test-unit       make test-unit
 if [[ -n "$ISO" ]]; then
     job hooks-applied     env BUILD_LOG="$BUILD_LOG" bash tests/integration/test-iso-hooks-applied.sh
     job content-presence  bash tests/integration/test-iso-content-presence.sh "$ISO"
-    [[ $BOOT -eq 1 ]] && job qemu-boot bash scripts/qemu-boot-test.sh --mode both --timeout 900 --iso "$ISO"
+    [[ $BOOT -eq 1 ]] && job qemu-boot bash scripts/qemu-boot-test.sh --mode both --timeout 900 --disk-witness --iso "$ISO"
 fi
 
 echo; echo "=== ci-local summary"

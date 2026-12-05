@@ -1,5 +1,5 @@
 {
-  "_doc": "Nebula AI bundled model manifest — single authority for the pinned HuggingFace model URL, SHA-256, filename, and metadata. Consumed at build time by stage_nebula_model() in scripts/build-iso.sh and at boot time indirectly via the MANIFEST.sha256 generated from this source. DEC-PHASE11-002 (model swap: Qwen2.5-3B-Instruct Q4_K_M, Apache-2.0), DEC-PHASE10-008 (HF staging + ORIONX_MODEL_LOCAL air-gap fallback). Mirror: bartowski primary / Qwen upstream fallback per DEC-PHASE11-002.",
+  "_doc": "Nebula AI bundled model manifest — single authority for the pinned HuggingFace model URL, SHA-256, filename, and metadata. Consumed at build time by stage_nebula_model() in scripts/build-iso.sh and at boot time indirectly via the MANIFEST.sha256 generated from this source. DEC-PHASE11-002 (model swap: Qwen2.5-3B-Instruct Q4_K_M), DEC-PHASE13-120 (licence: Qwen Research License, research and evaluation use only; LICENSE + NOTICE shipped), DEC-PHASE10-008 (HF staging + ORIONX_MODEL_LOCAL air-gap fallback). Mirror: bartowski primary / Qwen upstream fallback per DEC-PHASE11-002.",
   "manifest_schema_version": 1,
   "model_name": "qwen2.5-3b-instruct-Q4_K_M",
   "model_filename": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
@@ -8,9 +8,13 @@
   "model_sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
   "model_size_bytes": 1940000000,
   "model_quantization": "Q4_K_M",
-  "model_license": "Apache-2.0",
+  "model_license": "Qwen-Research",
+  "model_license_url": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE",
+  "model_license_dir": "docs/licenses/Qwen2.5-3B-Instruct",
+  "model_license_sha256": "ef52482bb785733093dc9a2e8edd8e764c77d12d8e9d8f10a80c9b547d32d0f9",
   "ollama_model_tag": "qwen2.5:3b-instruct-q4_K_M",
   "_integrity_note": "model_sha256 is pinned to the verified SHA-256 extracted from CI build log run 29305215942 (DEC-PHASE10-008 trust-on-first-use pattern; W11-2e follow-up commit, closes #67). Value is deterministic per DEC-PHASE10-008. model_filename governs the on-disk name written by wget -O in stage_nebula_model(); source URL filenames may differ in case — the manifest filename field is authoritative.",
   "_size_note": "model_size_bytes is the expected on-disk size of the Qwen2.5-3B-Instruct Q4_K_M GGUF (approximately 1.9 GB). ISO size target ≤3.0 GB compressed (Phase 11 lean-release goal ~2.8 GB per DEC-PHASE11-001). A WARN (not fail) is emitted by build-iso.sh if the final ISO exceeds 7 GB (DEC-PHASE10-012); effective warn threshold for content-presence size check relaxed to 3 GB for this smaller model per DEC-PHASE10-012.",
-  "_mirror_note": "Primary: bartowski/Qwen2.5-3B-Instruct-GGUF — post-TheBloke community standard for GGUF mirrors, non-gated for Apache-2.0 models. Fallback: Qwen/Qwen2.5-3B-Instruct-GGUF — official upstream Qwen team mirror, non-gated. hf_commit_sha deferred — pin in same follow-up commit that pins model_sha256 per #56 / #57 pattern."
+  "_mirror_note": "Primary: bartowski/Qwen2.5-3B-Instruct-GGUF — post-TheBloke community standard for GGUF mirrors, non-gated. Fallback: Qwen/Qwen2.5-3B-Instruct-GGUF — official upstream Qwen team mirror, non-gated. hf_commit_sha deferred — pin in same follow-up commit that pins model_sha256 per #56 / #57 pattern.",
+  "_license_note": "Qwen2.5-3B-Instruct is under the Qwen RESEARCH LICENSE AGREEMENT (2024-09-19): use, reproduction and distribution for non-commercial purposes only, defined as research or evaluation. It is NOT Apache-2.0, unlike the 1.5B and 7B sizes of Qwen2.5. Section 3 requires every redistributed copy to carry the agreement and a Notice file; model_license_dir holds both, vendored verbatim (LICENSE fetched 2026-11-30 from model_license_url's raw form, sha256 = model_license_sha256). stage_nebula_model() verifies the hash and copies both next to the model; docs/ staging puts them under /usr/share/doc/orionx/licenses/. v3.5.0 replaces the model with an Apache-2.0 one (#227). DEC-PHASE13-120, #224."
 }

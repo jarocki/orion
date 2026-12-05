@@ -165,7 +165,7 @@ else
     fail "'help' exits 0" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -q 'Usage: orionx-mesh'; then
+if grep -q 'Usage: orionx-mesh' <<<"$output"; then
     pass "'help' shows usage"
 else
     fail "'help' shows usage" "Missing 'Usage: orionx-mesh'"
@@ -173,7 +173,7 @@ fi
 
 output=$(ORIONX_SKIP_ROOT_CHECK=1 bash "$CLI_SCRIPT" --help 2>&1)
 rc=$?
-if [[ $rc -eq 0 ]] && echo "$output" | grep -q 'Usage: orionx-mesh'; then
+if [[ $rc -eq 0 ]] && grep -q 'Usage: orionx-mesh' <<<"$output"; then
     pass "'--help' flag works"
 else
     fail "'--help' flag works" "rc=$rc output=$output"
@@ -181,7 +181,7 @@ fi
 
 output=$(ORIONX_SKIP_ROOT_CHECK=1 bash "$CLI_SCRIPT" -h 2>&1)
 rc=$?
-if [[ $rc -eq 0 ]] && echo "$output" | grep -q 'Usage: orionx-mesh'; then
+if [[ $rc -eq 0 ]] && grep -q 'Usage: orionx-mesh' <<<"$output"; then
     pass "'-h' flag works"
 else
     fail "'-h' flag works" "rc=$rc output=$output"
@@ -189,7 +189,7 @@ fi
 
 output=$(ORIONX_SKIP_ROOT_CHECK=1 bash "$CLI_SCRIPT" 2>&1)
 rc=$?
-if [[ $rc -eq 0 ]] && echo "$output" | grep -q 'Usage: orionx-mesh'; then
+if [[ $rc -eq 0 ]] && grep -q 'Usage: orionx-mesh' <<<"$output"; then
     pass "No args shows usage"
 else
     fail "No args shows usage" "rc=$rc"
@@ -198,14 +198,14 @@ fi
 # The banner takes the version from /etc/orionx-version (one authority); with no
 # manifest on the test host it must say unknown-build, never a hard-coded release.
 output=$(run_cli help)
-if echo "$output" | grep -qE '^Orion-X Mesh Networking Tool (v[0-9][^ ]*|unknown-build)$' && ! echo "$output" | grep -q 'v2.0.0'; then
+if grep -qE '^Orion-X Mesh Networking Tool (v[0-9][^ ]*|unknown-build)$' <<<"$output" && ! grep -q 'v2.0.0' <<<"$output"; then
     pass "Help banner shows the image version (or unknown-build), not a hard-coded v2.0.0"
 else
     fail "Help banner version" "$(echo "$output" | head -1)"
 fi
 
 for cmd in join status peers candidates leave help; do
-    if echo "$output" | grep -q "$cmd"; then
+    if grep -q "$cmd" <<<"$output"; then
         pass "Help lists '$cmd' command"
     else
         fail "Help lists '$cmd' command" "Missing from help output"
@@ -220,7 +220,7 @@ for opt in '--config' '--verbose' '--help'; do
     fi
 done
 
-if echo "$output" | grep -q 'Examples:'; then
+if grep -q 'Examples:' <<<"$output"; then
     pass "Help has examples section"
 else
     fail "Help has examples section" "Missing 'Examples:'"
@@ -239,7 +239,7 @@ else
     fail "'status' exits 0" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -qi 'inactive'; then
+if grep -qi 'inactive' <<<"$output"; then
     pass "'status' shows inactive"
 else
     fail "'status' shows inactive" "Output: $output"
@@ -254,7 +254,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$candidate_tmp/bin/flock"
 chmod +x "$candidate_tmp/bin/flock"
 output="$(PATH="$candidate_tmp/bin:$PATH" MESH_RUNTIME_DIR="$candidate_tmp/run" \
     MESH_CANDIDATE_FILE="$candidate_tmp/run/candidates.tsv" run_cli candidates list)"
-if echo "$output" | grep -q 'No pending mesh candidates'; then
+if grep -q 'No pending mesh candidates' <<<"$output"; then
     pass "'candidates list' routes to the bounded approval queue"
 else
     fail "'candidates list' routes to the bounded approval queue" "Output: $output"
@@ -272,7 +272,7 @@ else
     fail "'join' fails gracefully without WireGuard" "Exit code was 0 (expected non-zero)"
 fi
 
-if echo "$output" | grep -qi 'error\|permission denied'; then
+if grep -qi 'error\|permission denied' <<<"$output"; then
     pass "'join' shows error message"
 else
     fail "'join' shows error message" "Output: $output"
@@ -286,7 +286,7 @@ else
     fail "'leave' exits 0 (stub)" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -qi 'not in a mesh'; then
+if grep -qi 'not in a mesh' <<<"$output"; then
     pass "'leave' shows not-in-mesh message"
 else
     fail "'leave' shows not-in-mesh message" "Output: $output"
@@ -303,7 +303,7 @@ else
     fail "'peers' exits non-zero when no mesh" "Exit code was 0"
 fi
 
-if echo "$output" | grep -qi 'not in a mesh\|not active'; then
+if grep -qi 'not in a mesh\|not active' <<<"$output"; then
     pass "'peers' shows 'not in a mesh' message"
 else
     fail "'peers' shows 'not in a mesh' message" "Output: $output"
@@ -320,13 +320,13 @@ else
     fail "Unknown command exits non-zero" "Exit code was 0"
 fi
 
-if echo "$output" | grep -qi 'unknown\|unknown-cmd'; then
+if grep -qi 'unknown\|unknown-cmd' <<<"$output"; then
     pass "Unknown command shows error"
 else
     fail "Unknown command shows error" "Output: $output"
 fi
 
-if echo "$output" | grep -q 'Usage:'; then
+if grep -q 'Usage:' <<<"$output"; then
     pass "Unknown command shows usage"
 else
     fail "Unknown command shows usage" "Missing Usage: in output"
@@ -363,7 +363,7 @@ fi
 
 output=$(ORIONX_SKIP_ROOT_CHECK=1 bash "$CLI_SCRIPT" --help status 2>&1)
 rc=$?
-if [[ $rc -eq 0 ]] && echo "$output" | grep -q 'Usage:'; then
+if [[ $rc -eq 0 ]] && grep -q 'Usage:' <<<"$output"; then
     pass "'--help status' shows help instead of running status"
 else
     fail "'--help status' shows help" "Exit: $rc Output: $output"
@@ -391,6 +391,44 @@ fi
 # ===========================================================================
 section "Production Sequence"
 
+# --- DEC-PHASE13-130: join --config is honoured; an unreadable config stops ---
+# A copy of the CLI beside the real mesh-lib.sh and a STUB mesh-join.sh that
+# only reports which config mesh_join received, so routing is tested exactly.
+mkdir -p "$REPO_ROOT/tmp"; CFG_T="$(mktemp -d "$REPO_ROOT/tmp/mesh-cfg.XXXXXX")"
+cp "$CLI_SCRIPT" "$CFG_T/orionx-mesh"
+cp "$(dirname "$CLI_SCRIPT")/mesh-lib.sh" "$CFG_T/"
+printf 'mesh_join() { echo "STUB mesh_join config=[$1]"; }\n' > "$CFG_T/mesh-join.sh"
+printf 'peer1 AAAA= 10.66.0.2 192.0.2.2 51820\n' > "$CFG_T/peers.conf"
+cfg_run() { ORIONX_SKIP_ROOT_CHECK=1 bash "$CFG_T/orionx-mesh" "$@" 2>&1; }
+
+rc=0; out="$(cfg_run join --config "$CFG_T/peers.conf")" || rc=$?
+if [[ $rc -eq 0 ]] && grep -qF "STUB mesh_join config=[$CFG_T/peers.conf]" <<<"$out"; then
+    pass "join --config FILE (documented order) reaches mesh_join with the file"
+else fail "join --config FILE" "rc=$rc $out"; fi
+rc=0; out="$(cfg_run --config "$CFG_T/peers.conf" join)" || rc=$?
+if [[ $rc -eq 0 ]] && grep -qF "STUB mesh_join config=[$CFG_T/peers.conf]" <<<"$out"; then
+    pass "--config FILE join (global order) still works"
+else fail "--config FILE join" "rc=$rc $out"; fi
+rc=0; out="$(cfg_run join)" || rc=$?
+if [[ $rc -eq 0 ]] && grep -qF "STUB mesh_join config=[]" <<<"$out"; then
+    pass "bare join is discovery mode (empty config)"
+else fail "bare join" "rc=$rc $out"; fi
+# shellcheck disable=SC2086  # $order is word-split on purpose (two argument orders)
+for order in "join --config $CFG_T/missing.conf" "--config $CFG_T/missing.conf join"; do
+    rc=0; out="$(cfg_run $order)" || rc=$?
+    if [[ $rc -ne 0 ]] && ! grep -q "STUB mesh_join" <<<"$out" && grep -q "not falling back to discovery" <<<"$out"; then
+        pass "missing config ($order): refused before mesh_join, no discovery fallback"
+    else fail "missing config ($order)" "rc=$rc $out"; fi
+done
+rc=0; out="$(cfg_run join --config "$CFG_T")" || rc=$?
+[[ $rc -ne 0 ]] && ! grep -q "STUB mesh_join" <<<"$out" && pass "a directory as config is refused" || fail "directory config" "rc=$rc $out"
+rc=0; out="$(cfg_run join --config)" || rc=$?
+[[ $rc -ne 0 ]] && grep -q "requires a file argument" <<<"$out" && pass "join --config with no file is refused" || fail "join --config (no file)" "rc=$rc $out"
+rc=0; out="$(cfg_run join peers.conf)" || rc=$?
+[[ $rc -ne 0 ]] && ! grep -q "STUB mesh_join" <<<"$out" && grep -q "unknown argument" <<<"$out" \
+    && pass "join with a stray argument is refused" || fail "join stray argument" "rc=$rc $out"
+rm -rf "$CFG_T"
+
 # Full workflow: status → help → join → status
 # join now attempts real WireGuard setup and fails without it (non-zero exit)
 r1=$(run_cli status); rc1=$?
@@ -403,7 +441,7 @@ r4=$(run_cli status); rc4=$?
 if [[ $rc1 -eq 0 ]] && echo "$r1" | grep -qi 'inactive' \
    && [[ $rc2 -eq 0 ]] && echo "$r2" | grep -q 'join' \
    && [[ $rc3 -ne 0 ]]  \
-   && [[ $rc4 -eq 0 ]] && echo "$r4" | grep -qi 'inactive'; then
+   && [[ $rc4 -eq 0 ]] && grep -qi 'inactive' <<<"$r4"; then
     pass "Responder workflow: status→help→join(fail-no-WG)→status"
 else
     fail "Responder workflow" "rc1=$rc1 rc2=$rc2 rc3=$rc3 rc4=$rc4"
