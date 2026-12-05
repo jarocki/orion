@@ -60,6 +60,26 @@ if name == "git":
     if args[:1] == ["describe"]:
         print(tag)
         sys.exit(0)
+    if scenario in ("ff-main-upgrade", "ff-main-same"):
+        if args[:1] in (["fetch"], ["checkout"], ["pull"], ["push"]):
+            sys.exit(0)
+        if args[:1] == ["log"]:
+            print("fixture commit")
+            sys.exit(0)
+        if args[:3] == ["merge", "-q", "--ff-only"]:
+            if scenario == "ff-main-upgrade":
+                # What git does on a fast-forward: a new file (new inode), never
+                # an in-place write, so the running bash keeps the old bytes.
+                script = pathlib.Path.cwd() / "scripts/release/owner-release.sh"
+                text = script.read_text()
+                anchor = 'say "=== owner-release ${TAG}'
+                if anchor not in text:
+                    sys.exit(94)
+                fresh = script.with_name("owner-release.sh.ff")
+                fresh.write_text(text.replace(anchor, 'say "RELEASED-SCRIPT running"\n' + anchor, 1))
+                fresh.chmod(0o755)
+                os.replace(fresh, script)
+            sys.exit(0)
 if name == "gh":
     if scenario in ("published-restage", "unknown-restage", "draft-restage", "draft-notes-failure"):
         if args == ["release", "view", tag]:
@@ -602,6 +622,70 @@ class OwnerReleaseSafetyTests(unittest.TestCase):
         result = self.run_helper("publish", "lightweight")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("left as DRAFT", result.stdout)
+        self.assert_no_publication()
+
+    def run_ff_main(self, scenario):
+        # From ff-main to the stage step's terminal check: ff-main, tag, ci and
+        # download run against the stubs; staging stops before any work.
+        (self.repo / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{TAG}] - fixture\n")
+        (self.repo / "manifest.json").write_text(f'{{"version": "{TAG[1:]}"}}\n')
+        env = dict(self.env, SCENARIO=scenario)
+        env.pop("ORIONX_GPG_EXTRA_ARGS")
+        return subprocess.run(["bash", str(self.script), "--tag", TAG, "--from", "ff-main", "--pr", "42",
+                               "--publish", "--part-size", "32m"], cwd=self.repo, env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+
+    def test_release_continues_under_the_script_ff_main_brought_in(self):
+        # v3.2.0: the run started as the v3.1.6 script, ff-main replaced the
+        # file, bash kept the old bytes, and the stage ran without #193's prompt.
+        result = self.run_ff_main("ff-main-upgrade")
+        out = result.stdout
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs this terminal for the passphrase", out)
+        self.assertIn("continuing from tag with the version being released", out)
+        self.assertEqual(out.count("RELEASED-SCRIPT running"), 1, out)
+        self.assertLess(out.index("--- ff-main"), out.index("RELEASED-SCRIPT running"))
+        self.assertLess(out.index("RELEASED-SCRIPT running"), out.index("--- tag"))
+        self.assertEqual(out.count("--- ff-main"), 1)
+        self.assertEqual(out.count("--- tag"), 1)
+        # Same flags across the exec, and the resume hint names the checkout's script.
+        self.assertIn("(from: tag; dry-run: 0; publish: 1)", out)
+        hint = next(line for line in out.splitlines() if "resume with" in line)
+        self.assertIn(f"bash {self.script} --tag {TAG} --from stage --pr 42 --publish --part-size 32m", hint)
+        # One tee across the exec: the log holds each line once.
+        log = (self.repo / f"tmp/owner-release-{TAG}.log").read_text()
+        self.assertEqual(log.count("RELEASED-SCRIPT running"), 1, log)
+        self.assertEqual(log.count("--- ff-main"), 1, log)
+        self.assertNotIn("MOCK_STAGE_REACHED", out + result.stderr)
+        self.assert_no_publication()
+
+    def test_unchanged_script_continues_without_exec(self):
+        result = self.run_ff_main("ff-main-same")
+        out = result.stdout
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs this terminal for the passphrase", out)
+        self.assertNotIn("continuing from tag", out)
+        self.assertEqual(out.count("=== owner-release"), 1)
+        self.assertLess(out.index("--- ff-main"), out.index("--- tag"))
+        self.assert_no_publication()
+
+    def test_relative_repo_root_survives_the_exec(self):
+        # ORIONX_REPO_ROOT=repo from the parent directory: after the cd, the
+        # exec looked for repo/repo/scripts/... and exited 127 with main pushed.
+        (self.repo / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{TAG}] - fixture\n")
+        (self.repo / "manifest.json").write_text(f'{{"version": "{TAG[1:]}"}}\n')
+        env = dict(self.env, SCENARIO="ff-main-upgrade", ORIONX_REPO_ROOT=self.repo.name)
+        env.pop("ORIONX_GPG_EXTRA_ARGS")
+        rel = self.script.relative_to(self.root)
+        result = subprocess.run(["bash", str(rel), "--tag", TAG, "--from", "ff-main"], cwd=self.root, env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+        out = result.stdout
+        self.assertEqual(result.returncode, 1, out + result.stderr)
+        self.assertEqual(out.count("RELEASED-SCRIPT running"), 1, out + result.stderr)
+        self.assertIn("needs this terminal for the passphrase", out)
+        hint = next(line for line in out.splitlines() if "resume with" in line)
+        root = os.path.realpath(self.repo)
+        self.assertIn(f"ORIONX_REPO_ROOT={root} bash {root}/scripts/release/owner-release.sh --tag {TAG} --from stage", hint)
         self.assert_no_publication()
 
     def test_dry_run_preserves_partial_artifacts_and_skips_fetch(self):

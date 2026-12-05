@@ -484,6 +484,25 @@ order: `merge`, `ff-main`, `tag`, `ci`, `download`, `stage`, `release`,
 `verify`, `publish`; `--key` names another signing key (default: the release
 key below), and `--help` prints the usage.
 
+Start it from a checkout of main, even one behind the release. After `ff-main`,
+if the checkout's `owner-release.sh` is not the script the run started as, the
+run execs the checkout's version from `tag` with the same flags and keeps
+writing to the same log, so the release is finished by the script it ships
+(DEC-PHASE13-167). That holds for a copy started with `ORIONX_REPO_ROOT` too:
+a copy that differs from the released script hands over to it. Before this,
+v3.2.0 was staged by the v3.1.6 script: git replaces a changed file, so bash
+went on reading the old one, which had no up-front passphrase prompt (#193).
+
+The check is in the script that is running, so it cannot act from a checkout
+that predates it. main at v3.2.0 or earlier runs its own script to the end.
+For the first release after v3.2.0, start from develop's script instead:
+
+```bash
+git fetch origin
+git show origin/develop:scripts/release/owner-release.sh > tmp/owner-release.sh
+ORIONX_REPO_ROOT="$PWD" bash tmp/owner-release.sh --tag vX.Y.Z --pr N
+```
+
 The helper binds the successful tag-push run to the tag's current commit,
 checking that the local and remote tag agree. Its downloaded ISO and staging
 directories carry a `.owner-release-source` marker with the commit, run ID and
