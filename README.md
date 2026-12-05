@@ -1,6 +1,6 @@
 # Orion-X Phoenix Edition — Cyberdeck for the Good Guys
 
-**Source version:** v3.2.0 (the Cockpit installs and removes optional tools in place, and auto-healing consent and Nebula warm-up are Cockpit controls; resource alarms and where-it-is-heading trends on LIVE; Ollama 0.40.17; the QEMU job's in-guest checks gate again; a one-command hardware check, `deck-check.sh`; includes v3.0.1 through v3.1.6). **Latest ISO:** [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) — CI-built and gated from the tag, signed by the owner (2026-11-19), not yet booted on hardware; previous: [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
+**Source version:** v3.2.0 (the Cockpit installs and removes optional tools in place, and auto-healing consent and Nebula warm-up are Cockpit controls; resource alarms and where-it-is-heading trends on LIVE; Ollama 0.40.17; the QEMU job's in-guest checks gate again; a one-command hardware check, `deck-check.sh`; includes v3.0.1 through v3.1.6). **Latest ISO:** [v3.2.0](https://github.com/jarocki/orion/releases/tag/v3.2.0) — CI-built and gated from the tag, signed by the owner (2026-12-05), not yet booted on hardware; previous: [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) (2026-11-19, also not booted on hardware), [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
 **Base:** Debian 13 "trixie" live (kernel 6.12, Python 3.13, XFCE 4.20) | **Runtime:** Qwen2.5-3B-Instruct (Qwen Research License: research and evaluation use only)
 **Previous line:** v2.1.0-bullseye-rain (final Debian 11 build, kept as a known-good fallback)
 
@@ -216,19 +216,19 @@ and uninstall is announced on the event bus. See the
 
 ### 1. Get the ISO
 
-**Latest ISO, v3.1.6 (3.16 GB):** GitHub caps release assets
+**Latest ISO, v3.2.0 (3.17 GB):** GitHub caps release assets
 at 2 GB per file, and every Debian 13 build so far has been about 3.1 GB, so
-the ISO is published as signed `.part-*` files (64 MiB each, forty-eight for v3.1.6, v3.1.5 and v3.1.4; releases before v3.1.4 used 190 MiB parts) plus `SHA256SUMS`/`SHA512SUMS`
+the ISO is published as signed `.part-*` files (64 MiB each, forty-eight for v3.2.0 and v3.1.4 to v3.1.6; releases before v3.1.4 used 190 MiB parts) plus `SHA256SUMS`/`SHA512SUMS`
 and `REASSEMBLE.txt` on the
-[release page](https://github.com/jarocki/orion/releases/tag/v3.1.6).
+[release page](https://github.com/jarocki/orion/releases/tag/v3.2.0).
 Download all of them into one directory, then:
 
 ```bash
-cat orionx-phoenix-edition-v3.1.6.iso.part-* > orionx-phoenix-edition-v3.1.6.iso
+cat orionx-phoenix-edition-v3.2.0.iso.part-* > orionx-phoenix-edition-v3.2.0.iso
 shasum -a 256 -c SHA256SUMS      # Linux: sha256sum -c SHA256SUMS
 ```
 
-The v3.1.6 ISO hashes to `37f84f91361f4c34b07bbf64dc9f621bf97e9db719b9e8088cf6897d26fa1532` (3,161,604,096 bytes).
+The v3.2.0 ISO hashes to `c6d14bbde1ce719131c47ad474c874c3a33e7800c327647c102190db21f206f4` (3,172,106,240 bytes).
 
 **Verify the signature before you boot it.** Every release is signed with:
 
@@ -245,8 +245,8 @@ shasum -a 256 -c SHA256SUMS                  # Linux: sha256sum -c SHA256SUMS
 Check that fingerprint against a source other than this page. A checksum on the
 same page as the download proves only that the file matches what the page says.
 
-The reassembled ISO must hash to
-`c952ca5be03789208e39ef1807c1f09c1c15fb1f82c223272c8c3c2007332386`. A single `.part-*` file is not bootable
+The reassembled ISO must match its line in the signed `SHA256SUMS` (for v3.2.0,
+the hash above). A single `.part-*` file is not bootable
 on its own.
 
 You need a **USB stick of 8 GB or more** (everything on it will be erased) and an
@@ -334,8 +334,8 @@ sudo orionx-diag --category nebula
 ```
 
 Expected: all identity, manifest, packages, files, and systemd categories PASS.
-For the v3.1.6 ISO, `grep ISO_VERSION= /etc/orionx-version` prints
-`ISO_VERSION=v3.1.6`; every release prints its own tag.
+For the v3.2.0 ISO, `grep ISO_VERSION= /etc/orionx-version` prints
+`ISO_VERSION=v3.2.0`; every release prints its own tag.
 See `docs/orionx-diag.md` for interpreting results.
 
 ---
