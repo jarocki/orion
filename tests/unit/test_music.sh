@@ -402,15 +402,15 @@ then pass "degradation assertions"; else fail "degradation assertions" "see outp
 
 STATUS_OUT="$(PATH="$WORK/empty-path:/usr/bin:/bin" ORIONX_MUSIC_PLAYER='' python3 "$CLI" status 2>&1)"; STATUS_RC=$?
 if [[ $STATUS_RC -ne 0 ]]; then pass "orionx-music status exits non-zero when degraded"; else fail "orionx-music status exits non-zero when degraded" "rc=$STATUS_RC"; fi
-if echo "$STATUS_OUT" | grep -q 'remedy'; then pass "orionx-music status prints a remedy"; else fail "orionx-music status prints a remedy" "$STATUS_OUT"; fi
-if echo "$STATUS_OUT" | grep -q 'DEGRADED'; then pass "orionx-music status announces DEGRADED loudly"; else fail "orionx-music status announces DEGRADED loudly" "$STATUS_OUT"; fi
+if grep -q 'remedy' <<<"$STATUS_OUT"; then pass "orionx-music status prints a remedy"; else fail "orionx-music status prints a remedy" "$STATUS_OUT"; fi
+if grep -q 'DEGRADED' <<<"$STATUS_OUT"; then pass "orionx-music status announces DEGRADED loudly"; else fail "orionx-music status announces DEGRADED loudly" "$STATUS_OUT"; fi
 
 mkdir -p "$WORK/nogi"
 printf 'raise ImportError("gi blocked by test_music.sh")\n' > "$WORK/nogi/gi.py"
 DJ_OUT="$(PYTHONPATH="$WORK/nogi" python3 "$DJ" 2>&1)"; DJ_RC=$?
 if [[ $DJ_RC -eq 1 ]]; then pass "orionx-dj exits 1 when GTK is missing"; else fail "orionx-dj exits 1 when GTK is missing" "rc=$DJ_RC"; fi
-if echo "$DJ_OUT" | grep -q 'remedy.*python3-gi'; then pass "orionx-dj names the GTK remedy"; else fail "orionx-dj names the GTK remedy" "$DJ_OUT"; fi
-if echo "$DJ_OUT" | grep -q 'orionx-music play'; then pass "orionx-dj names the headless fallback"; else fail "orionx-dj names the headless fallback" "$DJ_OUT"; fi
+if grep -q 'remedy.*python3-gi' <<<"$DJ_OUT"; then pass "orionx-dj names the GTK remedy"; else fail "orionx-dj names the GTK remedy" "$DJ_OUT"; fi
+if grep -q 'orionx-music play' <<<"$DJ_OUT"; then pass "orionx-dj names the headless fallback"; else fail "orionx-dj names the headless fallback" "$DJ_OUT"; fi
 
 section "Device yield: a cue gets the sound card back, not just the volume"
 # On a box with only alsa-utils, a held PCM device makes R.A.I.N.'s own aplay
@@ -782,7 +782,7 @@ section "CLI"
 if python3 "$CLI" --help >/dev/null 2>&1; then pass "orionx-music --help works"; else fail "orionx-music --help works"; fi
 RENDER_OUT="$(python3 "$CLI" render "$WORK/cli.wav" --seconds 2 --bpm 140 --pattern acid 2>&1)"
 if [[ -f "$WORK/cli.wav" ]]; then pass "orionx-music render writes a WAV with no audio device"; else fail "orionx-music render writes a WAV" "$RENDER_OUT"; fi
-if echo "$RENDER_OUT" | grep -q 'bpm=140 pattern=acid'; then pass "render honours the knob flags"; else fail "render honours the knob flags" "$RENDER_OUT"; fi
+if grep -q 'bpm=140 pattern=acid' <<<"$RENDER_OUT"; then pass "render honours the knob flags"; else fail "render honours the knob flags" "$RENDER_OUT"; fi
 if python3 -c "
 import sys, wave
 w = wave.open(sys.argv[1], 'rb')

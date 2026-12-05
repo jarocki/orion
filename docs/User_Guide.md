@@ -1,6 +1,6 @@
 # Orion-X Phoenix Edition User Guide
 
-Source version: **<!--orionx:release-->v3.1.6<!--/orionx:release-->** — Debian 13 "trixie", Python 3.13, Linux 6.12. On the deck, the rendered guide shows the exact build from `/etc/orionx-version`. The latest published ISO is v3.1.6 (CI-built and gated from the tag, signed by the owner, 2026-11-19); v3.1.4 is the latest one also booted on hardware (an HP Pavilion, 2026-11-06).
+Source version: **<!--orionx:release-->v3.2.0<!--/orionx:release-->** — Debian 13 "trixie", Python 3.13, Linux 6.12. On the deck, the rendered guide shows the exact build from `/etc/orionx-version`. The latest published ISO is v3.1.6 (CI-built and gated from the tag, signed by the owner, 2026-11-19); v3.1.4 is the latest one also booted on hardware (an HP Pavilion, 2026-11-06).
 
 ## Table of Contents
 
@@ -110,16 +110,27 @@ Source version: **<!--orionx:release-->v3.1.6<!--/orionx:release-->** — Debian
 
 Orion-X Phoenix Edition is a complete Linux system on a USB stick for incident response and digital forensics. You start a computer from the stick instead of from its own disk; Orion-X runs entirely from memory, installs nothing, and leaves no files on that computer. It brings its own tools — network capture, memory and disk forensics, malware triage, encrypted team chat, an on-device AI assistant — and works without any internet connection.
 
-The "Phoenix" name symbolizes the toolkit's ability to help organizations rise from the ashes of security incidents through effective investigation and response. This release is built on Debian 13 "trixie" with Python 3.13 and Linux 6.12. It brings an on-device AI assistant (Nebula), audible intrusion alerts (R.A.I.N.), the Orion Cockpit — a live dashboard whose tabs also hold the network, mesh, comms, awareness, tool, AI and auto-healing controls — and a peer-to-peer WireGuard mesh.
+The "Phoenix" name symbolizes the toolkit's ability to help organizations rise from the ashes of security incidents through effective investigation and response. This release is built on Debian 13 "trixie" with Python 3.13 and Linux 6.12. It brings an on-device AI assistant (Nebula), audible intrusion alerts (R.A.I.N.), the Orion Cockpit — a live dashboard whose tabs also hold the network, mesh, comms, awareness, tool and AI views, with a Settings drawer for posture, alerts and what the auto-healing engine may do — and a peer-to-peer WireGuard mesh.
 
-**Known limits.** Orion-X v3.0.0 has been boot-tested on the Lenovo reference laptop (Intel Bay Trail, UEFI — 2026-10-18); v3.1.0 on an HP Pavilion (8 GB — 2026-10-26) and in QEMU, not yet on the Lenovo. v3.0.1 and v3.0.2 were never built as ISOs. Other hardware is untested. Please report anything confusing or broken (see [Support](SUPPORT.md)).
+**Known limits.** Orion-X v3.0.0 has been boot-tested on the Lenovo reference laptop (Intel Bay Trail, UEFI — 2026-10-18); v3.1.0 and v3.1.4 on an HP Pavilion (8 GB — 2026-10-26 and 2026-11-06); v3.1.5 to v3.2.0 in QEMU only, not yet on hardware. v3.0.1 and v3.0.2 were never built as ISOs. Other hardware is untested. Please report anything confusing or broken (see [Support](SUPPORT.md)).
 
 - x86-64 PCs only (it does not boot Apple-silicon Macs); Secure Boot must be off.
 - Nothing you change survives a reboot unless you set up [persistence](#persistence-options).
 - It does not update itself: a new release means writing a new stick.
-- `radare2` and `bulk_extractor` are not on the image (no Debian 13 package; issue #85); Ghidra is available as an optional installer (§15).
-- The operator account has administrator rights without a password prompt — by design for a single-operator deck; read [The Live Account and Administrator Rights](#the-live-account-and-administrator-rights) before you analyse anything hostile.
+- `radare2` and `bulk_extractor` are not on the image (no Debian 13 package; issue #85); Ghidra installs after boot from the Cockpit's Orion Tools tab or with `sudo orionx-optional install ghidra` (§15).
+- Until you set a password in the first-boot wizard, the operator account has administrator rights without a password prompt. Once you set one, `sudo` asks for it, except for a short list of Orion-X commands. Read [The Live Account and Administrator Rights](#the-live-account-and-administrator-rights) before you analyse anything hostile.
 - `/etc/orionx-version` names the exact build. If yours says `ISO_VERSION=v2.2.0-trixie-dev9`, you are running the earlier v2.2.0-beta; CHANGELOG.md lists what changed since.
+
+#### Known limitations in v3.2.0
+
+These are missing or unfinished in this release. Each has an issue, and all are planned for v3.5.0.
+
+- **No screenshot tool.** Nothing on the image takes a screenshot, and the Print Screen key does nothing ([#236](https://github.com/jarocki/orion/issues/236)).
+- **No lock screen**, even after the first-boot wizard sets a password. The desktop never locks on idle or suspend, so do not leave a logged-in deck unattended ([#229](https://github.com/jarocki/orion/issues/229)).
+- **No light theme.** The desktop, the Cockpit and the Workbench are dark only, which is hard to read in bright light; the theme toggle switches between two dark themes (amber and green) ([#237](https://github.com/jarocki/orion/issues/237)).
+- **Persistence is set up by hand.** The persistence partition is created with `fdisk` and `mkfs` ([Persistence Options](#persistence-options)); one-step persistence from the Cockpit is planned ([#225](https://github.com/jarocki/orion/issues/225)).
+- **No off-deck evidence archive.** Copy evidence off the deck yourself (§12); a command that sends organised archives off the deck is planned ([#238](https://github.com/jarocki/orion/issues/238)).
+- **The Cockpit's text size is fixed.** There is no zoom or text-size control ([#230](https://github.com/jarocki/orion/issues/230)).
 
 #### Words this guide uses
 
@@ -139,7 +150,7 @@ The "Phoenix" name symbolizes the toolkit's ability to help organizations rise f
 - **MCP tools** — the fixed set of local commands the Nebula assistant is allowed to run (MCP is the protocol it uses to call them).
 - **Persistence** — keeping changes between reboots on an extra partition you add to the stick.
 - **Terminal** — the window where you type commands. On the desktop: Applications → Terminal Emulator, or the terminal icon in the top panel.
-- **sudo** — prefix that runs one command as the administrator ("root"). The live account may use it without a password (§3, *The Live Account and Administrator Rights*).
+- **sudo** — prefix that runs one command as the administrator ("root"). It asks for the account's password once the first-boot wizard has set one, except for a short list of Orion-X commands; before that it asks for none (§3, *The Live Account and Administrator Rights*).
 - **Service** — a background program managed by `systemctl` (for example `nebula-runtime.service`, which runs the AI assistant).
 - **IDS** — intrusion detection system; here, Suricata, which inspects network traffic against rule files.
 
@@ -147,12 +158,13 @@ The "Phoenix" name symbolizes the toolkit's ability to help organizations rise f
 
 - **Hardened Linux Environment**: Debian 13 "trixie" base, runs from memory with the stick's read-only image; optional encrypted persistence (§3)
 - **R.A.I.N.**: Real-time Audible Intrusion Notification — hear intrusions without watching the screen
-- **Orion Cockpit**: One window, designed for your 3 a.m. self — a live dashboard of the event stream, threat pressure, network activity and system status, plus tabs for network, mesh, comms, awareness, Orion Tools (incident-response tools), Nebula AI and auto-healing
+- **Orion Cockpit**: One window, designed for your 3 a.m. self — a live dashboard of the event stream, threat pressure, network activity and system status, plus tabs for network, mesh, comms, awareness, Orion Tools (the deck's tools, and optional ones it installs and removes in place) and Nebula AI, and a Settings drawer
 - **Nebula AI**: On-device language model (ollama serving Qwen2.5-3B-Instruct) with tool access through MCP. It answers on 127.0.0.1 only and needs no internet; see §8 for exactly what "local" covers
 - **Secure Communication**: Matrix setup (client or homeserver) for encrypted team chat — the Matrix software itself is installed over the network (§6)
 - **Private Networking**: WireGuard VPN and a peer-to-peer WireGuard mesh between Orion-X nodes
 - **Comprehensive Forensic Tools**: Built-in utilities for memory acquisition, disk imaging, network analysis, detection (suricata, yara, capa) and OAST triage (go-roast)
 - **Automated Analysis**: Custom scripts for rapid artifact processing and timeline generation
+- **Optional tools**: ClamAV, Ghidra, Zeek, Element, a natural voice and more install after boot from the Cockpit, and uninstall cleanly (§15)
 - **Sample Data Library**: Synthetic forensic samples on the image, public samples fetched on demand (§14)
 - **Visual Distinction**: A terminal colour toggle (dark/amber and green) to tell operating contexts apart (§13)
 - **Documentation**: This guide and reference materials accessible within the environment
@@ -285,7 +297,7 @@ Nothing is installed on the computer — this checks the file you downloaded and
    ```
    The v3.1.6 ISO prints `ISO_VERSION=v3.1.6`; v3.1.5 prints `ISO_VERSION=v3.1.5`; v3.1.4 prints `ISO_VERSION=v3.1.4`; v3.1.3 prints `ISO_VERSION=v3.1.3`; v3.1.2 prints `ISO_VERSION=v3.1.2`; v3.1.0 prints `ISO_VERSION=v3.1.0`; v3.0.0 prints `ISO_VERSION=v3.0.0`. (The patch images print `ISO_VERSION=v3.0.1` and `ISO_VERSION=v3.0.2`.)
 
-4. Run the built-in self-check: `sudo orionx-diag` (without `sudo` the systemd and AppArmor checks are skipped). See [orionx-diag.md](orionx-diag.md).
+4. Run the built-in self-check: `sudo orionx-diag` (without `sudo` the systemd checks are skipped). See [orionx-diag.md](orionx-diag.md).
 
 ## 3. Booting and Initial Setup
 
@@ -293,8 +305,20 @@ Nothing is installed on the computer — this checks the file you downloaded and
 
 What you see depends on how your firmware boots the USB drive:
 
-- **UEFI**: a plain, readable GRUB menu with three entries — **Orion-X Live**, **Orion-X Live (no questions)** (skips the first-boot wizard's prompts) and **Orion-X Live (failsafe)**. The default entry boots after a 5 s timeout.
-- **Legacy BIOS**: the same two entries on the themed isolinux menu.
+- **UEFI**: a GRUB menu over the Phoenix background.
+- **Legacy BIOS**: the themed isolinux menu.
+
+Both menus list the same five entries:
+
+| Entry | What it does |
+|---|---|
+| **Orion-X Live (persistence if set up)** | The default; boots after a 5 s timeout. Uses an unencrypted persistence volume if the stick has one, otherwise forgets everything at power-off. |
+| **Orion-X Live (encrypted persistence)** | Uses a LUKS-encrypted persistence volume and asks for its passphrase during boot. Unencrypted volumes are ignored. |
+| **Orion-X Live (amnesic: no persistence)** | Never reads or writes a persistence volume, even if one is plugged in. For a clean session, or when a persistence volume is what stops the deck booting. |
+| **Orion-X Live (no questions)** | Like the default, but the first-boot wizard takes every default without asking (`orionx.wizard=0`). |
+| **Orion-X Live (failsafe)** | Minimal drivers and no splash, for hardware that will not boot otherwise. |
+
+None of the persistence entries creates a persistence volume; that is a one-time manual step (*Persistence Options*, below). They find a volume by reading partition labels and mount only a partition labelled `persistence`; they never mount the computer's own disks to search for one.
 
 After you choose an entry, the Plymouth **"Orion-X Phoenix"** splash is shown while the kernel and live system start. On the very first boot the splash is followed by the first-boot wizard on the console (next section); when it finishes, the desktop opens **already logged in** as the primary account. On later boots (persistence) the system goes straight to the desktop. The login screen appears only if you log out (there is no screen lock).
 
@@ -309,11 +333,15 @@ To edit kernel parameters for a single boot, press **e** in the GRUB menu (UEFI)
 Before the desktop appears, Orion-X pauses on the text console (tty1) and shows a full-screen banner: **"the boot has PAUSED — your input is needed."** This is the first-boot wizard, not a crash. It runs whenever its completion marker `/var/lib/orionx/.first-boot-done` is absent — on a plain (amnesic) stick that is **every boot**, because nothing is kept between boots; with persistence set up it runs once. The wizard asks, in order:
 
 1. **Hostname** for this deck — press Enter for the default `orionx-node`
-2. **Primary account** — the account name (default `orionx-operator`; if you change it, the live user is renamed) and a password. **Leave the password blank to keep the default password, `live`.** The account can use `sudo` without a password either way (next section).
+2. **Primary account** — the account name (default `orionx-operator`; if you change it, the live user is renamed, and autologin, `sudo`, polkit and Nebula's access to `~/Analysis` follow the new name) and a password. **Leave the password blank to keep the default password, `live`.** If you set a password, `sudo` asks for it from then on, except for the Orion-X commands listed in the next section; if you leave it blank, `sudo` asks for no password. The summary's `sudo:` line says which applies.
 3. **Wi-Fi** — network name (SSID) and password, asked **only** when no wired link is detected
 4. **Clock** — three short questions. **Timezone** as `Area/City` (for example `America/Denver`; Enter keeps UTC). **Does this machine also run Windows?** Answer `y` when the laptop dual-boots Windows: its hardware clock then keeps local time, and without this answer the deck reads it as UTC, shows a clock hours off and `apt install` fails with "Release file is not valid yet". The deck re-reads the clock at once and keeps writing it the way Windows expects. **Sync the clock from the internet?** `y` enables `systemd-timesyncd`, which corrects the clock within seconds of a link coming up. It is **off by default** so that the deck never reaches out on its own (§10); turn it on later with `sudo timedatectl set-ntp true`.
 
-Every prompt auto-continues with its default after 30 seconds, so an unattended boot still completes: about 3½ minutes at the banner with a network cable plugged in, about 4 without one (the Wi-Fi question is added). To skip the questions entirely, pick **"Orion-X Live (no questions)"** in the boot menu (it adds `orionx.wizard=0` to the kernel command line); the wizard then takes every default.
+While the wizard asks its questions and while its summary is on screen, kernel messages (driver and AppArmor notices) are sent to the twelfth text console instead of the wizard's screen, so they cannot cover a prompt: press **Alt+F12** to read them and **Alt+F1** to return to the wizard. They come back to the visible screen when the wizard ends. Nothing is lost: `journalctl -b` (everything) and `journalctl -k -b` (kernel only) have every line, and the serial console still prints them. Firewall drops are not printed on any console at all; they go to the journal only (*Firewall and Remote Access*, §5). Each question after the first starts on a cleared screen; a warning from the previous question is repeated at the top, and the summary lists every warning. The summary stays on screen until you press **Enter** (or for 30 seconds); then the desktop starts.
+
+If you booted **Orion-X Live (encrypted persistence)** and no encrypted volume was unlocked (none found, a wrong passphrase, or you declined the retry), the wizard's first screen says so in red, above the first question: the session is **amnesic** and nothing will be kept. The warning is repeated in the summary and written to the journal (`journalctl -t orionx-first-boot`). Reboot and pick the encrypted entry again to retry.
+
+Every prompt auto-continues with its default after 30 seconds, and so does the summary, so an unattended boot still completes: about 4 minutes at the banner with a network cable plugged in, about 4½ without one (the Wi-Fi question is added). To skip the questions entirely, pick **"Orion-X Live (no questions)"** in the boot menu (it adds `orionx.wizard=0` to the kernel command line); the wizard then takes every default.
 
 The wizard does **not** create mesh keys or any SSH credential. Mesh keys are made by `sudo orionx-mesh join` (§5), and SSH is off at boot (§5, *Remote access*). Matrix registration is skipped on the image (the Synapse server is not installed until you run `setup-matrix.sh --mode server`, §6).
 
@@ -329,34 +357,56 @@ Orion-X runs as one account, `orionx-operator` (or the name you gave the wizard)
 
 - **Password:** `live`, unless you set another in the wizard.
 - **Autologin:** the desktop logs in automatically on every boot. The password is asked only after you log out.
-- **Administrator rights with no prompt:** the account may run any command as root with `sudo` and is never asked for a password, and desktop privilege requests (polkit) are approved for it automatically. Setting a password in the wizard does **not** change this.
+- **Administrator rights:** the account is an administrator (group `sudo`). What `sudo` asks depends on the wizard:
+  - **You set a password in the wizard:** `sudo` asks for that password for every command (and then not again in that terminal for 15 minutes, sudo's default), except for the Orion-X commands below, which run without a prompt so that the Cockpit's buttons and the field routine stay one step. Desktop privilege requests (polkit: `pkexec`, installing or removing a tool from the Cockpit's Orion Tools tab, the Nebula warm-up **at boot** switch, `nebula stop` and `nebula start`) ask for the password too, in a dialog; for the Orion Tools installs polkit remembers it for about five minutes. Everyday actions in your own desktop session, such as joining a Wi-Fi network, mounting a USB stick or powering off, follow polkit's defaults and do not ask.
+  - **You left the password blank, or booted "Orion-X Live (no questions)":** `sudo` never asks for a password and desktop privilege requests are approved automatically, as live-config sets up every Debian live system. The wizard's summary says `sudo: no password asked`, and the journal records it (`journalctl -t orionx-first-boot`).
 
-This is deliberate. Orion-X is a single-operator deck: the operator *is* the administrator, and parts of the desktop call `sudo` in the background. But be clear about what it means: **anything that runs as the operator can become root without asking.** A malicious document, a browser exploit, or a malware sample you run in `~/Analysis` gets full control of the deck, including any internal disk of the machine it is running on. Do not execute untrusted samples on the deck itself; analyse them statically, or detonate them in a separate, disposable machine. Do not hand the deck to a second person while it is unlocked.
+The commands that never ask, exactly as you type them:
+
+| Command | What it does |
+|---|---|
+| `sudo orionx-mesh join`, `leave`, `status`, `peers`, `candidates` (or `candidates list`), `psk status` | Mesh (§5) |
+| `sudo orionx-capture start IFACE`, `stop IFACE`, `status`, `list` | Bounded packet capture with the default limits |
+| `sudo orionx-diag` (with `--json`, `--verbose`, `--category NAME` if you like) | Self-check of the image |
+| `sudo orionx-freshen-intel` (or `--status`), `sudo orionx-freshen-yara`, `sudo orionx-freshen-suricata` | Refresh threat intel, YARA and Suricata rules (network) |
+| `sudo orionx-heal status`, `verify`, `pending`, `list`, `log`, `confirm ID`, `deny ID`, `undo ID` | Auto-healing (§4, *Auto-healing consent*) |
+
+Anything else asks for the password, including these Orion-X commands with options the table does not show (`sudo orionx-capture start eth0 --duration 300`, `sudo orionx-capture export eth0`, `sudo orionx-mesh join --config FILE`, `sudo orionx-mesh psk install FILE`, `sudo orionx-mesh candidates approve IP`, `sudo orionx-heal run ...`), and `sudo orionx-optional`, `sudo setup-matrix.sh`, `sudo setup-wireguard.sh`, `sudo run-lynis.sh` (the Cockpit's audit button), the Cockpit's WireGuard import, `sudo orionx-wizard`, `systemctl`, `apt` and every other program. The Cockpit and menu entries that use `sudo` open a terminal, so the prompt appears there. `sudo -l` lists the rules in force. A command that sets a variable in front of the program (`sudo NAME=value orionx-freshen-suricata`) is refused for the listed commands; use `sudo env NAME=value ...`, which asks for the password.
+
+**Four of these commands add `sudo` themselves** (v3.2.0, [#228](https://github.com/jarocki/orion/issues/228)). `orionx-mesh`, `orionx-freshen-intel`, `orionx-freshen-yara` and `orionx-freshen-suricata` need root. Typed at a terminal without `sudo`, each prints one line saying so and runs itself again through `sudo`. An invocation from the table above then asks for nothing; anything else (a mesh `join --config FILE`, for example) gets sudo's usual password prompt, the same as if you had typed `sudo`. Typing `sudo` yourself still works, and this guide keeps it in its examples. Without a terminal (timers, the Cockpit, scripts) they refuse as before, and `ORIONX_NO_AUTO_SUDO=1` turns the re-run off. If the wizard set no password, `sudo` asks for nothing either way.
+
+The wizard writes these rules to `/etc/sudoers.d/zz-orionx-operator` for the account with uid 1000, whatever you named it; live-config's own `/etc/sudoers.d/live` is left in place and the later file overrides it. On a plain (amnesic) stick nothing is kept, so the wizard asks again on every boot and the rules apply only to boots on which you set a password. With persistence, the wizard runs once and the rules stay.
+
+This is deliberate. Orion-X is a single-operator deck: the operator *is* the administrator. But be clear about what it means: **until you set a password, anything that runs as the operator can become root without asking**, and even after, the commands in the table run as root without asking. A malicious document, a browser exploit, or a malware sample you run in `~/Analysis` runs as you, can read everything you can, and once you type your password into a terminal it controls, has the machine, including any internal disk of the machine it is running on. Do not execute untrusted samples on the deck itself; analyse them statically, or detonate them in a separate, disposable machine. Do not hand the deck to a second person while it is unlocked.
 
 ![Login screen](images/login_screen.png)
 
-*Figure: Login screen.*
+*Figure: the login screen, which appears only after you log out (autologin skips it at boot): enter the account name and its password (`live` unless the wizard set another). From the v3.2.0 development image (CI run 45936482841) in QEMU at 1280×720, 2026-11-27.*
 
 ### Persistence Options
 
-Orion-X can operate in two primary modes:
+Orion-X runs in one of two ways, and the boot menu entry you pick decides which:
 
-#### Amnesic Mode (Default)
+- **Amnesic**: the system runs from the read-only image plus RAM. Every change is lost at power-off and nothing is written to the stick or to the computer's disks. A freshly written stick is always amnesic, whichever entry you pick, because it has no persistence volume yet.
+- **Persistent**: changes (settings, collected evidence, installed tools, the first-boot wizard's answers) are kept on a **persistence volume**, a partition on the stick labelled `persistence` that holds a `persistence.conf` file. It can be encrypted with LUKS.
 
-- Runs entirely in RAM
-- Leaves no trace on the host system
-- All changes are lost on reboot
-- Ideal for maximum security and forensic integrity
+| Boot menu entry | No persistence volume | Unencrypted volume | Encrypted (LUKS) volume |
+|---|---|---|---|
+| **Orion-X Live (persistence if set up)** (default) | amnesic | used | ignored, amnesic |
+| **Orion-X Live (encrypted persistence)** | amnesic | ignored, amnesic | used after you type the passphrase |
+| **Orion-X Live (amnesic: no persistence)** | amnesic | ignored, amnesic | ignored, amnesic |
 
-#### Persistent Mode
+The default entry uses an unencrypted volume automatically; that is Debian live-boot's `persistence` option, which the default entry carries. The encrypted entry adds `persistence-encryption=luks`, which tells live-boot to look only for LUKS volumes and ask for the passphrase. The amnesic entry leaves `persistence` off the command line.
 
-- Changes are saved between reboots
-- Configurations, collected evidence, and installed tools are preserved
-- Optional encrypted persistence for sensitive data
+Every entry that carries `persistence` also carries `persistence-storage=filesystem`: live-boot identifies the volume by its `persistence` label alone, read with `blkid`, and mounts nothing else. So the amnesic promise above, that nothing is written to the computer's disks, holds whichever entry you boot; with a persistence entry, the only thing written is the persistence volume itself. Before v3.2.0 the default, *no questions* and *failsafe* entries left that option off, and live-boot mounted each of the computer's partitions read-write while searching, which updated their metadata (issue #223).
+
+So persistence must be a **partition** labelled `persistence` with a `persistence.conf` in it. live-boot can also keep persistence in an image *file* on another filesystem, but finding one means mounting that filesystem, so Orion-X no longer looks for one, on the stick or on the computer's disks.
+
+When a boot runs amnesic, the Cockpit's *survives reboot* line and `orionx-tune status` say so (`survives reboot: NO`).
 
 **Advanced — skip this on your first boot.** Forgetting everything at power-off is the safe default, and the steps below repartition the very stick you booted from. Before you start, copy anything you want to keep to a second USB drive (§12).
 
-A USB stick written with `dd` or `orionx-imager` contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition, which you create yourself in the free space after the image. Persistence is **enabled by default**: `persistence` is already on the kernel command line of both boot entries, so Debian live-boot automatically uses any partition labelled `persistence` that contains a `persistence.conf` file. Only an *encrypted* volume needs a boot-menu edit (`persistence-encryption=luks`).
+A USB stick written with `dd` or `orionx-imager` contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition, which you create yourself in the free space after the image. Orion-X does not create it for you yet: one-step persistence from the Cockpit, including keeping the session you are running, is planned for v3.5.0 ([#225](https://github.com/jarocki/orion/issues/225)).
 
 To set up encrypted persistence:
 
@@ -377,9 +427,11 @@ To set up encrypted persistence:
    sudo umount /mnt
    sudo cryptsetup luksClose orionx_persist
    ```
-4. Reboot; at the boot menu press **e** (GRUB) or **Tab** (isolinux), append `persistence-encryption=luks` to the line that starts with `linux` (GRUB) or `append` (isolinux), then press **Ctrl+X** or **F10** (GRUB) or **Enter** (isolinux) to boot. You will be asked for the passphrase during boot. The menu waits 5 s, so press a key as soon as it appears.
+4. Reboot and pick **Orion-X Live (encrypted persistence)** in the boot menu. The menu waits 5 s, so press an arrow key as soon as it appears. You are asked for the passphrase during boot ("Please unlock disk /dev/sdX3"): on the boot splash, or as a text line on the screen when the machine has a serial port (the text then also appears on the serial console, and you can type it on either). The characters you type are not shown in clear. After a wrong passphrase live-boot asks "Retry? [Y/n]"; answering `n` boots without the volume, and the first-boot wizard then warns that the session is amnesic. The default entry does not look at encrypted volumes, so pick this entry on every boot you want the volume used. Note that this entry asks for the passphrase of **every** LUKS partition it finds, including one on the computer's own disk; answer `n` at its retry question to skip one that is not your persistence volume.
 
-For an **unencrypted** persistence volume, skip the `cryptsetup` lines (`sudo mkfs.ext4 -L persistence /dev/sdX3`, then write `persistence.conf` to it) and reboot — no boot-menu edit is needed.
+For an **unencrypted** persistence volume, skip the `cryptsetup` lines (`sudo mkfs.ext4 -L persistence /dev/sdX3`, then write `persistence.conf` to it) and reboot. The default entry uses it with no further steps.
+
+The persistence partition does not appear as a desktop icon or in the file manager, encrypted or not, used or not: mounting it by hand behind live-boot's back, or unmounting it while it holds the running system's changes, would damage it. `lsblk`, `blkid` and `cryptsetup` still see it, so the steps above keep working. (An encrypted partition is hidden when it is on the stick the deck booted from; one on the computer's own disk is shown as usual.)
 
 ## 4. The Desktop
 
@@ -387,14 +439,13 @@ After login you land on the XFCE desktop with the Phoenix wallpaper and a top pa
 
 ![Orion-X desktop](images/desktop_screenshot.png)
 
-*Figure: Orion-X desktop (captured on an earlier build; the Cockpit desktop icon and panel launcher came later).*
+*Figure: Orion-X desktop: the v3.2.0 development image (CI run 45936482841, the tree now on `develop` at `e33ccbd`) booted in QEMU at 1280×720, 2026-11-27. Top left, the **Orion-X** menu and the Cockpit launcher; top right, the status widgets (below).*
 
 ### Orion Application Menu
 
 Applications → **Orion** (Phoenix icon) groups the Orion-X tools:
 
 - **Orion Cockpit** — the live dashboard, its tabs (Network, Mesh, Comms, Awareness, Orion Tools, Nebula AI) and the **Settings** drawer
-- **Orion Cockpit — Network tab** — the same window, opened on its Network tab (the entry point that replaced the separate Control Center window)
 - **Orion-X Mesh — Status** — `sudo orionx-mesh status` in a terminal
 - **Orion-X — Start Mesh**
 - **Orion-X Matrix Setup**
@@ -404,7 +455,7 @@ Applications → **Orion** (Phoenix icon) groups the Orion-X tools:
 - **Pivotglass**
 - **Orion Workbench** — the analyst toolbox: local web tools and every Orion-X tool in one page (§7)
 - **CyberChef (local)**
-- **Orion-X Attack Map** — also one click away in the Cockpit: click the THREAT PRESSURE gauge or the DEFENSIVE ACTIONS pane
+- **Orion-X Attack Map** — also one click away in the Cockpit: the **Attack Map** button (F3), the THREAT PRESSURE gauge, or the **Attack Map ↗** link in the DEFENSIVE ACTIONS title
 - **GODSEYE (globe)** — opens the network preflight, not the globe (§7)
 - **Orion-X DJ Deck** — optional music, off by default (§7)
 
@@ -421,18 +472,34 @@ Left of the window list sit the **Orion-X** applications menu and the Orion Cock
 | speaker | Volume and mute (click for the slider, scroll to adjust, middle-click to mute); the keyboard's volume keys do the same |
 | battery | Charge level and time remaining, with a display-brightness slider in its menu; the keyboard's brightness keys adjust the backlight directly (v3.1.1 and later; on earlier ISOs neither worked) |
 
+**Upgrading a persistent home from an earlier release.** v3.2.0 moved the four status widgets' programs to `/opt/orionx/scripts/cockpit_tabs/widgets/`. A home directory kept on a persistence volume from an earlier release still points its widgets at the old path, so they stop showing their readings. Copy the new settings in and restart the panel:
+
+```bash
+cp /etc/skel/.config/xfce4/panel/genmon-{4,5,6,7}.rc ~/.config/xfce4/panel/
+xfce4-panel -r
+```
+
 ### Cockpit tabs and settings (formerly the Control Center)
 
-What used to be the separate Control Center window now lives inside the Orion Cockpit as tabs (press the tab strip on the left; `orionx-cockpit --tab mesh` opens one directly) and a **Settings** drawer. Every tab uses the LIVE look (dark grid, ember-framed panel, Hack type), and the status strip across the top, with hostname, address, threat posture and clock, stays in place whichever tab is open. **LIVE** is the dashboard. **Network** lists every interface with its state, addresses, live down/up rate, share of traffic and totals since boot, plus the default route and DNS servers. It shows TCP, UDP and ICMP packets per second for the whole deck; a protocol breakdown *per interface* needs a capture. It lists your NetworkManager VPN and WireGuard connections with Connect/Disconnect, and **Import WireGuard .conf…** adds a provider's config (Mullvad, Proton, IVPN and others offer one). The file name becomes the interface name, so it must be at most 15 characters; the tab suggests a rename when it is not. **Packet capture** starts, stops and copies bounded captures (see [Network Traffic Capture](#network-traffic-capture)). **Mesh** shows the WireGuard identity, every connected node with its endpoint, last handshake and traffic, rx/tx sparklines, and the mesh's own history from the event bus, with Start/Stop/Peers. It reads a snapshot that the mesh itself publishes as root every 10 s (`/run/orionx/mesh-status.json`) plus the kernel's own counters, so it needs no privilege and cannot disagree with `sudo orionx-mesh status`. **Comms** says where the Matrix homeserver is (this deck or a remote), its service state, which rooms and members this deck's login can see, which clients are installed (Matrix CLI, Element) with an Open button each — and an Install button for the ones that are not. Element may ask about a keyring on first start: the live session autologs in with no password to unlock one, so either set a keyring password when prompted or choose "Use no encryption" — on a RAM-only live deck both are reasonable. **Awareness** shows the live health rows (load, memory, disk, uptime, Nebula, network, mesh, firewall and its addresses, the next hop, DNS) and four trend sparklines (packets/s, CPU, memory, disk). **Orion Tools** (called IR Tools before) lists the guided actions plus every tool actually on this deck, read from the Workbench catalogue at runtime, with a Run button for each; it opens with the optional tools in four groups, each with its state and an Install or Uninstall button that works in place (§15). **Nebula AI** shows the runtime and model integrity, the **Ask Nebula** chat and the MCP tools.
+What used to be the separate Control Center window now lives inside the Orion Cockpit as tabs (press the tab strip on the left; `orionx-cockpit --tab mesh` opens one directly) and a **Settings** drawer. Every tab uses the LIVE look (dark grid, ember-framed panel, Hack type), and the status strip across the top, with hostname, address, threat posture and clock, stays in place whichever tab is open. **LIVE** is the dashboard. **Network** lists every interface with its state, addresses, live down/up rate, share of traffic and totals since boot, plus the default route and DNS servers. Under them, **This network** carries the whole passive picture of the segment, the same one as the Workbench's [This network](#this-network-passive-picture) page and read from the same module: the headline (hosts observed and the local/internet split), tiles for active hosts, local vs internet, Zeek, the OUI registry and the engine's own cost, every kind of protocol chatter (WPAD, NetBIOS/SMB, LLMNR, mDNS, LDAP, DHCP, SSDP/UPnP, IoT) with who was heard and what they asked, and a window selector (5 min to 6 h). **Neighbours (ARP / NDP)** is the neighbour table with the hardware vendor, sortable by any column and scrolling inside its box. **Gateway and upstream probes** has the page's two buttons, **Ask the gateway** and **Probe upstream**, with what each sends, and shows what the posture gate says *now*, before you press anything: at Tier 2 or an unknown posture it reads REFUSED and pressing shows the refusal and sends nothing. **Open the page** opens the Workbench page. It also shows TCP, UDP and ICMP packets per second for the whole deck; a protocol breakdown *per interface* needs a capture. It lists your NetworkManager VPN and WireGuard connections with Connect/Disconnect, and **Import WireGuard .conf…** adds a provider's config (Mullvad, Proton, IVPN and others offer one). The file name becomes the interface name, so it must be at most 15 characters; the tab suggests a rename when it is not. **Packet capture** starts, stops and copies bounded captures (see [Network Traffic Capture](#network-traffic-capture)). **Mesh** shows the WireGuard identity, every connected node with its endpoint, last handshake and traffic, rx/tx sparklines, and the mesh's own history from the event bus, with Start/Stop/Peers. It reads a snapshot that the mesh itself publishes as root every 10 s (`/run/orionx/mesh-status.json`) plus the kernel's own counters, so it needs no privilege and cannot disagree with `sudo orionx-mesh status`. **Comms** says where the Matrix homeserver is (this deck or a remote), its service state, which rooms and members this deck's login can see, which clients are installed (Matrix CLI, Element) with an Open button each — and an Install button for the ones that are not. Element may ask about a keyring on first start: the live session autologs in with no password to unlock one, so either set a keyring password when prompted or choose "Use no encryption" — on a RAM-only live deck both are reasonable. **Awareness** shows the live health rows (load, memory, disk, uptime, Nebula, network, mesh, firewall and its addresses, the next hop, DNS) and four trend sparklines (packets/s, CPU, memory, disk). **Orion Tools** (called IR Tools before) shows every tool as a tile with a status light, a status word, one line saying why, and the switches that apply to it. It has four parts, in this order. **Sensors & services**: Suricata and Zeek with **Start**, **Stop** and **Follow tier** (see [Threat posture and the sensors](#threat-posture-and-the-sensors)); the Nebula AI runtime with Start/Stop (the same as `nebula start`/`nebula stop`); and the Workbench server with Open/Stop. Every tile keeps the same buttons in the same places whatever its state: a button that does not apply is greyed, with the reason in its tooltip, so a second click never lands on a different action. The tiles re-read the deck every 2 seconds while the tab is open; a Nebula runtime that is starting reads STARTING… for as long as systemd says so (its first start checks the model, which takes minutes), however it was started. **Optional tools**: four groups, each tool with its state and an Install or Uninstall button that works in place (§15). Zeek, when it ships with the image (so it cannot be uninstalled here), is listed only under Sensors & services. **Guided actions**: Artifact Analyzer, Storyboard Generator, PCAP Analyzer, Lynis and Download Samples, each READY or MISSING with a Run button. At Tier 2, Download Samples reads ASKS FIRST in amber and asks before it downloads (see *At Tier 2* in §15). **On this deck**: the Workbench catalogue checked against this deck, in three groups (Workbench pages, Orion-X commands, base tools); a tool that is present is READY (IN THE IMAGE for a Debian package) with Open, Run, Help or Terminal, and one that is absent is listed as MISSING with its button disabled rather than left out. **Nebula AI** shows the runtime and model integrity, the **Ask Nebula** chat and the MCP tools. Two buttons beside **Settings**, on every tab, open the **Attack Map** (F3) and the **Workbench** (F4). Every tab uses the same words and colours for a state: RUNNING green; STOPPED and NOT JOINED grey (off on purpose, with a dark light); STARTING… and UNKNOWN amber; FAILED and DOWN red. On LIVE and Awareness, a Nebula runtime you stopped yourself is grey STOPPED (red FAILED means it crashed), a mesh you never joined is grey NOT JOINED, and an inactive firewall is red.
 
 **Settings** (the **⚙ Settings** button at the top right, or **F2**, on every tab; `orionx-cockpit --settings` opens with it out) is a drawer over the right edge of the window with the controls that change what this deck enforces, sounds and shows:
 
-- **Threat posture** — Tier 0 Passive, Tier 1 Active Monitoring, Tier 2 Deception. Choosing one writes a *request* (`~/.config/orionx/threat-posture`); the line under the tiers says *requested* until `orionx-postured` confirms it is enforced, or says why it is not. The status strip's badge shows the same.
+- **Threat posture** — Tier 0 Passive, Tier 1 Active Monitoring, Tier 2 Deception. Choosing one writes a *request* (`~/.config/orionx/threat-posture`); the line under the tiers says *requested* until the deck confirms it is enforced, or says why it is not. The status strip's badge shows the same. Moving to **Tier 2** or **Tier 0** asks first, whether you clicked or used the arrow keys: Tier 2 says the decoys will answer anyone on the interfaces that are up and that the Workbench's off-deck links turn off; Tier 0 says Suricata and Zeek stop and nothing detects intrusions. **Cancel** leaves the tier as it was. Tier 1 asks nothing.
+- **Engine** — what the deck's own engine may do (v3.2.0, #201): one selector per auto-healing action class, named in plain words (*Block an attacking address*, *Stop a process*, …; hover for the class id that `orionx-heal autonomy` takes), set to *off*, *propose*, *confirm* or *autonomous* (choosing *autonomous* asks first), and **Nebula warm-up**: **Warm up now** and an **at boot** switch, with when it last ran. Details under *Auto-healing consent* below.
 - **Audible alerts · R.A.I.N.** — on/off, the severity alerts start from, volume, the spoken voice cue, narration, and **Test alert**, which plays the warning cue and reports what actually happened. Saved to `~/.config/orionx/rain.json` through R.A.I.N.'s own code (the same as `orionx-rain --speech on|off`).
 - **Display** — **Toggle theme** (amber ↔ green; see [Switching Visual Themes](#switching-visual-themes)).
 - **DJ deck** — **Open DJ Deck** (the generative music bed; it ducks for every alert).
 
-A button at the top of the drawer opens the Workbench, where the tool settings are.
+![Cockpit Settings drawer](images/cockpit-settings.png)
+
+*Figure: the Settings drawer (F2) over the Orion Tools tab: threat posture confirmed as **Tier 2 · Deception enforced by orionx-postured — deception armed**, and the Engine group with every action class off. Behind it, the Guided actions and On this deck groups. The header carries the Workbench and Attack Map buttons beside Settings. From the v3.2.0 release-branch image (CI run 46104893241) booted in QEMU at 1280×720, 2026-11-28, with the four files fixed after that build (`suricata_capture.py`, `sections/ir.py`, `app.py`, `nebula/runtime_ctl.py`) copied in; the release ISO is built with them.*
+
+The **Workbench** button in the header opens the Workbench; its **Engine** cards show the same levels read-only. While it is out, the tab behind it is dimmed; **F2**, **Esc**, the Settings button or a click on the dimmed tab closes it. Optional tools are installed and removed on the **Orion Tools** tab (§15).
+
+#### Threat posture and the sensors
+
+`orionx-postured` is the one thing that starts and stops Suricata and Zeek. Tier 0 runs neither; Tier 1 and Tier 2 run both, on every network interface the kernel reports up (a connected Wi-Fi card or a cabled port), whether or not it is busy, plus any other interface that carries traffic. Tier 2 adds the local decoys and canary files. To run a sensor at Tier 0, or to stop one at Tier 1 or 2, use **Orion Tools → Sensors**: **Start** and **Stop** override the tier for that one sensor, and the tile says *started by you* or *stopped by you*. Choosing a tier again, or pressing **Follow tier**, hands both sensors back to the tier. The override is a request file (`~/.config/orionx/sensors`, one `suricata=on` or `zeek=off` per line) that `orionx-postured` reads every 2 seconds, so the tile shows RUNNING once the daemon has acted, not when you click. WAITING means the sensor should run but no interface is up yet; it starts when one is.
 
 ### Where the Control Center's controls went
 
@@ -441,6 +508,7 @@ v3.1.5 gave every control one home, chosen by what it changes (#95): the **Cockp
 | Control | Before v3.1.5 | Now | Writes |
 |---|---|---|---|
 | Threat posture | Cockpit → Awareness | Cockpit → **Settings** | `~/.config/orionx/threat-posture` |
+| Suricata / Zeek start/stop | `sudo systemctl` by hand | Cockpit → **Orion Tools** → Sensors (v3.2.0) | `~/.config/orionx/sensors` |
 | R.A.I.N. alerts (tone, voice, narration, volume, test) | Cockpit → Awareness | Cockpit → **Settings** | `~/.config/orionx/rain.json` (also `orionx-rain --speech on\|off`) |
 | Toggle Theme | Cockpit → Orion Tools | Cockpit → **Settings** → Display | the desktop theme (`toggle-theme.sh`) |
 | DJ deck | Applications menu only | Cockpit → **Settings** (and the menu) | `~/.config/orionx/music.json` (the deck itself) |
@@ -450,12 +518,12 @@ v3.1.5 gave every control one home, chosen by what it changes (#95): the **Cockp
 
 The `orionx-control-center` launcher, which printed this map and opened each control's new home, was removed in v3.2.0 (#192): the Orion Cockpit menu entry opens the Cockpit, and every control above is reached from it.
 
-**Auto-healing consent.** The Cockpit's **Settings** drawer (F2, on every tab) has an **Engine** group: one selector per action class (block_ip, kill_process, quarantine_file, isolate_node, rotate_mesh_keys, revoke_matrix_session) showing the level `orionx-heald` will use. Change it there; choosing *autonomous* asks first. Each change runs `orionx-heal autonomy`, the one writer, and is announced on the event bus (a class turned *autonomous* is a warning). The Workbench's **Engine** cards show the same levels read-only, with **Change in Cockpit**. From a terminal (as yourself, without `sudo`):
+**Auto-healing consent.** The Cockpit's **Settings** drawer (F2, on every tab) has an **Engine** group: one selector per action class (Block an attacking address `block_ip`, Stop a process `kill_process`, Quarantine a file `quarantine_file`, Cut this deck off the network `isolate_node`, Replace the mesh key `rotate_mesh_keys`, Revoke a Matrix login `revoke_matrix_session`) showing the level `orionx-heald` will use. Change it there; choosing *autonomous* asks first. Each change runs `orionx-heal autonomy`, the one writer, and is announced on the event bus (a class turned *autonomous* is a warning). The Workbench's **Engine** cards show the same levels read-only, with **Change in Cockpit**. From a terminal (as yourself, without `sudo`):
 
 ```bash
 orionx-heal autonomy                     # every class, its level, and whether you set it
 orionx-heal autonomy block_ip propose    # suggest only
-orionx-heal autonomy block_ip confirm    # ask first (APPROVE? in the Cockpit)
+orionx-heal autonomy block_ip confirm    # ask first (APPROVE… in the Cockpit)
 orionx-heal autonomy --all off
 ```
 
@@ -528,7 +596,7 @@ For manual control of your VPN connection:
 
 ### WireGuard P2P Mesh
 
-The mesh links Orion-X nodes directly over WireGuard (interface `wg0`) — every node peers with every other node, and no central server is required. Use the Cockpit's **Mesh** tab, the Orion menu entries **Orion-X Mesh — Status** / **Orion-X — Start Mesh**, or the CLI (every `orionx-mesh` command needs root):
+The mesh links Orion-X nodes directly over WireGuard (interface `wg0`) — every node peers with every other node, and no central server is required. Use the Cockpit's **Mesh** tab, the Orion menu entries **Orion-X Mesh — Status** / **Orion-X — Start Mesh**, or the CLI. Every `orionx-mesh` command needs root; typed at a terminal without `sudo`, it re-runs itself through `sudo` (§3), so the `sudo` below is optional there:
 
 ```bash
 sudo orionx-mesh join                       # discover peers on the LAN and join
@@ -557,7 +625,7 @@ sudo orionx-mesh psk remove                          # back to public-key-only
 
 ### Firewall and Remote Access
 
-The firewall (`nftables`, table `orionx_firewall`, applied by `orionx-firewall.service`) drops inbound traffic by default and logs the drops; `orionx-scanwatch` reads that log to detect port sweeps. What it admits:
+The firewall (`nftables`, table `orionx_firewall`, applied by `orionx-firewall.service`) drops inbound traffic by default and logs the drops; `orionx-scanwatch` reads that log to detect port sweeps. The log goes to the journal only (`journalctl -k -b | grep ORIONX-DROP`; it is never printed on the screen or the serial console) and is rate-limited: each sending address may log 25 drops per second (50 at once), all of them together 100 per second. Every packet is still dropped; `sudo nft list chain inet orionx_firewall input` shows how many on the last rule's counter. What it admits:
 
 | Interface | Allowed in |
 |---|---|
@@ -753,16 +821,20 @@ The broker also writes `/var/log/orionx/events.rfc5848.log`: RFC 5424 event mess
 
 The Orion Cockpit (`orionx-cockpit`; also the desktop icon, the panel's gauge icon and Applications → **Orion** → **Orion Cockpit**) opens on its **LIVE** tab, a full-window live dashboard:
 
-- **EVENT STREAM** — newest first, coloured by severity, fading with age. Warning and critical events flash the whole deck — the visual twin of the R.A.I.N. tone.
+- **EVENT STREAM** — newest first, coloured by severity; the dot fades with age (the text stays readable). Identical events (same severity, source, category and message) within 15 minutes are one row with a count, **×4**, and the drill-down says when the first and the newest arrived. Rows where the deck reports on itself (health, posture, service, tooling and the other self-status categories) are tagged **SYS** and drawn dim; press **f** for threats only, and the title says how many it hides. The title counts the events held instead of naming the bus file. Selecting a row (click, or **Up**/**Down**), opening its detail or scrolling back **pauses** the stream: the rows hold still, the title says **PAUSED · N new — Home resumes**, and the detail, **s** and **t** always act on the event you selected, however many arrive. **Home** goes back to live. A warning or critical *threat* flashes the whole deck — the visual twin of the R.A.I.N. tone. The deck's own warnings (a CPU alarm, Zeek reporting on itself, a posture change you asked for, Tier 2 arming) do not flash it: they pulse the verdict pill once, in amber. R.A.I.N. still sounds every warning, whatever its category.
 - **THREAT PRESSURE** gauge — severity-weighted with a 60 s half-life: **CALM** below 25, **ELEVATED** below 60, **HOSTILE** at 60 and above. Its title row shows where it is heading: the change over the last 15 minutes (**↑ +31 in 15 min**, red when it climbs fast; **→ steady**).
-- **DEFENSIVE ACTIONS** — its title row counts the attack sources active in the last 15 minutes and how many of them are new (**3 active sources · 2 new ↑**, red while new ones arrive). Below it, what Auto-Healing is doing and who is hitting the deck, top to bottom: **AWAITING APPROVAL** (an action class set to *confirm*; click **APPROVE?** or press **a**, **Tab** for the next one), **IN FORCE** (blocks and other actions applied, with the time until they revert), **SUGGESTED** (actions the engine proposed in the last 30 minutes for a class set to *propose*, with how many times and the `sudo orionx-heal run …` command that carries one out), and **SOURCES** (the busiest attacking addresses in the last 15 minutes: severity, event count, when last seen, which detectors saw them and the scanning tool when one was named). The healing lines come only from the snapshot `orionx-heald` publishes (`/run/orionx/healing-status.json`); SOURCES is computed by the same code as the Attack Map, over the Cockpit's last 200 bus events, so the two agree. An empty pane says why, one reason per line: *state unknown — orionx-heald not publishing* (the daemon is not running, or its snapshot is more than 30 s old); *autonomy is OFF for every action class* (the default when `~/.config/orionx/autonomy.json` does not exist — set a class to *propose* on the Workbench's **Engine** section, or `orionx-heal autonomy block_ip propose`); or *no bus event met a healing trigger in the last 30 min*. A blocked address needs a **critical** scan or IDS alert; a scan that stays at warning (fewer than 50 ports in 15 s, or 120 in 15 min) is listed under SOURCES, not proposed. Lines that do not fit are counted on the last line. Click the pane for the Attack Map.
+- **DEFENSIVE ACTIONS** — its title row counts the attack sources active in the last 15 minutes and how many of them are new (**3 active sources · 2 new ↑**, red while new ones arrive). Below it, what Auto-Healing is doing and who is hitting the deck, top to bottom: **AWAITING APPROVAL** (an action class set to *confirm*; click **APPROVE…** or press **a**, **Tab** for the next one. Either opens a dialog that says what the action does in plain words, to what, and for how long before it reverts — *Approve: block all traffic from 10.0.2.2 for 1 h?* — with an extra warning when the target is the default gateway or one of this deck's own addresses; the raw action and id are in its tooltip. Nothing is approved until you press **Approve**, and only if that same action is still waiting: if it lapsed or was answered elsewhere meanwhile, the Cockpit says so and approves nothing), **IN FORCE** (blocks and other actions applied, in the same words as the approval dialog — *block all traffic from 203.0.113.9* — with the time until they revert; hover a row for the engine's action name and id), **SUGGESTED** (actions the engine proposed in the last 30 minutes for a class set to *propose*, with how many times and the `sudo orionx-heal run …` command that carries one out), and **SOURCES** (the busiest attacking addresses in the last 15 minutes: severity, event count, when last seen, which detectors saw them and the scanning tool when one was named). The healing lines come only from the snapshot `orionx-heald` publishes (`/run/orionx/healing-status.json`); SOURCES is computed by the same code as the Attack Map, over the Cockpit's last 200 bus events, so the two agree. An empty pane says why, one reason per line: *state unknown — orionx-heald not publishing* (the daemon is not running, or its snapshot is more than 30 s old); *autonomy is OFF for every action class* (the default when `~/.config/orionx/autonomy.json` does not exist — set a class to *propose* in the Cockpit's **Settings → Engine** (F2), or `orionx-heal autonomy block_ip propose`); or *no bus event met a healing trigger in the last 30 min*. A blocked address needs a **critical** scan or IDS alert; a scan that stays at warning (fewer than 50 ports in 15 s, or 120 in 15 min) is listed under SOURCES, not proposed. Lines that do not fit are counted on the last line. **Attack Map ↗** in the pane's title opens the Attack Map; a click anywhere else in the pane does not.
 - **NETWORK** — rx/tx sparkline, plus the passive network picture's two headline lines (a change takes the title row instead: **1 new host ↑** in amber for hosts first seen in the last 15 minutes, or the old and new default gateway in red when it changes): how many hosts this deck has observed (neighbour table, plus Zeek `conn.log` when Zeek is running) and the local/internet split of what it heard. The same lines, from the same module, head the Workbench's **This network** page (below).
-- **SYSTEMS** LEDs — Nebula, Firewall, Mesh, R.A.I.N.
+- **SYSTEMS** LEDs — Nebula, Firewall, Mesh, R.A.I.N., each RUNNING, STOPPED, NOT JOINED, UNKNOWN, FAILED or DOWN in the colours above.
 - **DECK** band (under the stream) — this machine: hostname, every interface's address, the default gateway, uptime, the battery when there is one, and CPU / memory / disk bars with the numbers written on them. Each bar carries two tick marks, amber and red: memory 80 % / 90 %, disk 85 % / 95 % (on a live stick `/` is RAM), CPU 85 % / 95 %. A bar past its amber mark turns amber; past red it turns red and flashes. The same table drives an alarm that does not need the Cockpit open: `orionx-postured` checks every 10 s and announces each crossing once on the event bus (warning at amber, critical at red, a notice when it is back to normal), so R.A.I.N. speaks it and the stream shows it. A level clears only 5 points below its mark, so a value hovering on the line does not repeat; CPU counts only after a full minute over the line; the battery (20 % / 10 % left) only when it is discharging.
-- The status strip above the tabs (on every tab, not just LIVE) shows hostname and primary address, the **deck verdict**, the posture badge (current threat-posture tier) and the clock. The verdict is one word and why: **NOMINAL**; **BUSY** while a task runs; **WATCH** (a resource past amber, or pressure ELEVATED); **DEGRADED** (a resource past red; flashes); **UNDER ATTACK** (pressure HOSTILE, or new sources arriving while pressure climbs; flashes).
-- **TASKS** strip — across the top of LIVE, only while something runs (an optional-tool install or removal today): each task's name, step n of m, what it is doing and a progress bar. With nothing running it takes no space.
+- The status strip above the tabs (on every tab, not just LIVE) shows hostname and primary address (a long hostname is shortened first; the address is always shown), the **deck verdict**, the tier pill and the time; hover any of them for the whole text (the clock's tooltip has the date). The verdict is one word and why, the first that applies: **UNDER ATTACK** (pressure HOSTILE, or new sources arriving while pressure climbs; flashes); **BLIND** (red, does not flash: the deck cannot see what its tier promises — *IDS has no rules*, the IDS is not running, `orionx-postured` is not reporting, Tier 2's decoys are not armed, or a tier you requested is not enforced); **DEGRADED** (a resource past red — held the way the event-bus alarm holds it: CPU only after a full minute, and a level clears 5 points below its line, so one busy second does not flip the verdict — a sensor the tier wants that is not running, the firewall down, or a broken healing audit chain; flashes); **ACTION NEEDED** (amber: *1 approval waiting*); **WATCH** (a resource past amber, or pressure ELEVATED); **BUSY** while a task runs (a CPU past amber or red during an install is the install: *cpu 99% · installing clamav*); **NOMINAL**. Click the verdict to read it in full. The tier pill shows the tier `orionx-postured` is **enforcing**, not just the one you selected: neutral when all is well, amber while a request is on its way (**TIER 0 · PASSIVE → 1 requested**), red when the request is not enforced after 15 seconds or the tier is warned (**⚠ NO IDS RULES**, **⚠ IDS DOWN**, **⚠ UNENFORCED**, **⚠ DECEPTION NOT ARMED**). While `orionx-postured` is still starting the IDS it reads **… IDS STARTING** in amber, not IDS DOWN (Suricata's first start takes up to a minute); Settings says the same and toasts only the result. `orionx-postured` rewrites its status every 2 seconds; the Cockpit calls it not reporting after 20 seconds of silence. Click it to open **Settings** at Threat posture.
+- **TASKS** strip — across the top of LIVE (an optional-tool install or removal today): each task's name, step n of m, what it is doing and a progress bar. It is always there, dim with *none running* when idle, so the panels below never jump when a task starts or ends.
 
-Keys: **F11** toggles fullscreen on any tab. The other keys act on the **LIVE** tab only (on the other tabs they go to the controls, so typing in a text field is safe): **Esc** closes an open drill-down, and quits when none is open; **q** quits; **s** and **t** squelch or tune the event in an open drill-down (below); **Page Up** scrolls the stream back. Flags: `--fullscreen` starts fullscreen; `--demo` feeds synthetic events for a demonstration; `--tab NAME` opens on a tab (`live`, `network`, `mesh`, `comms`, `awareness`, `tools`, `nebula`, `healing`).
+![Orion Cockpit LIVE tab](images/cockpit-live.png)
+
+*Figure: LIVE a minute after a ClamAV install finished, at Tier 2. The stream shows what this release changed, from real events: Suricata capturing on enp0s1 (confirmed by asking the engine), Zeek ingest active, Zeek stopped and Suricata started by hand from Orion Tools, the CPU alarm and its recovery, and ClamAV installed. SYSTEMS shows NEBULA online; THREAT PRESSURE is calm because nothing attacked the VM. From the v3.2.0 release-branch image (CI run 46104893241) booted in QEMU at 1280×720, 2026-11-28, with the four files fixed after that build (`suricata_capture.py`, `sections/ir.py`, `app.py`, `nebula/runtime_ctl.py`) copied in; the release ISO is built with them.*
+
+Keys: press **?** on LIVE (or **F1** anywhere) for the list. **F2** (Settings; **Esc** closes it), **F3** (Attack Map), **F4** (Workbench), **F11** (fullscreen), **Alt+1** … **Alt+7** (the seven tabs) and **Ctrl+Q** (quit) work on any tab. The other keys act on the **LIVE** tab only (on the other tabs they go to the controls, so typing in a text field is safe): **Up**/**Down** select an event, **Enter** opens its detail, **Esc** closes the detail and then deselects (it never quits, nor does a stray **q**); **s** and **t** squelch or tune the event in an open drill-down (below); **Page Up**/**Page Down** scroll the stream; **Home** resumes it; **f** shows threats only; **a** approves the waiting action (after the dialog) and **Tab** moves to the next one. Flags: `--fullscreen` starts fullscreen; `--demo` feeds synthetic events for a demonstration; `--tab NAME` opens on a tab (`live`, `network`, `mesh`, `comms`, `awareness`, `tools`, `nebula`); `--settings` opens with the Settings drawer out; `--tab tools --focus ID` selects one optional tool.
 
 **Tuning a false positive.** Open an IDS event (Suricata or Zeek) in the drill-down and press **s** to *squelch* that signature — from that source — for an hour, or **t** to *tune* it off and keep it. The outcome line states whether the rule **survives a reboot**: on a live USB without a persistence partition it does not, and the deck says so rather than letting you believe otherwise. `orionx-tune list` shows the rules, `orionx-tune remove <id>` restores an alert, `orionx-tune status` reports where the file is and whether it persists. Rules are applied by `orionx-postured` for both engines and derived into Suricata's threshold file, so the engine stops evaluating them too. **Who the bus trusts.** Any local program can submit to the socket, so R.A.I.N. and the Cockpit will hear and show an event you publish yourself with `orionx-event`. Its claimed `source` is not proof of origin. Auto-Healing is stricter: it acts only on events attested for root socket peers (postured, scanwatch, heald — the HMAC key lives in a root-only file); unsigned events cannot trigger actions. A spoofed alert that reaches a root producer's input (for example an IDS signature triggered on purpose) can still drive an autonomous block at that address, which is one reason autonomy is off by default. Events whose source is one of this deck's own addresses are tagged **SELF** — the deck did that, not an intruder — and they do not raise THREAT PRESSURE.
 
@@ -774,20 +846,24 @@ Keys: **F11** toggles fullscreen on any tab. The other keys act on the **LIVE** 
 
 Applications → **Orion** → **Orion Workbench** (or `orionx-osint`; it used to be called the Investigation Surface) serves a launcher page on 127.0.0.1 (port 8787, walking forward if busy) that groups the deck's own tools with two vendored web tools: **CyberChef 11.5.0** (local; its 74 files are checksum-verified when the image is built; 23 incident-response recipes) and the **Orion-X Attack Map**, which draws what *this* deck has seen on the event bus. No GeoIP database ships, so sources that cannot be located are drawn in a labelled PUBLIC UNLOCATED sector, and the page says on every render that bearing and distance are layout, not location. The page also links `orionx-logquery`, Pivotglass, nucleotide, the analyzers, `orionx-capture`, the Cockpit, `storyboard-gen.py`, `orionx-diag`, `orionx-freshen-intel` and GODSEYE. Everything under *ON THIS DECK* works with no network. The strip under the title shows the deck's hostname, address, gateway, CPU, memory and disk — the same numbers as the Cockpit's DECK band, read from the same module, so the two can never disagree. `orionx-osint --check` reports what is present.
 
+**Finding things on the page.** The search box searches every section (press <kbd>/</kbd> to jump to it from anywhere on the page; <kbd>Esc</kbd> clears it, and a second <kbd>Esc</kbd> clears the filters too). Under it, the **Show** row picks a section: *all*, *on deck*, *recipes*, *optional*, *engine* or *off-deck*. Picking one hides the others, so the section you chose sits right under the controls; the search box and the Show row stay at the top of the window while you scroll. The **Off-deck topic** row (*method*, *verify*, *geoloc*, *image/video*, *corporate*, *archive*, *infra*, *transport*, *people*, *malware*) narrows the off-deck links, the only section that has topics, so picking a topic also shows the off-deck section on its own. Every chip shows how many entries it would show under the current search (a dimmed chip has none). The line under the chips says what is shown, for example *Showing 5 entries in off-deck, topic method (of 55 off-deck). The other sections are hidden.*, and **clear filters** puts everything back. The strip's **geoip** chip reads *none (by design)* on a stock deck: no geolocation database ships, and the Attack Map explains what that means; hover the chip for the install command. CPU, memory and disk turn amber and red at the same lines as the Cockpit (memory 80/90 %, CPU and disk 85/95 %).
+
+**Getting back.** The Attack Map, This network and the GODSEYE preflight each have **← Workbench** at the top left, before the title; it opens the Workbench home, and <kbd>Alt</kbd>+<kbd>←</kbd> does the same. Inside the GODSEYE globe it is on the Orion-X strip at the bottom, beside *dismiss*. CyberChef is the unmodified upstream build, so it has no such button; the Workbench opens it in the same tab, and the browser's Back returns.
+
 The **Engine** section shows the settings of the deck's own tools, read-only: one card per auto-healing action class with the level `orionx-heald` will use (an unset class is *off*), and a **Nebula warm-up** card that says whether the warm-up runs at every boot and when it last ran. **Change in Cockpit** opens the Cockpit's Settings drawer, whose **Engine** group changes them (see [Where the Control Center's controls went](#where-the-control-centers-controls-went)).
 #### This network (passive picture)
 
-Workbench → **This network** (or `orionx-osint --page network`) shows what this deck has *passively* observed on the segment it is plugged into: the active host count, the local-vs-internet split of the traffic it heard, the neighbour (ARP/NDP) table with the hardware vendor from the IEEE OUI registry, and whether WPAD, NetBIOS/SMB, LLMNR, mDNS, LDAP, DHCP, SSDP/UPnP or IoT-looking chatter is present. The Cockpit's **NETWORK** panel carries the same two headline lines; both read `scripts/awareness/network_picture.py`, so they cannot disagree.
+Workbench → **This network** (or `orionx-osint --page network`) shows what this deck has *passively* observed on the segment it is plugged into: the active host count, the local-vs-internet split of the traffic it heard, the neighbour (ARP/NDP) table with the hardware vendor from the IEEE OUI registry, and whether WPAD, NetBIOS/SMB, LLMNR, mDNS, LDAP, DHCP, SSDP/UPnP or IoT-looking chatter is present. The Cockpit's **Network** tab shows all of it too, with the same two probes (see [Cockpit tabs and settings](#cockpit-tabs-and-settings-formerly-the-control-center)), and LIVE's **NETWORK** panel carries the two headline lines. All three read `scripts/awareness/network_picture.py`, and a probe pressed in either place runs through the same posture gate, so they cannot disagree.
 
 Read the labels literally. Every count is **observed by this deck** inside the window you pick (5 min to 6 h; the Cockpit uses 15 min): it is a sample of what spoke while the deck listened, not an inventory of the segment. Local vs internet is RFC 1918 classification of addresses, nothing more — there is no geolocation on this page or in its data. A vendor is a registry lookup of the 24-bit prefix; a randomised (locally administered) address has no vendor and the row says so. "IoT" is a heuristic from vendor prefixes and mDNS service names, labelled as such. Neighbour-table entries age by the kernel's rules, not by the window.
 
-Zeek is optional. With it (Tier 1 or 2 starts the managed sensor; `sudo orionx-optional install zeek` installs it), the picture reads its `conn`, `dns`, `dhcp` and `ssdp` logs. Without it, the page falls back to the neighbour table and the OUI registry and names every degraded row: a sighting whose log was read and held nothing is **absent**; a sighting whose log is not available is **unknown**, never zero. Reads are bounded (tail-capped per log, 1.5 s budget); when a cap bites, the counts are declared a lower bound. Nothing in the passive picture transmits a frame.
+Zeek is optional. With it (Tier 1 or 2 starts the managed sensor; `sudo orionx-optional install zeek` installs it), the picture reads its `conn`, `dns`, `dhcp` and `ssdp` logs. Without it, the page falls back to the neighbour table and the OUI registry and names every degraded row: a sighting whose log was read and held nothing is **absent**; a sighting whose log is not available is **unknown**, never zero. Reads are bounded (tail-capped per log, 1.5 s budget for parsing the logs); when a cap bites, the counts are declared a lower bound, and when the time budget runs out before a log is read the row says *incomplete — time budget ran out after 1.5 s (read N of M conn.log lines)* rather than none. With Zeek installed but not running (Tier 0), the picture says so and how to start it, not that Zeek is absent. **Open the page** on the Cockpit's Network tab opens the page at the window the tab shows. Nothing in the passive picture transmits a frame.
 
 **Gateway and upstream probes (active, operator-initiated).** Beneath the passive picture, under **Operator-initiated**, two buttons run the page's only active checks. Neither runs on page load or on a timer; each card says exactly what pressing it sends. **Ask the gateway** sends an SSDP M-SEARCH for a UPnP Internet Gateway Device on this segment only (multicast 239.255.255.250:1900, TTL 2, 2 s listen), fetches the device description from the address the gateway names (only if it is a local RFC 1918 / link-local address; anything else is listed as not followed), and asks it `GetExternalIPAddress` and `GetCommonLinkProperties`. Friendly name, manufacturer, model, external IP and link rates are shown labelled **reported by the gateway, not measured**: they are the router's claims about itself. If nothing answers, the card says the gateway did not answer, which is the absence of an answer and not evidence about the gateway (UPnP is often switched off). **Probe upstream** reaches the internet, so it is a **probe, posture-gated**: it passes the same check GODSEYE does, and at Tier 2, with an unknown posture or with no default route it does not run. The card shows the refusal instead: the posture, the hosts it would have contacted, what still works and the remedy. When allowed, it compares the system resolver with an unfiltered resolver reached directly (1.1.1.1, fallback 9.9.9.10) on three names with fixed, published addresses plus a name under `.invalid` that cannot exist; fetches `http://cp.cloudflare.com/generate_204` (anything but an empty 204 means a captive portal or interception); and tries one TCP connection each to ports 22, 53, 80, 443, 853 and 8080 on hosts known to listen there. A timeout while other ports connect is reported as possible blocking. When nothing connects at all, it says there may be no path out, not that ports are blocked.
 
 ### GODSEYE (globe)
 
-GODSEYE (Apache-2.0, vendored at a pinned upstream commit under `/opt/orionx/osint/godseye/`) is a 3-D globe of live public feeds — aircraft, satellites, seismic events, weather, hazards. **It needs the internet.** It caches nothing, every layer is a live third-party request, and roughly fifteen of its feeds pass through public relays that see this deck's address and the exact question asked. So the menu entry opens a **preflight** page, not the globe: it names every layer that is dead in this build and every host the globe would contact (the full inventory is `/opt/orionx/osint/godseye/HOSTS.txt`). `orionx-osint` refuses to serve the globe at all — HTTP 503 with a page saying what is off, why it matters, what still works and the remedy — at a raised threat posture or when the deck has no default route. Layers that need upstream's Node backend or an API key are compiled out and say so; no credential ships in the image. If reaching out is appropriate, lower the posture in the Cockpit → **Awareness** tab → **Threat posture**.
+GODSEYE (Apache-2.0, vendored at a pinned upstream commit under `/opt/orionx/osint/godseye/`) is a 3-D globe of live public feeds — aircraft, satellites, seismic events, weather, hazards. **It needs the internet.** It caches nothing, every layer is a live third-party request, and roughly fifteen of its feeds pass through public relays that see this deck's address and the exact question asked. So the menu entry opens a **preflight** page, not the globe: it names every layer that is dead in this build and every host the globe would contact (the full inventory is `/opt/orionx/osint/godseye/HOSTS.txt`). `orionx-osint` refuses to serve the globe at all — HTTP 503 with a page saying what is off, why it matters, what still works and the remedy — at a raised threat posture or when the deck has no default route. Layers that need upstream's Node backend or an API key are compiled out and say so; no credential ships in the image. If reaching out is appropriate, lower the posture in the Cockpit → **Settings** (F2) → **Threat posture**.
 
 ### DJ Deck (optional music)
 
@@ -795,28 +871,33 @@ GODSEYE (Apache-2.0, vendored at a pinned upstream commit under `/opt/orionx/osi
 
 ## 8. Nebula AI
 
-Nebula is Orion-X's on-device assistant: ollama serving **Qwen2.5-3B-Instruct** (a 1.9 GB open-source language model, stored in a compact "Q4_K_M" form), run by `nebula-runtime.service`. It answers questions, explains tool output, and can call a fixed set of local tools.
+Nebula is Orion-X's on-device assistant: ollama serving **Qwen2.5-3B-Instruct** (a 1.9 GB open-weight language model, stored in a compact "Q4_K_M" form), run by `nebula-runtime.service`. It answers questions, explains tool output, and can call a fixed set of local tools.
+
+**Licence: research and evaluation use only.** The bundled model is not open source in the usual sense. Alibaba Cloud licenses Qwen2.5-3B-Instruct under the **Qwen RESEARCH LICENSE AGREEMENT**, which permits use, copying and redistribution for research or evaluation purposes only; any other use needs a separate licence from Alibaba Cloud. The agreement and its NOTICE ship with the model in `/opt/orionx/nebula/models/` and in [`/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct/`](licenses/Qwen2.5-3B-Instruct/LICENSE) (upstream: <https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE>). Orion-X v3.0.0 to v3.1.6 shipped the same model labelled Apache-2.0, which was wrong, and without these files ([#224](https://github.com/jarocki/orion/issues/224)). v3.5.0 replaces it with an Apache-2.0 model (see [#227](https://github.com/jarocki/orion/issues/227)).
 
 **What "local" means here.** The model and everything you type stay on this machine: ollama listens on `127.0.0.1:11434` only, `nebula-runtime.service` pins it to loopback at the kernel (`IPAddressDeny=any`, `IPAddressAllow=localhost`), and its AppArmor profile confines what it can touch on disk (model files read-only, no writes to your home directory, no launching of system programs). Nebula never needs the internet. Network egress is **not** blocked by policy, though — on a disconnected deck nothing can leave; on a connected deck treat ollama like any other local service.
 
-**When it starts.** `nebula-runtime.service` is enabled at boot, after `nebula-integrity-check.service` has verified the model's SHA-256 against `MANIFEST.sha256`. The model itself is loaded into memory on the first question (or when you run `nebula warmup`, also on the Workbench's **Engine** section), which can take a few minutes on a 4 GB machine — a red or amber Nebula light before you have asked anything is normal.
+**When it starts.** `nebula-runtime.service` is enabled at boot, after `nebula-integrity-check.service` has verified the model's SHA-256 against `MANIFEST.sha256`. The model itself is loaded into memory on the first question (or when you warm it up: **Warm up now** in the Cockpit's **Settings → Engine**, or `nebula warmup`), which can take a few minutes on a 4 GB machine — a red or amber Nebula light before you have asked anything is normal.
 
 ### Using Nebula
 
 From the Cockpit's **Nebula AI** tab: check runtime and integrity status, chat in the **Ask Nebula** pane, and see the MCP tools it can call. To preload the model, press **Warm up now** in the Cockpit's Settings drawer (F2 → Engine), or run `nebula warmup`; the **at boot** switch beside it does it at every boot. Each run's outcome is announced on the event bus. Good first questions: "What does this tshark output mean?" (paste it), or "Summarise ~/Analysis/pcaps/synthetic-sample.pcap" (Nebula calls `pcap_analyze` for you).
 
-Start, stop or restart the runtime from a terminal:
+Start, stop or restart the runtime from a terminal. `nebula stop` unloads the model from memory first, then stops the runtime and the warm-up unit, and says how much memory came back; nothing restarts it until you run `nebula start` (or reboot):
 
 ```bash
+nebula stop                                 # unload the model, stop the runtime
+nebula start                                # start it again
 systemctl status nebula-runtime.service
 sudo systemctl restart nebula-runtime.service
-sudo systemctl stop nebula-runtime.service
 ```
 
 From a terminal:
 
 ```bash
 nebula status                  # runtime status (add --json for machine-readable)
+nebula stop                    # unload the model from RAM and stop the runtime
+nebula start                   # start the runtime again (load the model: nebula warmup)
 nebula chat                    # interactive chat
 nebula chat --session triage   # named session
 nebula tools                   # list available MCP tools (add --json)
@@ -1163,7 +1244,7 @@ For analyzing network captures:
    pcap-analyzer.py /path/to/capture.pcap
    ```
 
-4. Using Zeek for protocol analysis (`zeek` and `zeek-cut` are on the image, installed under `/opt/zeek`). Zeek writes one log per protocol (`conn.log`, `dns.log`, `http.log`, …) into the current directory: At threat-posture Tier 1 and above the deck runs Zeek itself: `orionx-postured` starts `orionx-zeek@<iface>` on every interface that carries traffic and its logs land in `/var/log/zeek/<iface>/` (rotated hourly into `archive/`, kept under 64 MB and 24 h per interface); at Tier 0 nothing runs Zeek until you do.
+4. Using Zeek for protocol analysis (`zeek` and `zeek-cut` are on the image, installed under `/opt/zeek`). Zeek writes one log per protocol (`conn.log`, `dns.log`, `http.log`, …) into the current directory: At threat-posture Tier 1 and above the deck runs Zeek itself: `orionx-postured` starts `orionx-zeek@<iface>` on every interface that is up or carries traffic and its logs land in `/var/log/zeek/<iface>/` (rotated hourly into `archive/`, kept under 64 MB and 24 h per interface); at Tier 0 nothing runs Zeek until you press **Start** on its tile in Orion Tools → Sensors, or run it yourself.
    ```bash
    mkdir zeek-out && cd zeek-out
    zeek -r /path/to/capture.pcap
@@ -1209,7 +1290,7 @@ For analyzing log files:
 
 ### Detection and Classification Tools
 
-- **suricata** — network intrusion detection system. **A curated ET-Open ruleset ships on the image** at `/var/lib/suricata/rules/suricata.rules`: about 3,200 signatures — the ET-Open `scan`, `attack_response`, `exploit`, `dos`, `shellcode` and `current_events` categories plus Debian's protocol-event rules — chosen so Suricata fits a 2 GB deck. The set is vendored into the Orion-X source tree and refreshed by a reviewed commit (upstream publishes one rolling daily tarball), so a given release always carries the same rules; the upstream tarball's SHA-256 and date, the category list, signature count, the count the engine loaded at build time and the licence (BSD) are recorded in `/var/lib/suricata/rules/orionx-rules.provenance.txt`. The service is installed but held back until the enable file exists; threat-posture Tier 1 creates it for you, or by hand:
+- **suricata** — network intrusion detection system. **A curated ET-Open ruleset ships on the image** at `/var/lib/suricata/rules/suricata.rules`: about 3,200 signatures — the ET-Open `scan`, `attack_response`, `exploit`, `dos`, `shellcode` and `current_events` categories plus Debian's protocol-event rules — chosen so Suricata fits a 2 GB deck. The set is vendored into the Orion-X source tree and refreshed by a reviewed commit (upstream publishes one rolling daily tarball), so a given release always carries the same rules; the upstream tarball's SHA-256 and date, the category list, signature count, the count the engine loaded at build time and the licence (BSD) are recorded in `/var/lib/suricata/rules/orionx-rules.provenance.txt`. The service is installed but held back until the enable file exists; threat-posture Tier 1, or **Start** on the Suricata tile in Orion Tools → Sensors, creates it and starts the engine for you. By hand (outside `orionx-postured`, which will not stop it again until the tier or the tile asks it to):
   ```bash
   sudo touch /var/lib/suricata/orionx-enabled      # allow the service to start
   sudo systemctl start suricata                    # live monitoring; alerts: sudo journalctl -u suricata -f
@@ -1223,7 +1304,7 @@ For analyzing log files:
   ```bash
   sudo suricata -r /path/to/capture.pcap -l /path/to/output_dir
   ```
-  Alerts land in `/var/log/suricata/` (`fast.log`, `eve.json`) and the journal. At threat-posture Tier 1 and above, `orionx-postured` tails `eve.json` and publishes each alert to the event bus (with its MITRE ATT&CK technique where one is mapped), so R.A.I.N. sounds it and the Cockpit shows it. Tier 1 also starts Zeek (`orionx-zeek@<iface>`, one instance per live interface, logs in `/var/log/zeek/<iface>/`) and ingests its `notice.log`, `weird.log` and `conn.log`; the Zeek sensor never makes an outbound connection of its own.
+  Alerts land in `/var/log/suricata/` (`fast.log`, `eve.json`) and the journal. At threat-posture Tier 1 and above, `orionx-postured` tails `eve.json` and publishes each alert to the event bus (with its MITRE ATT&CK technique where one is mapped), so R.A.I.N. sounds it and the Cockpit shows it. Tier 1 also starts Zeek (`orionx-zeek@<iface>`, one instance per interface that is up or carries traffic, logs in `/var/log/zeek/<iface>/`) and ingests its `notice.log`, `weird.log` and `conn.log`; the Zeek sensor never makes an outbound connection of its own.
 - **yara** — pattern matching against files, disk images and memory dumps. **No rules ship on the image**: `/opt/orionx/yara/` holds only a README and a lock file until you fetch rulesets (network). Scanning takes a rules *file* first, then the target:
   ```bash
   sudo orionx-freshen-yara                         # network: git-clones four rulesets into /opt/orionx/yara/rules-*/
@@ -1701,9 +1782,12 @@ boot. One command manages all of them, `orionx-optional` (DEC-PHASE13-057):
 
 ```bash
 orionx-optional status                 # every tool, by group: installed, active, health, version
+orionx-optional status --resolve       # also look up each download host (sends DNS queries)
 sudo orionx-optional install clamav    # install one (needs network to its download source)
 sudo orionx-optional uninstall clamav  # remove what that install added, and nothing else
 ```
+
+`status` sends nothing on the network: it reports "online" from the routing table alone, so the Cockpit and the Workbench can poll it without announcing the deck. The download host is looked up only when you install, or when you ask with `--resolve`; a host that does not resolve is reported then.
 
 The tools, grouped by what they are for:
 
@@ -1749,11 +1833,34 @@ tile each: a light and one word for its state (green ACTIVE or INSTALLED, amber
 DEGRADED or a pulsing INSTALLING n/5, red FAILED, dark NOT INSTALLED), one line
 saying why (the failing health check, the error, *needs network*, *shipped with
 the image*), and the one button that state allows: **Install**, **Uninstall**,
-**Retry** or **Details**. polkit asks for the admin password the first time and
-remembers it for about five minutes. The panel on the right shows the selected
-tool, a progress bar and the installer's live output while it runs. Uninstall
-asks first and says how much it will remove. Cancelling the password prompt
-changes nothing. `orionx-cockpit --tab tools --focus <id>` opens it on one tool.
+**Retry** or **Details**. The action runs as root through polkit, with no
+terminal. Until the first-boot wizard sets a password, polkit approves it
+without asking (live-config's rule grants the live account every polkit
+action). Once a password is set, polkit asks for it and remembers it for
+about five minutes (see
+[The Live Account and Administrator Rights](#the-live-account-and-administrator-rights)).
+Cancelling that prompt changes nothing. Click a tile (or
+Tab to it and press Enter) to select it; it is highlighted and the panel on the
+right shows it: its state, its **Install**/**Uninstall**, **Pop out** and **Dismiss** buttons (at the top, so they are on screen at 1280×720), a progress bar, the step, the installer's live output
+(*no output yet* before there is any), how the last run ended and the log file.
+The panel keeps one size while an install runs, so nothing on the tab moves as
+lines arrive. **Dismiss** hides it; the install keeps running and its tile and
+LIVE's TASKS strip still show it, and clicking the tile brings the panel back
+with the log so far. **Pop out** opens the same run in its own window (the same
+log, not a copy); closing that window does not stop the install. A failed run's
+message stays in the panel, in full in its tooltip, after you dismiss it and
+after the toast is gone; every toast is also in `~/.cache/orionx/cockpit.log`.
+Uninstall asks first and says how much it will remove. `orionx-cockpit --tab tools --focus <id>` opens it on one tool.
+
+**At Tier 2.** The Workbench turns its off-deck links off at Tier 2, because reaching out from a network you have declared hostile tells that network the deck is there. Installs do the same thing, so at Tier 2 the line above the tools turns amber (*Tier 2: installs contact deb.debian.org from this network (asks first)*), and **Install**, **Retry** and **Download Samples** ask before they reach out, naming the host the installer contacts. They are not blocked: answer **OK** and the install runs. Below Tier 2 nothing extra is asked.
+
+![Orion Tools tab](images/cockpit-tools.png)
+
+*Figure: the top of Orion Tools at Tier 2: Sensors (Suricata and Zeek RUNNING on enp0s1 *by Tier 2 · Deception*, each with the one switch that applies), Services (the Nebula runtime RUNNING, the Workbench server STOPPED with Open), then the optional tools with ClamAV just installed and ACTIVE in the panel on the right. Zeek's Uninstall is greyed because it ships with the image (since this picture, a shipped Zeek is listed only under Sensors & services). From the v3.2.0 release-branch image (CI run 46104893241) booted in QEMU at 1280×720, 2026-11-28, with the four files fixed after that build (`suricata_capture.py`, `sections/ir.py`, `app.py`, `nebula/runtime_ctl.py`) copied in; the release ISO is built with them.*
+
+![Orion Tools: guided actions and on this deck](images/cockpit-tools-deck.png)
+
+*Figure: further down the same tab: Guided actions (5 of 5 ready, each with Run; Download Samples says it will download because the deck is online) and On this deck, the Workbench catalogue checked against the deck, here its Workbench pages group with Open. A tool missing from the deck would be listed as MISSING with its button disabled. From the v3.2.0 release-branch image (CI run 46104893241) booted in QEMU at 1280×720, 2026-11-28, with the four files fixed after that build (`suricata_capture.py`, `sections/ir.py`, `app.py`, `nebula/runtime_ctl.py`) copied in; the release ISO is built with them.*
 
 The Orion Workbench's **Optional** section shows the same state, grouped the
 same way, read-only: the web page never installs anything (a page on 127.0.0.1
@@ -2075,8 +2182,17 @@ lspci                          # List PCI devices
 ip a                           # Network interfaces
 
 # Orion-X Desktop
-orionx-cockpit [--fullscreen] [--demo] [--tab NAME]   # Orion Cockpit (NAME: live network mesh comms awareness tools nebula healing)
+orionx-cockpit [--fullscreen] [--demo] [--tab NAME] [--settings]   # Orion Cockpit (NAME: live network mesh comms awareness tools nebula)
 sudo orionx-wizard             # Re-run the first-boot wizard
+orionx-optional status [--json] [--resolve]  # Optional tools by group: installed, active, health (no root; --resolve sends DNS)
+sudo orionx-optional install|uninstall ID    # Install one, or remove only what its install added (§15)
+
+# Auto-Healing
+orionx-heal status             # Consent levels, chain health, actions in force, rejected bus events
+orionx-heal autonomy [CLASS LEVEL | --all LEVEL]   # Consent per class: off, propose, confirm, autonomous
+orionx-heal pending            # Actions awaiting confirmation
+sudo orionx-heal run PLAYBOOK [--target X]   # Carry out an action by hand (the SUGGESTED line gives it)
+orionx-heal verify | log [-n N]   # Check / tail the audit chain
 
 # Awareness (R.A.I.N. / event bus)
 orionx-event -s SEV --source NAME -c CAT "msg"   # Publish an event
@@ -2098,6 +2214,9 @@ tail -f /run/orionx/events.jsonl   # Watch the event bus
 nebula status [--json]         # Runtime status
 nebula chat [--session NAME]   # Chat with Nebula
 nebula tools [--json|--serve]  # List MCP tools / run MCP server
+nebula warmup                  # Load the model now, so the first answer is fast
+nebula stop                    # Unload the model and stop the runtime (frees its RAM)
+nebula start                   # Start the runtime again
 
 # Networking
 sudo setup-wireguard.sh        # Configure WireGuard VPN (central server)
@@ -2138,6 +2257,8 @@ download-samples.sh --samples-dir DIR   # Fetch public sample data (network)
 sudo orionx-freshen-suricata   # Replace the shipped Suricata subset with the FULL ET-Open feed (network; needs RAM)
 sudo orionx-freshen-yara       # Fetch YARA rulesets (network)
 sudo orionx-diag [--json]      # Self-check of this image
+sudo /opt/orionx/optional/deck-check.sh [--no-audio]   # Hardware boot test: one evidence tarball (§15)
+sudo /opt/orionx/optional/apt-evidence.sh   # What apt did and would do (read-only), as a tarball
 
 # File Operations
 sha256sum file                 # Calculate SHA-256 hash
@@ -2180,6 +2301,7 @@ Important file locations within Orion-X:
 ~/.bashrc                      # Bash configuration
 ~/.config/                     # Application configurations
 ~/.config/orionx/threat-posture   # Threat posture tier
+~/.config/orionx/sensors          # Suricata/Zeek started or stopped by hand (cleared by a tier change)
 ~/.config/orionx/rain.json     # R.A.I.N. settings
 ~/.config/orionx/autonomy.json # Auto-healing consent (orionx-heal autonomy)
 ~/.config/orionx/tuning.json   # orionx-tune squelch/tune rules
@@ -2206,18 +2328,28 @@ Ctrl+A/E                       # Move to start/end of line
 # Desktop Environment
 Alt+Tab                        # Switch between windows
 Alt+F4                         # Close current window
-(no screen lock)               # Locking is disabled by design on the live account (issue #76)
-Print Screen                   # Take screenshot
+(no screen lock)               # The desktop does not lock (issue #76); a lock screen is planned (#229)
+(no screenshot key)            # No screenshot tool on the image yet (#236)
 Alt+F2                         # Run command dialog
 Ctrl+Alt+Arrow                 # Switch workspace
 
-# Orion Cockpit (all but F11 act on the LIVE tab only)
+# Orion Cockpit (all but F-keys, Alt+N and Ctrl+Q act on the LIVE tab only)
+? or F1                        # This list, in the Cockpit
+F2                             # Settings drawer (any tab); Esc closes it
+F3                             # Attack Map (any tab)
+F4                             # Workbench (any tab)
 F11                            # Toggle fullscreen (any tab)
-Esc                            # Close the drill-down (a stray Esc never quits)
-Ctrl+Q                         # Quit the Cockpit
-Alt+1 … Alt+8                  # Jump to a tab; Ctrl+PgUp/PgDn also switch tabs
+Alt+1 … Alt+7                  # Jump to a tab; Ctrl+PgUp/PgDn also switch tabs
+Ctrl+Q                         # Quit the Cockpit (a stray q or Esc never does)
+Up / Down                      # Select an event (the stream pauses)
+Enter                          # Open the selected event's detail
 s / t                          # Squelch / tune the event in the open drill-down
-Page Up                        # Scroll the event stream back
+PgUp / PgDn                    # Scroll the event stream (in the detail: page)
+Home                           # Resume the live stream
+Esc                            # Close the drill-down, then deselect
+f                              # Threats only / everything
+a                              # Approve the waiting action (asks first)
+Tab                            # Next waiting action
 
 # Text Editors
 Ctrl+S                         # Save file
@@ -2236,4 +2368,4 @@ Ctrl+E                         # Export packet dissections
 
 ---
 
-This User Guide describes Orion-X Phoenix Edition <!--orionx:release-->v3.1.6<!--/orionx:release--> source (Debian 13 "trixie"); the latest published ISO is v3.1.6, built and gated by CI from the tag and signed by the owner, and v3.1.4 is the latest ISO that also passed a hardware boot (an HP Pavilion, 2026-11-06) (CHANGELOG, *ISO identity*). For further assistance or to report issues, see [SUPPORT.md](SUPPORT.md) or consult the project repository.
+This User Guide describes Orion-X Phoenix Edition <!--orionx:release-->v3.2.0<!--/orionx:release--> source (Debian 13 "trixie"); the latest published ISO is v3.1.6, built and gated by CI from the tag and signed by the owner, and v3.1.4 is the latest ISO that also passed a hardware boot (an HP Pavilion, 2026-11-06) (CHANGELOG, *ISO identity*). For further assistance or to report issues, see [SUPPORT.md](SUPPORT.md) or consult the project repository.

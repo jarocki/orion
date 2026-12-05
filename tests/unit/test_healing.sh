@@ -815,22 +815,22 @@ JSON
 DRY_OUT="$(ORIONX_HEALING_STATE="$WORK/state-dry" python3 "$HEAL_DIR/orionx-heald" \
     --stdin --dry-run -v --state-dir "$WORK/state-dry" < "$DRY_EVENTS" 2>&1)"
 
-if echo "$DRY_OUT" | grep -q 'would run: nft add element'; then
+if grep -q 'would run: nft add element' <<<"$DRY_OUT"; then
     pass "dry-run PRINTS the intended nftables command"
 else
     fail "dry-run prints the intended nftables command" "$DRY_OUT"
 fi
-if echo "$DRY_OUT" | grep -q 'would move'; then
+if grep -q 'would move' <<<"$DRY_OUT"; then
     pass "dry-run prints the intended quarantine move"
 else
     fail "dry-run prints the intended quarantine move" "$DRY_OUT"
 fi
-if echo "$DRY_OUT" | grep -q 'would emit'; then
+if grep -q 'would emit' <<<"$DRY_OUT"; then
     pass "dry-run prints the bus events it would emit"
 else
     fail "dry-run prints the bus events it would emit" "$DRY_OUT"
 fi
-if echo "$DRY_OUT" | grep -q 'would append to the audit chain'; then
+if grep -q 'would append to the audit chain' <<<"$DRY_OUT"; then
     pass "dry-run prints the ledger records it would seal"
 else
     fail "dry-run prints the ledger records it would seal" "$DRY_OUT"
@@ -887,10 +887,10 @@ fi
 LISTOUT="$(python3 "$HEAL" list 2>&1)"
 MISSING=""
 for p in block_ip kill_process quarantine_file isolate_node rotate_mesh_keys revoke_matrix_session; do
-    echo "$LISTOUT" | grep -q "$p" || MISSING="$MISSING $p"
+    grep -q "$p" <<<"$LISTOUT" || MISSING="$MISSING $p"
 done
 if [[ -z "$MISSING" ]]; then pass "all six playbooks are listed"; else fail "all six playbooks listed" "missing:$MISSING"; fi
-if echo "$LISTOUT" | grep -q 'undoes'; then pass "the listing states each playbook's undo"; else fail "listing states each undo"; fi
+if grep -q 'undoes' <<<"$LISTOUT"; then pass "the listing states each playbook's undo"; else fail "listing states each undo"; fi
 if python3 "$HEAL" --state-dir "$WORK/state-cli" status 2>&1 | grep -q 'Standing consent'; then
     pass "orionx-heal status reports the consent authority"
 else
@@ -922,14 +922,14 @@ c.write_text("".join(json.dumps(r) + "\n" for r in rows))
 PY
 VOUT="$(python3 "$HEAL" --state-dir "$WORK/state-cli" verify 2>&1)"; VRC=$?
 if [[ $VRC -ne 0 ]]; then pass "orionx-heal verify EXITS NON-ZERO on a tampered chain"; else fail "verify exits non-zero on tamper" "$VOUT"; fi
-if echo "$VOUT" | grep -q 'BROKEN at record #2'; then
+if grep -q 'BROKEN at record #2' <<<"$VOUT"; then
     pass "verify names the first broken link (#2)"
 else
     fail "verify names the first broken link" "$VOUT"
 fi
 # A manual run must still obey the guards.
 RUNOUT="$(python3 "$HEAL" --state-dir "$WORK/state-cli" run block_ip --target 127.0.0.1 2>&1)"; RRC=$?
-if [[ $RRC -ne 0 ]] && echo "$RUNOUT" | grep -qi 'loopback'; then
+if [[ $RRC -ne 0 ]] && grep -qi 'loopback' <<<"$RUNOUT"; then
     pass "a MANUAL run is still refused for loopback (guards outrank the operator)"
 else
     fail "manual run refused for loopback" "$RUNOUT"
@@ -959,11 +959,15 @@ else
     fail "unit ExecStart points at the rsynced /opt/orionx path"
 fi
 if grep -q '@decision DEC-PHASE12-023' "$UNIT"; then pass "unit carries the decision annotation"; else fail "unit carries the decision annotation"; fi
+# DEC-PHASE13-076: the unit no longer pins the operator's NAME (a wizard
+# rename made it point at a home that no longer existed); healing_lib finds
+# the operator by uid. Proven by the rename case in test_operator_identity.py.
 if grep -q 'ORIONX_OPERATOR_USER' "$UNIT"; then
-    pass "unit points the root daemon at the DESKTOP user's autonomy.json"
+    fail "unit does not pin the operator's name" "$(grep -n ORIONX_OPERATOR_USER "$UNIT")"
+elif grep -q 'tuning_lib.operator_home' "$HEAL_DIR/healing_lib.py"; then
+    pass "root daemon finds the DESKTOP user's autonomy.json by uid, not by a unit-pinned name"
 else
-    fail "unit points the root daemon at the desktop user's autonomy.json" \
-         "root's Path.home() is /root — the grid would be invisible"
+    fail "healing_lib resolves the operator through tuning_lib.operator_home"
 fi
 if grep -q 'StateDirectory=orionx/healing' "$UNIT"; then
     pass "unit declares a persistent StateDirectory (ledger survives restart)"
@@ -1248,12 +1252,12 @@ for row in rows:
 PY
 ONCE_OUT="$(ORIONX_BUS_KEY="$BUSW/bus.key" python3 "$HEAL_DIR/orionx-heald" --once -v --bus "$BUSW/bus.jsonl" \
     --state-dir "$BUSW/state" --no-reconcile --dry-run 2>&1)"
-if echo "$ONCE_OUT" | grep -q 'PROPOSE block_ip 203.0.113.9'; then
+if grep -q 'PROPOSE block_ip 203.0.113.9' <<<"$ONCE_OUT"; then
     pass "--once reads the bus FROM THE START (regression: it seeked to EOF and did nothing)"
 else
     fail "--once processes events already on the bus" "$ONCE_OUT"
 fi
-if echo "$ONCE_OUT" | grep -q 'PROPOSE kill_process 31337'; then
+if grep -q 'PROPOSE kill_process 31337' <<<"$ONCE_OUT"; then
     pass "--once processes every event on the bus, not just the first"
 else
     fail "--once processes every event" "$ONCE_OUT"
@@ -1269,7 +1273,7 @@ fi
 # rain_lib.BusTail, DEC-PHASE12-083); the old source-text grep is gone.
 STDIN_OUT="$(python3 "$HEAL_DIR/orionx-heald" --stdin --dry-run -v \
     --state-dir "$BUSW/state2" < "$BUSW/bus.jsonl" 2>&1)"
-if echo "$STDIN_OUT" | grep -q 'PROPOSE block_ip'; then
+if grep -q 'PROPOSE block_ip' <<<"$STDIN_OUT"; then
     pass "--stdin feeds events for testing without a live bus"
 else
     fail "--stdin feeds events" "$STDIN_OUT"

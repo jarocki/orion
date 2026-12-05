@@ -68,13 +68,18 @@ import hashlib
 import ipaddress
 import json
 import os
-import pwd
+import sys
 import tempfile
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+
+_AWARENESS = Path(__file__).resolve().parent.parent / "awareness"
+if str(_AWARENESS) not in sys.path:
+    sys.path.insert(0, str(_AWARENESS))
+import tuning_lib  # noqa: E402  (operator_home: the one operator authority, DEC-PHASE13-076)
 
 # ---------------------------------------------------------------------------
 # Paths. Every one is env-overridable so the test suite runs unprivileged and
@@ -85,57 +90,46 @@ def operator_config_dir() -> Path:
     """~/.config/orionx for the DESKTOP OPERATOR, not for whoever is running us.
 
     This is load-bearing, not a convenience. The Control Center writes
-    autonomy.json as the desktop user (orionx-operator on the shipped image);
-    the daemon runs as root under systemd, where Path.home() is /root. Reading
-    /root/.config would give the engine a second, always-empty view of the
-    operator's consent — a dual-authority bug (CLAUDE.md #10) whose symptom is
-    the worst possible one: the grid says "autonomous" and the engine, reading
-    a different file, silently does nothing.
+    autonomy.json as the desktop user; the daemon runs as root under systemd,
+    where Path.home() is /root. Reading /root/.config would give the engine a
+    second, always-empty view of the operator's consent — a dual-authority bug
+    (CLAUDE.md #10) whose symptom is the worst possible one: the grid says
+    "autonomous" and the engine, reading a different file, silently does
+    nothing.
 
-    Resolution order, first hit wins: an explicit override, the unit's
-    ORIONX_OPERATOR_USER, SUDO_USER (so `sudo orionx-heal` still sees the
-    operator's grid), then — only when we are root — the first regular account
-    in /etc/passwd. Falling back to Path.home() is correct for an unprivileged
-    invocation by the operator themselves.
+    Resolution: an explicit ORIONX_CONFIG_DIR override; unprivileged, our own
+    home (the operator running orionx-heal); as root, the operator's real home
+    from tuning_lib.operator_home() — the uid-1000 account's pw_dir, the ONE
+    authority every root reader shares (DEC-PHASE13-076). The unit's
+    ORIONX_OPERATOR_USER, SUDO_USER and the "first uid >= 1000 in
+    /etc/passwd" scan this used to try are gone: three answers to one
+    question, and the first one named an account the first-boot wizard may
+    have renamed. Looked up on every call: heald starts before the wizard.
+    With no operator account, root's own (empty) config is read, which grants
+    nothing (load_autonomy fails closed).
     """
     override = os.environ.get("ORIONX_CONFIG_DIR", "").strip()
     if override:
         return Path(override)
     if os.geteuid() != 0:
         return Path.home() / ".config" / "orionx"
-    for var in ("ORIONX_OPERATOR_USER", "SUDO_USER"):
-        name = os.environ.get(var, "").strip()
-        if name and name != "root":
-            try:
-                return Path(pwd.getpwnam(name).pw_dir) / ".config" / "orionx"
-            except KeyError:
-                continue
-    try:
-        with open("/etc/passwd", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                parts = line.split(":")
-                if len(parts) >= 6 and parts[5].startswith("/home/"):
-                    try:
-                        if 1000 <= int(parts[2]) < 65534:
-                            return Path(parts[5]) / ".config" / "orionx"
-                    except ValueError:
-                        continue
-    except OSError:
-        pass
-    return Path.home() / ".config" / "orionx"
+    home = tuning_lib.operator_home()
+    return (home if home is not None else Path.home()) / ".config" / "orionx"
 
 
-#: Operator's standing consent. Written only by save_autonomy() (`orionx-heal autonomy`).
-AUTONOMY_FILE = Path(
-    os.environ.get("ORIONX_AUTONOMY_FILE", "")
-    or (operator_config_dir() / "autonomy.json")
-)
+def autonomy_file() -> Path:
+    """Operator's standing consent. Written only by save_autonomy()
+    (`orionx-heal autonomy`). A function, not a constant: the operator's home
+    can move after this module is imported (DEC-PHASE13-076)."""
+    return Path(os.environ.get("ORIONX_AUTONOMY_FILE", "")
+                or (operator_config_dir() / "autonomy.json"))
 
-#: Engine tuning the operator may edit by hand (never-block list, TTLs).
-HEALING_CONFIG_FILE = Path(
-    os.environ.get("ORIONX_HEALING_CONFIG", "")
-    or (operator_config_dir() / "healing.json")
-)
+
+def healing_config_file() -> Path:
+    """Engine tuning the operator may edit by hand (never-block list, TTLs)."""
+    return Path(os.environ.get("ORIONX_HEALING_CONFIG", "")
+                or (operator_config_dir() / "healing.json"))
+
 
 #: Persistent state root. NOT /run: rollback intent must survive a restart.
 STATE_DIR = Path(os.environ.get("ORIONX_HEALING_STATE", "/var/lib/orionx/healing"))
@@ -194,7 +188,7 @@ def load_autonomy(path: Path | None = None) -> dict[str, str]:
     that grants nothing. An empty dict means "off everywhere", never
     "unrestricted": level_for() defaults to FAILSAFE_LEVEL.
     """
-    p = Path(path) if path is not None else AUTONOMY_FILE
+    p = Path(path) if path is not None else autonomy_file()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -242,7 +236,7 @@ def save_autonomy(levels: dict[str, str], path: Path | None = None) -> tuple[boo
     operator's home and must stay theirs (sudo would leave it root-owned and
     unwritable for the operator's next change).
     """
-    p = Path(path) if path is not None else AUTONOMY_FILE
+    p = Path(path) if path is not None else autonomy_file()
     clean = {k: v for k, v in levels.items() if k in PLAYBOOK_NAMES and v in LEVEL_RANK}
     if os.geteuid() == 0 and not os.environ.get("ORIONX_AUTONOMY_FILE"):
         return False, f"{p}: refusing to write as root; run orionx-heal autonomy as the operator, without sudo"
@@ -300,7 +294,7 @@ def default_config() -> dict[str, Any]:
 def load_config(path: Path | None = None) -> dict[str, Any]:
     """Engine config merged over defaults; tolerant of a missing/corrupt file."""
     cfg = default_config()
-    p = Path(path) if path is not None else HEALING_CONFIG_FILE
+    p = Path(path) if path is not None else healing_config_file()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -341,11 +335,15 @@ class Playbook:
     #: restores containment but cannot recreate what was destroyed; stated so
     #: the operator is never told a lie about reversibility.
     fully_reversible: bool = True
+    #: The class in plain words, for screens (UI/UX review F17); `name` is the
+    #: id the engine, autonomy.json and `orionx-heal autonomy` use.
+    label: str = ""
 
 
 REGISTRY: tuple[Playbook, ...] = (
     Playbook(
         name="block_ip",
+        label="Block an attacking address",
         summary="Drop traffic from a hostile source via the nftables "
                 "'inet orionx_healing' blocked set.",
         undo_summary="Delete the address from the set; traffic flows again.",
@@ -354,6 +352,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="kill_process",
+        label="Stop a process",
         summary="Stop a malicious or runaway process; if it belongs to a "
                 "systemd unit, stop the unit so it cannot respawn.",
         undo_summary="Restart the systemd unit. A bare PID cannot be "
@@ -364,6 +363,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="quarantine_file",
+        label="Quarantine a file",
         summary="Move a suspicious file into the sealed vault (mode 0000) and "
                 "record its hash, owner and mode.",
         undo_summary="Move it back to its original path and restore mode/owner.",
@@ -372,6 +372,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="isolate_node",
+        label="Cut this deck off the network",
         summary="Cut this host off the network with a drop-policy nftables "
                 "table, keeping loopback and the operator's live sessions.",
         undo_summary="Delete the isolation table; connectivity returns.",
@@ -382,6 +383,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="rotate_mesh_keys",
+        label="Replace the mesh key",
         summary="Back up the WireGuard mesh private key and install a freshly "
                 "generated one on the live interface.",
         undo_summary="Restore the backed-up key and re-apply it to the "
@@ -393,6 +395,7 @@ REGISTRY: tuple[Playbook, ...] = (
     ),
     Playbook(
         name="revoke_matrix_session",
+        label="Revoke a Matrix login",
         summary="Delete the compromised Matrix device (invalidating its access "
                 "token) and lock the account via the Synapse admin API.",
         undo_summary="Unlock the account. The deleted device is not recreated "

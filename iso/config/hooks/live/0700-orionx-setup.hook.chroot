@@ -179,7 +179,9 @@ mkdir -p /usr/share/applications
 
 # Mesh status. orionx-mesh refuses to run without root, so the bare call this
 # entry used to make printed an error (QA UX-42); it now runs the read-only
-# status subcommand with sudo (the live account's sudo needs no password).
+# status subcommand with sudo. `orionx-mesh status` and `join` are on the
+# operator's NOPASSWD list (DEC-PHASE13-123), so neither asks; the terminal
+# is where a password prompt would appear if one did.
 cat > /usr/share/applications/orionx-mesh.desktop << 'DESKTOP_EOF'
 [Desktop Entry]
 Type=Application
@@ -221,7 +223,8 @@ Categories=X-Orion;
 DESKTOP_EOF
 
 # One-click mesh launcher — invokes the existing orionx-mesh entrypoint with sudo.
-# live-config gives the live account NOPASSWD sudo, so there is no prompt.
+# No prompt: live-config's NOPASSWD sudo until the wizard sets a password, and
+# after that `orionx-mesh join` is on the operator's NOPASSWD list (DEC-PHASE13-123).
 # The 'join' subcommand is the primary production use-case: bring up the mesh.
 cat > /usr/share/applications/orionx-start-mesh.desktop << 'DESKTOP_EOF'
 [Desktop Entry]

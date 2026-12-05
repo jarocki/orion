@@ -16,7 +16,7 @@ CH="$REPO_ROOT/iso/config/includes.chroot"
 HOOK="$REPO_ROOT/iso/config/hooks/live/0700-orionx-setup.hook.chroot"
 PKGS="$REPO_ROOT/iso/config/package-lists/orionx.list.chroot"
 CK="$REPO_ROOT/scripts/cockpit"
-APP="$REPO_ROOT/scripts/control_center/app.py"
+APP="$REPO_ROOT/scripts/cockpit_tabs/app.py"
 
 section "Orion application menu (DEC-PHASE12-006)"
 D="$CH/usr/share/desktop-directories/orionx.directory"
@@ -116,7 +116,7 @@ p.unlink(); p.write_text('{"ts":2,"severity":"critical","source":"s","category":
 lay=L.live_layout(1366,701)
 gx,gy,gw,gh=lay["gauge"]; assert L.panel_at(lay,gx+1,gy+1)=="gauge" and L.panel_at(lay,gx+gw,gy+gh)=="gauge"
 assert L.panel_at(lay,1,1) is None and L.panel_at(lay,*lay["events"][:2])=="events" and L.panel_at(lay,*lay["actions"][:2])=="actions"
-assert set(L.ATTACK_MAP_PANELS)=={"gauge","actions"} and L.ATTACK_MAP_ARGV==("orionx-osint","--page","pewpew")
+assert set(L.ATTACK_MAP_PANELS)=={"gauge"} and L.ATTACK_MAP_LINK=="Attack Map ↗" and L.ATTACK_MAP_ARGV==("orionx-osint","--page","pewpew")  # F16: the pane opens it only from its title link
 calls=[]
 ok,msg=L.open_attack_map(spawn=lambda argv,**kw: calls.append((argv,kw)), which=lambda n: "/usr/bin/"+n)
 assert ok and calls[0][0]==["orionx-osint","--page","pewpew"] and calls[0][1]["start_new_session"] is True, calls

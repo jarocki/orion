@@ -945,7 +945,7 @@ check("deck" in st and "hostname" in st["deck"] and "cpu_pct" in st["deck"] and 
 _ls, _lc, _lb = get("/links.json")
 links = json.loads(_lb)
 _ids = [i["id"] for i in links["installable"]]
-check(all(k in _ids for k in ("piper-voice", "element")) and "gomuks" not in _ids, "every optional installer is offered; gomuks is not (DEC-PHASE13-003)")
+check(all(k in _ids for k in ("piper-voice", "element")) and "gomuks" not in _ids, "every optional installer is offered; gomuks is not (DEC-PHASE13-124)")
 check(all(("probe" in i) for i in links["installable"]), "every optional entry declares its installed-probe")
 check(all(i["probe"] for i in links["installable"] if i["id"] != "geoip"), "every probe is non-empty except geoip (answered by the server's own state)")
 _opt = st.get("optional") or {}
@@ -1341,7 +1341,7 @@ printf "\n===========================================\n"
 BA="$(cd "$REPO_ROOT/scripts/osint" && PYTHONDONTWRITEBYTECODE=1 python3 -c '
 import osint_server as S
 a = S.browser_argv("http://127.0.0.1:8765/", which=lambda n: "/usr/bin/firefox-esr" if n == "firefox-esr" else None, runtime_dir="/run/user/1000")
-assert a == ["/usr/bin/firefox-esr", "--no-remote", "--profile", "/run/user/1000/orionx-workbench", "http://127.0.0.1:8765/"], a
+assert a == ["/usr/bin/firefox-esr", "--profile", "/run/user/1000/orionx-workbench", "http://127.0.0.1:8765/"], a  # DEC-PHASE13-118: no --no-remote
 assert S.browser_argv("u", which=lambda n: None) == ["xdg-open", "u"]
 print("ok")' 2>&1)"
 [[ "$BA" == ok ]] && pass "Workbench opens firefox-esr with its own --profile under XDG_RUNTIME_DIR (xdg-open fallback)" || fail "workbench browser profile" "$BA"

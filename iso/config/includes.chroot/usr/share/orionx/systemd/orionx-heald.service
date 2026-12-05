@@ -35,11 +35,10 @@ Restart=on-failure
 RestartSec=5s
 User=root
 # autonomy.json is written by `orionx-heal autonomy` running as the desktop
-# user (#95), so the root daemon must be pointed at THAT file, not /root/.config.
-# live-config.username=orionx-operator (iso/auto/config) is the single
-# source for this name; healing_lib falls back to the first uid>=1000 if
-# the account is ever renamed.
-Environment=ORIONX_OPERATOR_USER=orionx-operator
+# user (#95), so the root daemon must read THAT file, not /root/.config.
+# healing_lib.operator_config_dir() finds it through the operator's uid (1000)
+# and real home, looked up on every read (DEC-PHASE13-076); no account NAME
+# is set here, because the first-boot wizard may rename the account.
 
 # The ledger must survive a restart, so it is NOT on tmpfs.
 StateDirectory=orionx/healing

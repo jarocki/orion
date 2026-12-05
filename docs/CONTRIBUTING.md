@@ -49,9 +49,20 @@ To set up a development environment:
 
 ## Testing
 
-Before submitting a pull request, please test your changes thoroughly:
+Before submitting a pull request, run the two checks CI's `lint.yml` runs on every push:
 
-- For script changes, ensure they run correctly on various Linux distributions
+```bash
+make lint          # ShellCheck over scripts/ and tests/, ruff, Python syntax
+make test-unit     # every bash suite in tests/unit/ plus pytest; lists every failure
+```
+
+`make test-unit` includes the decision-log check. If you added or changed an
+`@decision` block, run `make decision-log` and commit the regenerated
+`MASTER_PLAN.md`; never edit its Decision Log by hand.
+
+Also:
+
+- For script changes, ensure they run correctly on Debian 13 (the image's base)
 - For ISO build changes, build a test ISO and verify it boots correctly
 - For documentation changes, verify clarity and accuracy
 

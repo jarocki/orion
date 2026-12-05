@@ -5,7 +5,7 @@ W10-1 requires only status checks (is ollama running? what model is loaded?).
 Full inference calls land in W10-2 (chat.py). This module provides the minimal
 surface needed by:
   - scripts/nebula/status.py  (CLI `nebula status`)
-  - scripts/control_center/sections/nebula.py  (Control Center live status row)
+  - scripts/cockpit_tabs/sections/nebula.py  (the Cockpit Nebula tab's live status row)
 
 @decision DEC-PHASE10-008
 @title runtime_client: stdlib-only thin wrapper around ollama REST API

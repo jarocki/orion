@@ -28,7 +28,7 @@ grep -q '^GtkTheme=Orion-X-Cyberdeck-Green' "$TH/Orion-X-Cyberdeck-Green/index.t
 grep -q 'apply_wallpaper "\$theme"' "$T" && grep -q '"\$SET_WALLPAPER" "\$wp"' "$T" && pass "the toggle passes the theme's wallpaper to set-wallpaper.sh" || fail "wallpaper wiring" "set-wallpaper called without the theme image"
 grep -q 'WP="\${1:-\$_WP_DEFAULT}"' "$ROOT/scripts/set-wallpaper.sh" && pass "set-wallpaper.sh accepts the image as \$1" || fail "set-wallpaper arg" "no positional image"
 grep -q "n_bad backdrop(s) do not show" "$T" && pass "--status verifies every backdrop shows the theme wallpaper" || fail "status wallpaper" "missing"
-( cd "$ROOT/scripts/control_center" && PYTHONDONTWRITEBYTECODE=1 python3 -c '
+( cd "$ROOT/scripts/cockpit_tabs" && PYTHONDONTWRITEBYTECODE=1 python3 -c '
 import sys; sys.path.insert(0, ".")
 from helpers.tools_data import THEME_ARGV as a
 s = " ".join(a)

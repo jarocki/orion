@@ -185,7 +185,7 @@ if [[ -f "$DIAG_SCRIPT" ]]; then
              "exited 0 — should exit 1 or 2 on unknown category"
     fi
 
-    if echo "$BAD_CAT_OUT" | grep -qi "unknown category"; then
+    if grep -qi "unknown category" <<<"$BAD_CAT_OUT"; then
         pass "T6d: error output contains 'unknown category'"
     else
         fail "T6d: error output contains 'unknown category'" \
@@ -263,6 +263,36 @@ else
     fail "T6e: JSON output contains 'overall' field" "script absent"
     fail "T6e: JSON output contains 'categories' map" "script absent"
     fail "T6e: --category filter produces exactly 1 category in JSON output" "script absent"
+fi
+
+# ===========================================================================
+# T6g — the identity check follows uid 1000, not the name (DEC-PHASE13-076):
+#        after the first-boot wizard renames orionx-operator to john, a deck
+#        run as john passes, and a run as any other uid fails naming the uid.
+#        `id` is replaced by an exported shell function (bash imports it).
+# ===========================================================================
+echo ""
+echo "--- T6g: identity = uid 1000, whatever its name ---"
+uid_assert() {  # $1 = SUDO_USER, $2 = uid id reports -> "pass|detail"
+    # shellcheck disable=SC2016
+    FAKE_UID="$2" SUDO_USER="$1" bash -c 'id() { [[ "$1" == -u ]] && echo "$FAKE_UID"; }; export -f id
+        bash "$0" --json --category identity' "$DIAG_SCRIPT" 2>/dev/null | python3 -c '
+import json, sys
+a = [x for x in json.load(sys.stdin)["categories"]["identity"]["assertions"] if "operator account" in x.get("name", "")]
+print(("pass" if a and a[0]["status"] == "PASS" else "fail") + "|" + (a[0].get("detail", "") if a else "missing"))' 2>&1 || true
+}
+if [[ -f "$DIAG_SCRIPT" ]]; then
+    r="$(uid_assert john 1000)"
+    [[ "$r" == pass\|john ]] && pass "T6g: a renamed operator (john, uid 1000) passes the identity check" \
+        || fail "T6g: renamed operator passes" "$r"
+    r="$(uid_assert guest 1001)"
+    [[ "$r" == fail\|*"uid 1001"* ]] && pass "T6g: another account fails, naming its uid" \
+        || fail "T6g: other uid fails" "$r"
+    if ! grep -q 'whoami == orionx-operator' "$DIAG_SCRIPT"; then
+        pass "T6g: no check compares the login NAME to orionx-operator"
+    else
+        fail "T6g: name check removed" "$(grep -n 'whoami == orionx-operator' "$DIAG_SCRIPT")"
+    fi
 fi
 
 # ===========================================================================

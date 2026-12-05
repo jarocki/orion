@@ -651,7 +651,7 @@ check_prerequisites() {
 # @decision DEC-PHASE10-008
 # @title Nebula model staging: HuggingFace download + SHA-256 verify + rsync into chroot
 # @status accepted
-# @rationale W11-1 swaps the bundled model to Qwen2.5-3B-Instruct Q4_K_M (~1.9 GB, Apache-2.0)
+# @rationale W11-1 swaps the bundled model to Qwen2.5-3B-Instruct Q4_K_M (~1.9 GB; licence: DEC-PHASE13-120)
 #   per DEC-PHASE11-002 (Mistral-7B-Instruct-v0.3 Q4_K_M retired). The model is bundled
 #   directly into the ISO so the system works fully offline on first boot (DEC-006 LOCAL-ONLY).
 #   The model is NOT committed to git (~1.9 GB would still bloat every clone); instead
@@ -806,6 +806,59 @@ stage_nebula_model() {
     log "  Generating MANIFEST.sha256..."
     (cd "$models_dir" && sha256sum "$model_filename" > MANIFEST.sha256)
     log "  MANIFEST.sha256: $(cat "$models_dir/MANIFEST.sha256")"
+
+    # -----------------------------------------------------------------------
+    # @decision DEC-PHASE13-120
+    # @title The bundled Qwen2.5-3B ships with its Qwen Research licence and
+    #   NOTICE; labels say so; replaced in v3.5.0
+    # @status accepted
+    # @date 2026-11-30
+    # @category NEBULA
+    # @rationale #224: Qwen2.5-3B-Instruct, bundled since W11-1
+    #   (DEC-PHASE11-002), is under the Qwen RESEARCH LICENSE AGREEMENT
+    #   (2024-09-19), not Apache-2.0 as the manifest, README and the T5 test
+    #   claimed. It grants use and distribution for non-commercial purposes
+    #   only (research or evaluation), and section 3 lets us redistribute only
+    #   if every copy carries the agreement and a Notice file with the exact
+    #   attribution sentence. v3.0.0-v3.1.6 shipped neither. Owner decision:
+    #   comply now and replace the model in v3.5.0 (#227). Correct labels plus
+    #   a shipped LICENSE and NOTICE make v3.2.0 a lawful redistribution
+    #   without changing Nebula's behaviour. This supersedes the licence claim
+    #   in DEC-PHASE11-002; its model choice stands.
+    #   The manifest is the authority: model_license names the licence,
+    #   model_license_dir holds LICENSE (vendored verbatim from upstream) and
+    #   NOTICE, and model_license_sha256 pins the LICENSE text. This step
+    #   refuses to build if either file is missing or the text drifted, then
+    #   copies both next to the model. The same files reach
+    #   /usr/share/doc/orionx/licenses/ through stage_application_content's
+    #   docs/ rsync. store.py consolidate deletes only orphan blobs and the
+    #   source GGUF, and integrity.py checks only MANIFEST.sha256 entries, so
+    #   both files survive hook 0510 and do not affect the boot gate.
+    #   tests/unit/test_nebula_model_manifest.sh T5 pins the repo side and
+    #   test-iso-content-presence.sh section 15 checks the image.
+    # -----------------------------------------------------------------------
+    local license_dir license_sha256 license_computed
+    license_dir="$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['model_license_dir'])" "$manifest")"
+    license_sha256="$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['model_license_sha256'])" "$manifest")"
+    local f
+    for f in LICENSE NOTICE; do
+        if [[ ! -s "$REPO_ROOT/$license_dir/$f" ]]; then
+            log "ERROR: model licence file missing: $REPO_ROOT/$license_dir/$f"
+            log "       The model's licence requires it in every copy (DEC-PHASE13-120)."
+            exit 1
+        fi
+    done
+    license_computed="$(sha256sum "$REPO_ROOT/$license_dir/LICENSE" | awk '{print $1}')"
+    if [[ "$license_computed" != "$license_sha256" ]]; then
+        log "ERROR: $license_dir/LICENSE does not match model_license_sha256"
+        log "       Expected: $license_sha256"
+        log "       Got:      $license_computed"
+        log "       The licence must ship verbatim (DEC-PHASE13-120)."
+        exit 1
+    fi
+    install -m 0644 "$REPO_ROOT/$license_dir/LICENSE" "$models_dir/LICENSE"
+    install -m 0644 "$REPO_ROOT/$license_dir/NOTICE" "$models_dir/NOTICE"
+    log "  Model LICENSE + NOTICE staged next to the model (DEC-PHASE13-120)"
 
     log "Nebula model staged: $dest_file ($(du -sh "$dest_file" | cut -f1))"
 }
@@ -1048,6 +1101,85 @@ generate_bootloader_configs() {
     # Failsafe kernel args (label-specific, orthogonal to --bootappend-live)
     local failsafe_extra="nosplash text noapic noapm nodma nomce nosmp nolapic"
 
+    # -----------------------------------------------------------------------
+    # Persistence boot modes, derived from the one --bootappend-live string.
+    #
+    # @decision DEC-PHASE13-081
+    # @title Boot menu names its persistence modes: default (persistence if set
+    #   up), encrypted persistence, and amnesic; no duplicate "persistent" entry
+    # @status accepted
+    # @category BOOT
+    # @rationale Owner report on the deck: "We need a 'Persistent boot' mode."
+    #   Every entry already carried `persistence`, so live-boot silently used any
+    #   unencrypted partition labelled `persistence` holding a persistence.conf,
+    #   and the menu never said so; an ENCRYPTED volume needed a hand edit of
+    #   the kernel line (persistence-encryption defaults to `none`, so live-boot
+    #   does not even probe LUKS devices). Owner decision 2026-11-29: KEEP
+    #   auto-persistence on the default entry.
+    #   Prior art (from their published docs, not re-checked for this change):
+    #   Kali's menu offers "Live", "Live USB Persistence" and "Live USB
+    #   Encrypted Persistence"; Debian's own live images have no persistence
+    #   entry (it is a kernel-line edit); Tails unlocks its Persistent Storage
+    #   from its Welcome Screen, not the boot menu. Kali needs a separate
+    #   persistent entry because its default is amnesic; ours is not, so a plain "Orion-X Live (persistent)"
+    #   entry would be byte-for-byte the default entry under a second name,
+    #   which is two names for one behaviour and no choice at all. Instead:
+    #     - the default is RELABELLED "Orion-X Live (persistence if set up)"
+    #       with its cmdline unchanged, so the screen says what it does;
+    #     - "(encrypted persistence)" appends persistence-encryption=luks: only
+    #       a LUKS volume is used, and live-boot asks for its passphrase;
+    #     - "(amnesic: no persistence)" drops the `persistence` token: nothing
+    #       is read from or written to a persistence volume even if one is
+    #       plugged in. That is the real alternative to the default: a clean
+    #       session on a hostile network, a borrowed stick, or recovery when a
+    #       persistence volume is what breaks the boot.
+    #   The variants are derived here from $bootappend, never written out, so
+    #   the single cmdline authority (DEC-PHASE11-012) still holds; the
+    #   generator refuses a --bootappend-live without `persistence`, because
+    #   then "amnesic" would duplicate the default and the owner's decision
+    #   would have been reversed by an unrelated edit.
+    #   Creating the persistence partition is still a manual step (User Guide
+    #   section 3, "Persistence Options"); no tool for it ships in this change.
+    # -----------------------------------------------------------------------
+    local -a bootappend_tokens=()
+    local bootappend_amnesic="" bootappend_failsafe="" tok has_persistence=0 has_fs_storage=0
+    read -r -a bootappend_tokens <<< "$bootappend"
+    for tok in "${bootappend_tokens[@]}"; do
+        # DEC-PHASE13-106: failsafe means no splash. The plymouth initramfs
+        # script lets the LAST of splash/nosplash win, so "splash ... nosplash"
+        # happened to work, but the kernel line said both. Drop the token here
+        # instead of relying on argument order.
+        [[ "$tok" != "splash" ]] && bootappend_failsafe="${bootappend_failsafe:+$bootappend_failsafe }$tok"
+        if [[ "$tok" == "persistence" ]]; then
+            has_persistence=1
+            continue
+        fi
+        # DEC-PHASE13-122 (#223): persistence-storage= only means something
+        # next to `persistence`, so the amnesic entry drops it too and its
+        # kernel line names no persistence option at all.
+        if [[ "$tok" == persistence-storage=* ]]; then
+            [[ "$tok" == "persistence-storage=filesystem" ]] && has_fs_storage=1
+            continue
+        fi
+        bootappend_amnesic="${bootappend_amnesic:+$bootappend_amnesic }$tok"
+    done
+    if [[ "$has_persistence" -ne 1 ]]; then
+        log "ERROR: --bootappend-live has no 'persistence' token"
+        log "       The default entry keeps auto-persistence (DEC-PHASE13-081);"
+        log "       without it the amnesic entry would duplicate the default."
+        exit 1
+    fi
+    # DEC-PHASE13-122 (#223): without persistence-storage=filesystem, live-boot
+    # defaults to "filesystem,file" and mounts every disk of the computer
+    # read-write looking for a persistence FILE. Refuse to build that menu.
+    if [[ "$has_fs_storage" -ne 1 ]]; then
+        log "ERROR: --bootappend-live carries 'persistence' without 'persistence-storage=filesystem'"
+        log "       live-boot would then mount the computer's own partitions read-write"
+        log "       while probing for a persistence file (issue #223, DEC-PHASE13-122)."
+        exit 1
+    fi
+    local bootappend_encrypted="$bootappend persistence-encryption=luks"
+
     # Output paths
     local isolinux_dir="$ISO_DIR/config/includes.binary/isolinux"
     local grub_dir="$ISO_DIR/config/includes.binary/boot/grub"
@@ -1090,6 +1222,11 @@ generate_bootloader_configs() {
 # Generated from: iso/auto/config::--bootappend-live
 # Active cmdline (live label):
 #   $bootappend
+# Persistence modes (DEC-PHASE13-081): live-encrypted appends
+#   persistence-encryption=luks; live-amnesic drops the persistence token.
+#   persistence-storage=filesystem (DEC-PHASE13-122, #223): live-boot only
+#   looks for a partition labelled "persistence" and never mounts the
+#   computer's own disks; live-amnesic drops this token as well.
 #
 # timeout: units are 1/10th second. timeout 50 = 5.0 seconds before auto-boot,
 #   long enough to see the themed menu. prompt 0: the 'ui' menu still displays;
@@ -1119,10 +1256,22 @@ timeout 50
 prompt 0
 
 label live
-    menu label Orion-X Live
+    menu label Orion-X Live (persistence if set up)
     kernel /live/vmlinuz
     initrd /live/initrd.img
     append $bootappend
+
+label live-encrypted
+    menu label Orion-X Live (encrypted persistence)
+    kernel /live/vmlinuz
+    initrd /live/initrd.img
+    append $bootappend_encrypted
+
+label live-amnesic
+    menu label Orion-X Live (amnesic: no persistence)
+    kernel /live/vmlinuz
+    initrd /live/initrd.img
+    append $bootappend_amnesic
 
 label live-noquestions
     menu label Orion-X Live (no questions)
@@ -1134,7 +1283,7 @@ label live-failsafe
     menu label Orion-X Live (failsafe)
     kernel /live/vmlinuz
     initrd /live/initrd.img
-    append $bootappend $failsafe_extra
+    append $bootappend_failsafe $failsafe_extra
 ISOLINUX_EOF
 
     log "  Generated: $isolinux_cfg"
@@ -1232,6 +1381,12 @@ ISOLINUX_EOF
     #   DEC-PHASE12-030's block sat after the serial lines and silently dropped
     #   GRUB's serial console -- the console the QEMU CI gate reads.
     # ---------------------------------------------------------------------
+    # @decision DEC-PHASE13-106
+    #   (full block in iso/auto/config) The highlight below is white/red
+    #   (7.81:1; black/red was 2.66:1), and themes/orionx/background.png is
+    #   dimmed in the band the entries render over. Same colours in both
+    #   copies of background.png (includes.chroot is the source the copy
+    #   step below stages into includes.binary).
     local grub_graphics_block=""
     if [[ "${ORIONX_GRUB_GRAPHICS:-1}" == "1" ]]; then
         log "  GRUB UEFI graphics ENABLED (default; ORIONX_GRUB_GRAPHICS=0 to disable) — DEC-PHASE12-042"
@@ -1257,12 +1412,15 @@ if loadfont $orionx_font ; then
 
     # Phoenix background behind GRUB'"'"'s OWN menu renderer (no gfxmenu theme).
     # In gfxterm a "black" background colour is drawn transparent, so the image
-    # shows through the menu text.
+    # shows through the menu text. DEC-PHASE13-106: the highlight is white on
+    # red, 7.81:1 in GRUB'"'"'s palette (red is #A80000); black on red was 2.66:1.
+    # The band of background.png under the entries is dimmed so white text
+    # over the phoenix art is at least 8.18:1.
     if background_image -m stretch $prefix/themes/orionx/background.png ; then
         set color_normal=white/black
-        set color_highlight=black/red
+        set color_highlight=white/red
         set menu_color_normal=white/black
-        set menu_color_highlight=black/red
+        set menu_color_highlight=white/red
     else
         set color_normal=light-gray/black
         set color_highlight=black/light-gray
@@ -1350,8 +1508,15 @@ fi
 #   boot identity. ORIONX_GRUB_GRAPHICS=0 reverts to bare text.
 #
 # Generated from: iso/auto/config::--bootappend-live
-# Active cmdline (Orion-X Live menuentry):
+# Active cmdline (default "Orion-X Live (persistence if set up)" menuentry):
 #   $bootappend
+# Persistence modes (DEC-PHASE13-081): "(encrypted persistence)" appends
+#   persistence-encryption=luks (live-boot then uses only a LUKS volume and
+#   asks for its passphrase); "(amnesic: no persistence)" drops the
+#   persistence token, so no persistence volume is read or written.
+#   persistence-storage=filesystem (DEC-PHASE13-122, #223): live-boot only
+#   looks for a partition labelled "persistence" and never mounts the
+#   computer's own disks; the amnesic entry drops this token as well.
 #
 # set timeout=5: show the menu 5s (lets the operator pick failsafe), then
 #   auto-boot the default. set default=0: boot the first menuentry.
@@ -1367,8 +1532,18 @@ terminal_output --append serial
 set timeout=5
 set default=0
 
-menuentry "Orion-X Live" {
+menuentry "Orion-X Live (persistence if set up)" {
     linux /live/vmlinuz $bootappend
+    initrd /live/initrd.img
+}
+
+menuentry "Orion-X Live (encrypted persistence)" {
+    linux /live/vmlinuz $bootappend_encrypted
+    initrd /live/initrd.img
+}
+
+menuentry "Orion-X Live (amnesic: no persistence)" {
+    linux /live/vmlinuz $bootappend_amnesic
     initrd /live/initrd.img
 }
 
@@ -1378,7 +1553,7 @@ menuentry "Orion-X Live (no questions)" {
 }
 
 menuentry "Orion-X Live (failsafe)" {
-    linux /live/vmlinuz $bootappend $failsafe_extra
+    linux /live/vmlinuz $bootappend_failsafe $failsafe_extra
     initrd /live/initrd.img
 }
 GRUB_EOF

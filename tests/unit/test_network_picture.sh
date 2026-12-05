@@ -123,6 +123,22 @@ ck(S["dhcp"]["sources"] == ["dhcp.log"] and S["dhcp"]["servers"] == ["192.168.4.
 ck(S["ssdp"]["sources"] == ["ssdp.log"] and any("Sonos" in s for s in S["ssdp"]["samples"]), "SSDP from ssdp.log with the announcing agent")
 ck(S["iot"]["heuristic"] is True and any("Espressif" in h["why"] for h in S["iot"]["hits"]) and any("_hap._tcp" in h["why"] for h in S["iot"]["hits"]), "IoT heuristic from OUI vendor and mDNS service, labelled heuristic")
 ck(p["degraded"] == [] and all(s["window_seconds"] == 900.0 for s in S.values()), "nothing degraded; every sighting carries its window")
+# QA (D5, v3.2.0 candidate): under CPU load the budget ran out and the picture
+# said "no connections in Zeek conn.log in the last 15 min" while conn.log had
+# 178 records in the window. A parse the budget stopped is "incomplete", never zero.
+_real_tail = NP.read_log_tail
+NP.read_log_tail = lambda path, mb, now, win, deadline=None: _real_tail(path, mb, now, win, time.monotonic() - 1)
+try:
+    cutp = NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "network_picture")], run=run)
+finally:
+    NP.read_log_tail = _real_tail
+_sl = cutp["summary"]["split_line"]
+ck(_sl.startswith("incomplete — time budget ran out after 1.5 s (read 0 of ") and _sl.endswith(" conn.log lines)")
+   and "no connections" not in _sl, f"an exhausted budget says incomplete, not 'no connections' ({_sl})")
+ck(not any(v["state"] == "absent" for v in cutp["sightings"].values())
+   and all(v["detail"].startswith("incomplete") for k, v in cutp["sightings"].items() if k != "iot" and v["state"] == "unknown"),
+   f"and no protocol row claims absence it did not read ({ {k: v['state'] for k, v in cutp['sightings'].items()} })")
+ck(cutp["summary"]["lower_bound"] and "(at least)" in cutp["summary"]["headline"], "the host count is a lower bound")
 H = p["hosts"]
 ck(H["count"] == 6 and H["from_neigh"] == 4 and H["zeek_only"] == 2, f"hosts: 4 by MAC from neigh (v4+v6 of one Pi merged, randomised counted, self excluded) + 2 only in conn.log = 6 ({H})")
 sp = p["split"]
@@ -145,12 +161,35 @@ ck(q["degraded"] == [] and q["split"]["available"], "quiet: nothing degraded, sp
 ck(q["sightings"]["iot"]["state"] == "present" and all(h["why"].startswith("vendor OUI") for h in q["sightings"]["iot"]["hits"]), "quiet: IoT still flags the Espressif OUI (vendor hint only)")
 
 # --- Zeek absent: degrade honestly, name the rows ---
+NP.ZEEK_BINS = (Path("/nonexistent/zeek"),)       # absent here even on a deck that has Zeek
 a = NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "does-not-exist")], run=run)
 for k in ("wpad", "netbios", "llmnr", "mdns", "ldap", "dhcp", "ssdp"):
     ck(a["sightings"][k]["state"] == "unknown" and "needs Zeek" in a["sightings"][k]["detail"], f"zeek absent: {k} unknown, naming its log ({a['sightings'][k]['detail']})")
 ck(a["sightings"]["iot"]["state"] == "present" and "mDNS part needs Zeek dns.log" in a["sightings"]["iot"]["detail"], "zeek absent: IoT keeps the OUI half and says the mDNS half is missing")
 ck(set(a["degraded"]) == {"split", "hosts.zeek"} | {f"sightings.{k}" for k in ("wpad", "netbios", "llmnr", "mdns", "ldap", "dhcp", "ssdp")}, f"degraded names every Zeek-fed row ({a['degraded']})")
 ck(a["zeek"]["state"] == "absent" and "orionx-optional install zeek" in a["zeek"]["reason"], f"zeek state absent with the remedy ({a['zeek']['reason'][:60]}...)")
+# QA (v3.2.0 candidate): at Tier 0 the picture said "Zeek is absent … install
+# zeek" with /opt/zeek/bin/zeek installed and merely not running.
+import tempfile as _tf, os as _os
+_zb = Path(_tf.mkdtemp(dir=str(FX.parents[1] / "tmp"))) / "zeek"
+_zb.write_text("#!/bin/sh\n"); _zb.chmod(0o755)
+NP.ZEEK_BINS = (_zb,)
+NP.POSTURE_STATUS = _zb.parent / "no-status.json"
+nr = NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "does-not-exist")], run=run)
+ck(nr["zeek"]["state"] == "not running" and nr["zeek"]["installed"] == str(_zb)
+   and "runs at Tier 1 and 2" in nr["zeek"]["reason"] and "orionx-optional install" not in nr["zeek"]["reason"],
+   f"installed but not running is not 'absent', and the fix is not an install ({nr['zeek']['reason'][:90]})")
+# QA (N4): and at Tier 1/2, with the sensor running, it is not "absent" either.
+_st = _zb.parent / "posture-status.json"
+_st.write_text(json.dumps({"sensors": {"zeek": {"state": "active", "active": True}}}))
+NP.POSTURE_STATUS = _st
+run_ = NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "does-not-exist")], run=run)
+ck(run_["zeek"]["state"] == "starting" and "reports it running" in run_["zeek"]["reason"]
+   and "orionx-optional install" not in run_["zeek"]["reason"], f"running with no readable log yet: starting ({run_['zeek']['reason'][:80]})")
+NP.POSTURE_STATUS = Path("/run/orionx/posture-status.json")
+_st.unlink()
+NP.ZEEK_BINS = NP.zeek_logs.ZEEK_BIN_CANDIDATES
+_zb.unlink(); _zb.parent.rmdir()
 ck(a["hosts"]["count"] == 4 and a["split"]["available"] is False and a["split"]["local_pct"] is None, "hosts from the neighbour table only; split is None, not 0/0")
 ck(a["summary"]["headline"] == "4 hosts · ARP table only · observed by this deck" and a["summary"]["split_line"] == "local/internet split needs Zeek (conn.log)", f"zeek-absent headline/split: {a['summary']['headline']} | {a['summary']['split_line']}")
 

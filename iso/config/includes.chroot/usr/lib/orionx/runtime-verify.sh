@@ -173,11 +173,45 @@ assert_apparmor_enforcing() {
 SESSION_WAIT="${ORIONX_PROBE_SESSION_WAIT:-300}"
 LOCKERS="light-locker xfce4-screensaver xscreensaver"
 
+# @decision DEC-PHASE13-129
+# @title graphical_target waits for the target (bounded) and runs after the
+#   desktop wait, instead of one snapshot taken as soon as the probe starts
+# @status accepted
+# @date 2026-12-02
+# @category CI
+# @rationale CI run 47030456599 (release head 7568e91) failed W7-4-B on
+#   graphical_target=FAIL (inactive) while the same commit's pull_request run
+#   passed. Its serial log: multi_user_seconds=298 (the probe starts After=
+#   multi-user.target), Xorg appears at ~311 s and the desktop at 317 s, after
+#   which desktop_session passed. The snapshot fell in the gap between
+#   multi-user.target and the display manager, which only exists when
+#   multi-user is late (nebula-integrity-check hashes the model first,
+#   DEC-PHASE13-067), so it raced. The target being reached is still required:
+#   the assertion now runs after desktop_session (whose wait usually covers
+#   the gap) and itself polls is-active for up to ORIONX_PROBE_TARGET_WAIT
+#   seconds (default 300, like the session wait). A failure still says FAIL,
+#   with how long it waited and the jobs systemd still had queued, so a
+#   genuinely stuck unit is named in the serial log.
+TARGET_WAIT="${ORIONX_PROBE_TARGET_WAIT:-300}"
+
 assert_graphical_target() {
-    local verdict="FAIL" state
-    state="$(systemctl is-active graphical.target 2>/dev/null || true)"
-    [[ "${state}" == "active" ]] && verdict="PASS"
-    emit "ORIONX_VERIFY: graphical_target=${verdict} (${state:-unknown})"
+    local verdict="FAIL" state note deadline=$(( SECONDS + TARGET_WAIT )) start=$SECONDS jobs polls=0
+    while :; do
+        polls=$(( polls + 1 ))
+        state="$(systemctl is-active graphical.target 2>/dev/null || true)"
+        [[ "${state}" == "active" ]] && { verdict="PASS"; break; }
+        (( SECONDS < deadline )) || break
+        sleep "${ORIONX_PROBE_POLL:-5}"
+    done
+    note="${state:-unknown}"
+    if [[ "${verdict}" == "PASS" ]]; then
+        (( polls > 1 )) && note="active after waiting $(( SECONDS - start ))s"
+    else
+        jobs="$(systemctl list-jobs --no-legend 2>/dev/null | awk '{print $2}' | head -5 | tr '\n' ' ')"
+        note="${state:-unknown} after ${TARGET_WAIT}s; queued jobs: ${jobs:-none}"
+        note="${note% }"
+    fi
+    emit "ORIONX_VERIFY: graphical_target=${verdict} (${note})"
     [[ "${verdict}" == "PASS" ]] || mark_fail
 }
 
@@ -238,8 +272,8 @@ assert_mesh_discover_enabled
 assert_matrix_synapse_state
 assert_apparmor_enforcing
 assert_zeek_unit_staged
-assert_graphical_target
 assert_desktop_session
+assert_graphical_target   # after the session wait: DEC-PHASE13-129
 assert_no_screen_locker
 
 emit "ORIONX_VERIFY_END: overall=${OVERALL}"

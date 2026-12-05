@@ -498,22 +498,22 @@ cat > /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml << 'EOF
       <property name="style" type="uint" value="0"/>
     </property>
     <property name="plugin-4" type="string" value="genmon">
-      <property name="command" type="string" value="python3 /opt/orionx/scripts/control_center/widgets/net-status.py"/>
+      <property name="command" type="string" value="python3 /opt/orionx/scripts/cockpit_tabs/widgets/net-status.py"/>
       <property name="use-label" type="bool" value="false"/>
       <property name="update-period" type="uint" value="5000"/>
     </property>
     <property name="plugin-5" type="string" value="genmon">
-      <property name="command" type="string" value="python3 /opt/orionx/scripts/control_center/widgets/mesh-status.py"/>
+      <property name="command" type="string" value="python3 /opt/orionx/scripts/cockpit_tabs/widgets/mesh-status.py"/>
       <property name="use-label" type="bool" value="false"/>
       <property name="update-period" type="uint" value="5000"/>
     </property>
     <property name="plugin-6" type="string" value="genmon">
-      <property name="command" type="string" value="python3 /opt/orionx/scripts/control_center/widgets/scans-count.py"/>
+      <property name="command" type="string" value="python3 /opt/orionx/scripts/cockpit_tabs/widgets/scans-count.py"/>
       <property name="use-label" type="bool" value="false"/>
       <property name="update-period" type="uint" value="30000"/>
     </property>
     <property name="plugin-7" type="string" value="genmon">
-      <property name="command" type="string" value="python3 /opt/orionx/scripts/control_center/widgets/clients-count.py"/>
+      <property name="command" type="string" value="python3 /opt/orionx/scripts/cockpit_tabs/widgets/clients-count.py"/>
       <property name="use-label" type="bool" value="false"/>
       <property name="update-period" type="uint" value="10000"/>
     </property>
@@ -569,7 +569,7 @@ EOF
 mkdir -p /etc/skel/.config/xfce4/panel
 _orionx_genmon_rc() {  # $1=plugin-id  $2=widget-basename  $3=update-period-ms
     cat > "/etc/skel/.config/xfce4/panel/genmon-$1.rc" <<GENMON_RC
-Command=python3 /opt/orionx/scripts/control_center/widgets/$2.py
+Command=python3 /opt/orionx/scripts/cockpit_tabs/widgets/$2.py
 UpdatePeriod=$3
 UseLabel=0
 GENMON_RC

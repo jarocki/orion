@@ -166,7 +166,7 @@ if [[ -f "$HOOK_0615" ]]; then
     # must not trigger a false positive. DEC-PHASE9-014 || true not needed here
     # because we pipe through grep -v (always exits 0 when output is non-empty).
     AUTOSTART_BLOCK="$(awk '/^AUTOSTART_UNITS=\(/,/^\)/' "$HOOK_0615" | grep -v '^\s*#' || true)"
-    if echo "$AUTOSTART_BLOCK" | grep -q "nebula-warmup"; then
+    if grep -q "nebula-warmup" <<<"$AUTOSTART_BLOCK"; then
         fail "nebula-warmup.service absent from AUTOSTART_UNITS" \
              "DEC-PHASE10-010: warmup must NOT be autoenabled (operator opts in)"
     else
@@ -174,7 +174,7 @@ if [[ -f "$HOOK_0615" ]]; then
     fi
 
     # nebula-integrity-check MUST be in AUTOSTART_UNITS
-    if echo "$AUTOSTART_BLOCK" | grep -q "nebula-integrity-check"; then
+    if grep -q "nebula-integrity-check" <<<"$AUTOSTART_BLOCK"; then
         pass "nebula-integrity-check.service IS in AUTOSTART_UNITS"
     else
         fail "nebula-integrity-check.service in AUTOSTART_UNITS" \
@@ -182,7 +182,7 @@ if [[ -f "$HOOK_0615" ]]; then
     fi
 
     # DEC-PHASE11-033: nebula-runtime.service is auto-started DIRECTLY now.
-    if echo "$AUTOSTART_BLOCK" | grep -qE 'nebula-runtime\.service'; then
+    if grep -qE 'nebula-runtime\.service' <<<"$AUTOSTART_BLOCK"; then
         pass "nebula-runtime.service IS in AUTOSTART_UNITS (direct auto-start, DEC-PHASE11-033)"
     else
         fail "nebula-runtime.service in AUTOSTART_UNITS" \
@@ -190,7 +190,7 @@ if [[ -f "$HOOK_0615" ]]; then
     fi
 
     # The socket unit must NOT be autoenabled (it no longer exists).
-    if echo "$AUTOSTART_BLOCK" | grep -q "nebula-runtime.socket"; then
+    if grep -q "nebula-runtime.socket" <<<"$AUTOSTART_BLOCK"; then
         fail "nebula-runtime.socket NOT in AUTOSTART_UNITS" \
              "Socket activation removed (DEC-PHASE11-033) — remove it from AUTOSTART_UNITS"
     else
@@ -209,7 +209,7 @@ if [[ -f "$HOOK_0615" ]]; then
     UNIT_FILES_BLOCK="$(awk '/^UNIT_FILES=\(/,/^\)/' "$HOOK_0615")"
     for unit in "nebula-integrity-check.service" "nebula-runtime.service" \
                 "nebula-warmup.service"; do
-        if echo "$UNIT_FILES_BLOCK" | grep -q "$unit"; then
+        if grep -q "$unit" <<<"$UNIT_FILES_BLOCK"; then
             pass "0615 UNIT_FILES contains: $unit"
         else
             fail "0615 UNIT_FILES contains: $unit" \

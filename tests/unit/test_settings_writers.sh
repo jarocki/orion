@@ -58,18 +58,18 @@ else
 fi
 
 # (a) a second writer of the posture file, through posture_data's own constant
-cat >>"$WORK/tree/scripts/control_center/settings_drawer.py" <<'PY'
+cat >>"$WORK/tree/scripts/cockpit_tabs/settings_drawer.py" <<'PY'
 
 
 def _planted_second_posture_writer() -> None:
     P.REQUEST_FILE.write_text("2\n")
 PY
 expect_fail "a write through P.REQUEST_FILE in the drawer is a second threat-posture writer" \
-    'FAIL: ~/.config/orionx/threat-posture: .*scripts/control_center/settings_drawer.py'
+    'FAIL: ~/.config/orionx/threat-posture: .*scripts/cockpit_tabs/settings_drawer.py'
 
 # (b) a second rain.json writer that goes through the atomic helper
 fresh
-cat >>"$WORK/tree/scripts/control_center/sections/nebula.py" <<'PY'
+cat >>"$WORK/tree/scripts/cockpit_tabs/sections/nebula.py" <<'PY'
 
 
 def _planted_rain_writer() -> None:
@@ -77,7 +77,7 @@ def _planted_rain_writer() -> None:
     S2.atomic_write_text(Path.home() / ".config" / "orionx" / "rain.json", "{}\n")
 PY
 expect_fail "settings_io.atomic_write_text(…/rain.json) in another module is a second rain.json writer" \
-    'FAIL: ~/.config/orionx/rain.json: .*scripts/control_center/sections/nebula.py'
+    'FAIL: ~/.config/orionx/rain.json: .*scripts/cockpit_tabs/sections/nebula.py'
 
 # (c) a shell redirection onto autonomy.json
 fresh
@@ -87,9 +87,9 @@ expect_fail "a shell redirection onto autonomy.json (through a variable) is a se
 
 # (d) a new settings file nobody declared
 fresh
-printf '\n_NEW = Path.home() / ".config" / "orionx" / "new-setting.json"\n' >>"$WORK/tree/scripts/control_center/settings_drawer.py"
+printf '\n_NEW = Path.home() / ".config" / "orionx" / "new-setting.json"\n' >>"$WORK/tree/scripts/cockpit_tabs/settings_drawer.py"
 expect_fail "a new ~/.config/orionx file without a declared writer fails" \
-    'new-setting.json is named in scripts/control_center/settings_drawer.py but has no declared writer'
+    'new-setting.json is named in scripts/cockpit_tabs/settings_drawer.py but has no declared writer'
 
 # (e) a hook that enables the warm-up (the operator's systemctl is its only writer)
 fresh

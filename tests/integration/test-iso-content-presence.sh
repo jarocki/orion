@@ -158,7 +158,7 @@ echo "  squashfs.img extracted: $(du -sh "$WORK/squashfs.img" | cut -f1)"
 # iso/config/includes.binary/ in the worktree are regenerated on every build and
 # may be stale relative to the ISO under test, so they are not consulted.
 ISO_BOOT="$WORK/iso"
-mkdir -p "$ISO_BOOT/boot/grub/themes/orionx" "$ISO_BOOT/isolinux"
+mkdir -p "$ISO_BOOT/boot/grub/themes/orionx" "$ISO_BOOT/isolinux" "$ISO_BOOT/live"
 echo "  Extracting bootloader cfgs + menu assets from the ISO binary tree..."
 # -abort_on NEVER: one missing file must not stop the remaining extractions.
 xorriso -abort_on NEVER -osirrox on -indev "$ISO_PATH" \
@@ -168,6 +168,7 @@ xorriso -abort_on NEVER -osirrox on -indev "$ISO_PATH" \
     -extract /boot/grub/themes/orionx/theme.txt "$ISO_BOOT/boot/grub/themes/orionx/theme.txt" \
     -extract /boot/grub/themes/orionx/background.png "$ISO_BOOT/boot/grub/themes/orionx/background.png" \
     -extract /isolinux/orionx-isolinux-bg.png "$ISO_BOOT/isolinux/orionx-isolinux-bg.png" \
+    -extract /live/initrd.img "$ISO_BOOT/live/initrd.img" \
     -extract /isolinux/vesamenu.c32 "$ISO_BOOT/isolinux/vesamenu.c32" \
     2>/dev/null || true  # individual absence is asserted per-file below
 ISO_GRUB_CFG="$ISO_BOOT/boot/grub/grub.cfg"
@@ -556,7 +557,7 @@ fi
 #        sections define the plug-in surfaces for W10-1 through W10-6.
 # @status accepted
 # @rationale stage_application_content rsyncs scripts/ → /opt/orionx/scripts/
-#   so the control_center/ module lands in the ISO automatically. The 0700
+#   so the cockpit_tabs/ module lands in the ISO automatically. The 0700
 #   hook creates the /usr/bin/orionx-control-center symlink and copies the
 #   .desktop launcher. Package presence is asserted via dpkg/status (same
 #   pattern as section 8). DEC-PHASE9-014 pipefail guard applied to any
@@ -565,25 +566,25 @@ fi
 section "14. W9-2: Control Center — GTK app + GTK/genmon packages staged"
 
 # (a) #192: the orionx-control-center launcher is gone (the Cockpit is the window)
-if [[ ! -e "$SQF/opt/orionx/scripts/control_center/orionx-control-center" ]]; then
+if [[ ! -e "$SQF/opt/orionx/scripts/cockpit_tabs/orionx-control-center" ]]; then
     pass "orionx-control-center launcher not shipped (#192)"
 else
-    fail "orionx-control-center launcher not shipped" "scripts/control_center/orionx-control-center is back"
+    fail "orionx-control-center launcher not shipped" "scripts/cockpit_tabs/orionx-control-center is back"
 fi
 
 # (b) Python module present (app.py + at least one section file)
-if [[ -f "$SQF/opt/orionx/scripts/control_center/app.py" ]]; then
-    pass "/opt/orionx/scripts/control_center/app.py staged"
+if [[ -f "$SQF/opt/orionx/scripts/cockpit_tabs/app.py" ]]; then
+    pass "/opt/orionx/scripts/cockpit_tabs/app.py staged"
 else
-    fail "/opt/orionx/scripts/control_center/app.py staged" \
-         "control_center/ Python package must be staged via stage_application_content"
+    fail "/opt/orionx/scripts/cockpit_tabs/app.py staged" \
+         "cockpit_tabs/ Python package must be staged via stage_application_content"
 fi
 
-if [[ -f "$SQF/opt/orionx/scripts/control_center/sections/nebula.py" ]]; then
-    pass "/opt/orionx/scripts/control_center/sections/nebula.py staged"
+if [[ -f "$SQF/opt/orionx/scripts/cockpit_tabs/sections/nebula.py" ]]; then
+    pass "/opt/orionx/scripts/cockpit_tabs/sections/nebula.py staged"
 else
-    fail "/opt/orionx/scripts/control_center/sections/nebula.py staged" \
-         "control_center/sections/ not fully staged — check rsync in stage_application_content"
+    fail "/opt/orionx/scripts/cockpit_tabs/sections/nebula.py staged" \
+         "cockpit_tabs/sections/ not fully staged — check rsync in stage_application_content"
 fi
 
 # (c, d) #192: neither the /usr/bin link nor the menu entry ships
@@ -753,6 +754,23 @@ else
     fail "/opt/orionx/nebula/models/MANIFEST.sha256 present" \
          "store.py consolidate must write MANIFEST.sha256 — integrity boot gate depends on it (DEC-PHASE12-016)"
 fi
+
+# (b2) The model's licence travels with it (DEC-PHASE13-120, #224): the Qwen
+#      Research License's section 3 requires the agreement and a Notice file in
+#      every redistributed copy. Both must sit next to the model and under
+#      /usr/share/doc/orionx/licenses/, byte-identical to the vendored files.
+# @decision DEC-PHASE13-120
+_lic_src="$REPO_ROOT/docs/licenses/Qwen2.5-3B-Instruct"
+for _lic_dst in "$NEBULA_MODELS_DIR" "$SQF/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct"; do
+    for _lic_f in LICENSE NOTICE; do
+        if [[ -f "$_lic_dst/$_lic_f" ]] && cmp -s "$_lic_src/$_lic_f" "$_lic_dst/$_lic_f"; then
+            pass "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file (DEC-PHASE13-120)"
+        else
+            fail "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file" \
+                 "Missing or modified — the image redistributes Qwen2.5-3B without the licence its section 3 requires (#224)"
+        fi
+    done
+done
 
 # (c) nebula dispatcher present and executable
 NEBULA_DISPATCHER="$SQF/opt/orionx/scripts/nebula/nebula"
@@ -1029,12 +1047,12 @@ fi
 # ---------------------------------------------------------------------------
 # 16e. W9-2 wrapper + Python module present at expected squashfs paths
 # ---------------------------------------------------------------------------
-echo "  [16e] Verifying W9-2 wrapper + control_center module present in squashfs"
+echo "  [16e] Verifying W9-2 wrapper + cockpit_tabs module present in squashfs"
 # stage_application_content() rsyncs scripts/ → /opt/orionx/scripts/ inside the squashfs.
 # 0700-orionx-setup.hook.chroot symlinks /usr/bin/orionx-control-center → the staged wrapper.
 
 CC_WRAPPER="$SQF/usr/bin/orionx-control-center"
-CC_MODULE_DIR="$SQF/opt/orionx/scripts/control_center"
+CC_MODULE_DIR="$SQF/opt/orionx/scripts/cockpit_tabs"
 CC_INIT="$CC_MODULE_DIR/__init__.py"
 CC_APP="$CC_MODULE_DIR/app.py"
 
@@ -1045,42 +1063,42 @@ else
 fi
 
 if [[ -d "$CC_MODULE_DIR" ]]; then
-    pass "16e: /opt/orionx/scripts/control_center/ directory present in squashfs"
+    pass "16e: /opt/orionx/scripts/cockpit_tabs/ directory present in squashfs"
 else
-    fail "16e: /opt/orionx/scripts/control_center/ directory present in squashfs" \
+    fail "16e: /opt/orionx/scripts/cockpit_tabs/ directory present in squashfs" \
          "Module directory missing — stage_application_content() may not have staged scripts/ (issue #66)"
 fi
 
 if [[ -f "$CC_INIT" ]]; then
-    pass "16e: control_center/__init__.py present in squashfs"
+    pass "16e: cockpit_tabs/__init__.py present in squashfs"
 else
-    fail "16e: control_center/__init__.py present in squashfs" \
+    fail "16e: cockpit_tabs/__init__.py present in squashfs" \
          "$CC_INIT not found — module package incomplete (issue #66)"
 fi
 
 if [[ -f "$CC_APP" ]]; then
-    pass "16e: control_center/app.py present in squashfs"
+    pass "16e: cockpit_tabs/app.py present in squashfs"
 else
-    fail "16e: control_center/app.py present in squashfs" \
+    fail "16e: cockpit_tabs/app.py present in squashfs" \
          "$CC_APP not found — module package incomplete (issue #66)"
 fi
 # #95: the Cockpit's settings drawer ships; the retired Auto-Healing tab does
 # not (no fallback copy on the image). moved.py went with the launcher (#192).
 if [[ -f "$CC_MODULE_DIR/settings_drawer.py" ]]; then
-    pass "16e: control_center/settings_drawer.py present in squashfs (#95)"
+    pass "16e: cockpit_tabs/settings_drawer.py present in squashfs (#95)"
 else
-    fail "16e: control_center/settings_drawer.py present in squashfs" "#95: stage_application_content incomplete"
+    fail "16e: cockpit_tabs/settings_drawer.py present in squashfs" "#95: stage_application_content incomplete"
 fi
 if [[ ! -e "$CC_MODULE_DIR/sections/auto_healing.py" ]]; then
-    pass "16e: control_center/sections/auto_healing.py absent (consent is the Workbench's, #95)"
+    pass "16e: cockpit_tabs/sections/auto_healing.py absent (consent is the Workbench's, #95)"
 else
-    fail "16e: control_center/sections/auto_healing.py absent" "a retired tab shipped beside its replacement"
+    fail "16e: cockpit_tabs/sections/auto_healing.py absent" "a retired tab shipped beside its replacement"
 fi
 
 # ---------------------------------------------------------------------------
 # 16f. W11-2d structural check: def run_app symbol + wrapper import wire
 # ---------------------------------------------------------------------------
-# W11-2c used PYTHONPATH+python3 -c to import control_center.app at test time.
+# W11-2c used PYTHONPATH+python3 -c to import cockpit_tabs.app at test time.
 # On Ubuntu 24.04 GHA runners python3-gi (a C-extension gobject-introspection
 # binding) is not available via pip and the system package installs into the
 # wrong prefix relative to the runner's python3, causing the import to fail
@@ -1091,26 +1109,26 @@ fi
 # requiring C-extension availability on the host runner:
 #
 #   1. grep -qE "^def run_app\b" app.py  — symbol is defined in the module
-#   2. grep -qE "from control_center\.app import run_app" wrapper — wire is present
+#   2. grep -qE "from cockpit_tabs\.app import run_app" wrapper — wire is present
 #
 # The actual module-import at runtime is exercised by the first-boot service on
 # hardware and in the QEMU T6 integration test (DEC-PHASE11-012).
-echo "  [16f] structural: the Cockpit imports its tab authority from control_center.app"
+echo "  [16f] structural: the Cockpit imports its tab authority from cockpit_tabs.app"
 
 CC_SCRIPTS_PARENT="$SQF/opt/orionx/scripts"
 if [[ -d "$CC_SCRIPTS_PARENT" ]]; then
-    APP_PY="$CC_SCRIPTS_PARENT/control_center/app.py"
+    APP_PY="$CC_SCRIPTS_PARENT/cockpit_tabs/app.py"
     COCKPIT="$CC_SCRIPTS_PARENT/cockpit/orionx-cockpit"
     # #192: run_app (the launcher's entry point) is gone; SECTIONS is the tab list.
     if [[ -f "$APP_PY" ]] && grep -qE "^SECTIONS = \[" "$APP_PY" && ! grep -qE "^def run_app\b" "$APP_PY"; then
-        pass "16f: control_center.app defines SECTIONS and no launcher entry point (#192)"
+        pass "16f: cockpit_tabs.app defines SECTIONS and no launcher entry point (#192)"
     else
-        fail "16f: control_center.app defines SECTIONS, no run_app" "check $APP_PY"
+        fail "16f: cockpit_tabs.app defines SECTIONS, no run_app" "check $APP_PY"
     fi
-    if [[ -f "$COCKPIT" ]] && grep -qE "from control_center import app as CC" "$COCKPIT"; then
-        pass "16f: orionx-cockpit imports control_center.app (the tab authority)"
+    if [[ -f "$COCKPIT" ]] && grep -qE "from cockpit_tabs import app as CC" "$COCKPIT"; then
+        pass "16f: orionx-cockpit imports cockpit_tabs.app (the tab authority)"
     else
-        fail "16f: orionx-cockpit imports control_center.app" "wire missing in $COCKPIT"
+        fail "16f: orionx-cockpit imports cockpit_tabs.app" "wire missing in $COCKPIT"
     fi
 else
     fail "16f: /opt/orionx/scripts/ present in squashfs" \
@@ -2178,7 +2196,7 @@ fi
 #   (c) /usr/share/applications/orionx-matrix-commander.desktop staged for XFCE
 #       application menu;
 #   (d) /usr/local/bin/matrix-commander symlink present when venv install succeeded;
-#   (e) /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — deferred to W11-5b).
+#   (e) /opt/orionx/comms/gomuks/ NOT present (gomuks dropped, DEC-PHASE13-124).
 # ===========================================================================
 section "23. W11-5 Layer A: matrix-commander comms skeleton (DEC-PHASE11-006)"
 
@@ -2246,16 +2264,15 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 23e. /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — W11-5b will flip)
+# 23e. /opt/orionx/comms/gomuks/ NOT present (gomuks dropped, DEC-PHASE13-124)
 # ---------------------------------------------------------------------------
-# Layer A intentionally ships NO gomuks binary; operators wait for W11-5b.
-# When W11-5b lands and stages the gomuks static binary, this assertion should
-# be inverted to REQUIRE its presence.
+# gomuks is not shipped: Element and matrix-commander cover Matrix. Revisit
+# when gomuks/gomuks#662 ships a terminal client with the backend embedded.
 if [[ ! -d "$SQF/opt/orionx/comms/gomuks" ]]; then
-    pass "23e: /opt/orionx/comms/gomuks/ NOT present (Layer B sentinel — deferred to W11-5b)"
+    pass "23e: /opt/orionx/comms/gomuks/ NOT present (DEC-PHASE13-124)"
 else
     fail "23e: /opt/orionx/comms/gomuks/ NOT present" \
-         "gomuks directory found — Layer A should not include gomuks. If W11-5b has landed, invert this assertion."
+         "gomuks directory found — gomuks was dropped (DEC-PHASE13-124, #206)"
 fi
 
 # ===========================================================================
@@ -2626,7 +2643,7 @@ fi
 # 26c. All 5 new installer stubs present + executable + source the library
 # ---------------------------------------------------------------------------
 echo "  [26c] Verifying 5 new installer stubs present, executable, and sourcing library"
-# install-gomuks.sh was removed (DEC-PHASE13-003, #206).
+# install-gomuks.sh was removed (DEC-PHASE13-003, DEC-PHASE13-124, #206).
 for stub in install-ghidra.sh install-element.sh install-floss.sh install-trid.sh; do
     STUB_SRC="$OPTIONAL_SRC/$stub"
     STUB_SQF="$OPTIONAL_SQF/$stub"
@@ -3824,6 +3841,84 @@ if [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]; then
 else
     skip "45d: the image's ollama --version" "needs a Linux x86_64 host to run the binary"
 fi
+
+section "46. QA round 1 for v3.2.0, as shipped: LUKS-capable initrd, menus, drop log, hidden persistence (DEC-PHASE13-104..108)"
+
+# 46a-c: the initrd the bootloader actually loads (/live/initrd.img on the ISO,
+# not the squashfs copy) can open a LUKS persistence volume. live-boot needs
+# all of these INSIDE it (QA CI ISO 46328362422: none were, and the
+# encrypted entry booted amnesic with "cryptsetup is unavailable").
+_46_state="$(dpkg_state cryptsetup-initramfs)"
+[[ "$_46_state" == "install ok installed" ]] && pass "46a: cryptsetup-initramfs installed in the image" \
+    || fail "46a: cryptsetup-initramfs installed" "dpkg status: '${_46_state:-absent}'"
+_46_initrd="$ISO_BOOT/live/initrd.img"
+if [[ ! -s "$_46_initrd" ]]; then
+    fail "46b: /live/initrd.img extracted from the ISO" "missing: cannot check what the encrypted entry boots"
+elif ! command -v lsinitramfs >/dev/null 2>&1; then
+    skip "46b: LUKS tools inside the booted initrd" "lsinitramfs not installed on this host (initramfs-tools-core)"
+elif ! _46_list="$(lsinitramfs "$_46_initrd" 2>&1)"; then
+    fail "46b: /live/initrd.img can be listed" "${_46_list:0:300}"
+else
+    _46_miss=""
+    for _re in 'usr/sbin/cryptsetup$' 'usr/lib/cryptsetup/askpass$' '/drivers/md/dm-crypt\.ko' '/drivers/md/dm-mod\.ko' 'usr/bin/plymouth$' \
+               'plymouth/themes/orionx-phoenix/orionx-phoenix\.script$'; do
+        grep -qE "$_re" <<< "$_46_list" || _46_miss="$_46_miss [$_re]"
+    done
+    [[ -z "$_46_miss" ]] && pass "46b: the booted initrd has cryptsetup, askpass, dm-crypt, dm-mod and plymouth with the Phoenix theme" \
+        || fail "46b: booted initrd cannot unlock LUKS persistence" "missing:$_46_miss"
+    _46_ly="$(grep -E '^(usr/)?lib/x86_64-linux-gnu/libcryptsetup\.so' <<< "$_46_list" | head -1)"
+    [[ -n "$_46_ly" ]] && pass "46c: libcryptsetup is in the initrd ($_46_ly)" || fail "46c: libcryptsetup in the initrd" "cryptsetup would not start"
+fi
+grep -q 'persistence-encryption=luks' "$ISO_GRUB_CFG" 2>/dev/null && grep -q 'persistence-encryption=luks' "$ISO_ISOLINUX_CFG" 2>/dev/null \
+    && pass "46d: both shipped menus offer the encrypted-persistence entry the initrd can now serve" \
+    || fail "46d: encrypted-persistence entry in the shipped menus"
+
+# 46e-f: shipped menus (DEC-PHASE13-106).
+_46_all=0; _46_noej=0
+while IFS= read -r _l; do
+    _46_all=$((_46_all + 1)); [[ " $_l " == *" noeject "* ]] && _46_noej=$((_46_noej + 1))
+done < <(sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p' "$ISO_GRUB_CFG" 2>/dev/null; sed -n 's/^[[:space:]]*append //p' "$ISO_ISOLINUX_CFG" 2>/dev/null)
+[[ "$_46_all" -gt 0 && "$_46_all" -eq "$_46_noej" ]] \
+    && pass "46e: every shipped kernel line carries noeject ($_46_noej lines): power-off does not wait for Enter" \
+    || fail "46e: noeject on every kernel line" "$_46_noej of $_46_all"
+_46_fs="$(grep -A1 -F 'menuentry "Orion-X Live (failsafe)"' "$ISO_GRUB_CFG" 2>/dev/null | sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p')"
+[[ " $_46_fs " == *" nosplash "* && " $_46_fs " != *" splash "* ]] \
+    && pass "46f: shipped failsafe entry has nosplash and no splash" || fail "46f: failsafe splash tokens" "$_46_fs"
+if python3 "$REPO_ROOT/tests/unit/lib/check_grub_menu_contrast.py" "$ISO_GRUB_CFG" "$ISO_GRUB_THEME_DIR/background.png" 7.0 >"$WORK/46g.txt" 2>&1; then
+    pass "46g: shipped GRUB menu text reaches 7:1 ($(grep -oE '[0-9.]+:1' "$WORK/46g.txt" | tr '\n' ' '))"
+else
+    fail "46g: shipped GRUB menu contrast" "$(cat "$WORK/46g.txt")"
+fi
+
+# 46h: drop log (DEC-PHASE13-107) in the image.
+_46_nft="$SQF/etc/nftables.conf"
+if [[ "$(grep -v '^[[:space:]]*#' "$_46_nft" 2>/dev/null | grep -c 'saddr limit rate .* log prefix "\[ORIONX-DROP\] " level debug$')" -eq 2 ]] \
+   && grep -v '^[[:space:]]*#' "$_46_nft" | grep -qx '[[:space:]]*counter drop'; then
+    pass "46h: image's nftables.conf logs drops per-source rate-limited at level debug and drops unconditionally"
+else
+    fail "46h: drop-log budget in the image" "see DEC-PHASE13-107"
+fi
+
+# 46i: persistence volumes hidden from udisks (DEC-PHASE13-108).
+if [[ -s "$SQF/etc/udev/rules.d/80-orionx-hide-persistence.rules" && -x "$SQF/usr/lib/orionx/live-medium-sibling" ]]; then
+    pass "46i: udev rule + live-medium-sibling shipped (persistence partitions get UDISKS_IGNORE=1)"
+else
+    fail "46i: udisks hide rule shipped" "rule or helper missing / not executable in the squashfs"
+fi
+
+# 46j (DEC-PHASE13-122, #223): every shipped kernel line that asks for
+# persistence restricts live-boot to labelled partitions. Without
+# persistence-storage=filesystem, live-boot mounts the computer's own disks
+# read-write while probing for a persistence file.
+_46_p=0; _46_pfs=0; _46_bad=""
+while IFS= read -r _l; do
+    [[ " $_l " == *" persistence "* ]] || continue
+    _46_p=$((_46_p + 1))
+    if [[ " $_l " == *" persistence-storage=filesystem "* ]]; then _46_pfs=$((_46_pfs + 1)); else _46_bad="$_46_bad [$_l]"; fi
+done < <(sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p' "$ISO_GRUB_CFG" 2>/dev/null; sed -n 's/^[[:space:]]*append //p' "$ISO_ISOLINUX_CFG" 2>/dev/null)
+[[ "$_46_p" -gt 0 && "$_46_p" -eq "$_46_pfs" ]] \
+    && pass "46j: every shipped persistence entry carries persistence-storage=filesystem ($_46_pfs lines): no host disk is mounted to look for a persistence file" \
+    || fail "46j: persistence-storage=filesystem on every persistence entry (#223)" "$_46_pfs of $_46_p;${_46_bad:0:300}"
 
 # ===========================================================================
 # Summary

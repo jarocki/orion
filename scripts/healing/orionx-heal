@@ -103,7 +103,7 @@ def _print_rejections(path=None) -> None:
 def cmd_status(args) -> int:
     e = _engine(args)
     autonomy = e.autonomy()
-    src = hl.AUTONOMY_FILE
+    src = hl.autonomy_file()
     print(f"Standing consent  : {src}")
     if not src.exists():
         print("  (file absent — every action class is OFF; the engine will not act)")
@@ -169,8 +169,8 @@ def cmd_autonomy(args) -> int:
                 _publish(*ev.consent_event(name, old, lvl))
         print(_reboot_line())
     levels = hl.load_autonomy()
-    print(f"Standing consent: {hl.AUTONOMY_FILE}"
-          + ("" if hl.AUTONOMY_FILE.exists() else "  (absent: every class is off)"))
+    print(f"Standing consent: {hl.autonomy_file()}"
+          + ("" if hl.autonomy_file().exists() else "  (absent: every class is off)"))
     for p in hl.REGISTRY:
         lvl = hl.level_for(levels, p.name)
         note = "" if p.name in levels else "  (not set: off)"

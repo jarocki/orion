@@ -166,7 +166,7 @@ else
     fail "'--help' exits 0" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -q 'Usage:'; then
+if grep -q 'Usage:' <<<"$output"; then
     pass "'--help' shows Usage:"
 else
     fail "'--help' shows Usage:" "Output: $output"
@@ -183,7 +183,7 @@ set +e
 output_h=$(run_matrix -h)
 rc_h=$?
 set -e
-if [[ $rc_h -eq 0 ]] && echo "$output_h" | grep -q 'Usage:'; then
+if [[ $rc_h -eq 0 ]] && grep -q 'Usage:' <<<"$output_h"; then
     pass "'-h' works as alias for --help"
 else
     fail "'-h' works as alias for --help" "rc=$rc_h"
@@ -204,7 +204,7 @@ else
     fail "No args exits non-zero" "Exit code: $rc (expected non-zero)"
 fi
 
-if echo "$output" | grep -qi 'mode.*required\|--mode\|usage'; then
+if grep -qi 'mode.*required\|--mode\|usage' <<<"$output"; then
     pass "No args shows error about missing --mode"
 else
     fail "No args shows error about missing --mode" "Output: $output"
@@ -228,7 +228,7 @@ else
 fi
 
 # Verify default server-name is used when not provided
-if echo "$output" | grep -q 'orionx.local'; then
+if grep -q 'orionx.local' <<<"$output"; then
     pass "Default server-name is orionx.local"
 else
     fail "Default server-name is orionx.local" "Output: $output"
@@ -249,7 +249,7 @@ else
     fail "'--mode server --server-name myserver.example' exits 0 in dry-run" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -q 'myserver.example'; then
+if grep -q 'myserver.example' <<<"$output"; then
     pass "Custom server-name 'myserver.example' is used"
 else
     fail "Custom server-name 'myserver.example' is used" "Output: $output"

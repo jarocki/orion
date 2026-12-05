@@ -49,7 +49,7 @@ done
 for v in FLOSS_SHA256 TRID_BIN_SHA256 GHIDRA_ZIP_SHA256; do
     grep -qE "^$v=\"[0-9a-f]{64}\"" "$OPT"/install-*.sh && pass "$v pinned (64 hex)" || fail "$v" "not pinned"
 done
-[[ ! -e "$OPT/install-gomuks.sh" ]] && pass "gomuks installer removed (DEC-PHASE13-003, #206)" || fail "gomuks" "install-gomuks.sh still ships"
+[[ ! -e "$OPT/install-gomuks.sh" ]] && pass "gomuks installer removed (DEC-PHASE13-124, #206)" || fail "gomuks" "install-gomuks.sh still ships"
 
 # Element key: run the installer's own key check block with stub gpg.
 blk="$(sed -n '/^ELEMENT_KEY_URL=/,/^orionx_log_info "Element signing key fingerprint verified/p' "$OPT/install-element.sh")"

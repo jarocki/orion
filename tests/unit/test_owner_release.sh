@@ -92,7 +92,7 @@ done
 if grep -qE '^gh (pr merge|release|run download|api -X DELETE)' "$WORK/calls"; then fail "dry-run changed state" "$(grep -E '^gh' "$WORK/calls" | head -3)"; else pass "dry-run issues no merging, downloading, releasing or deleting gh commands"; fi
 if grep -qE '^git (fetch|pull|push|tag -a|tag -d|merge|checkout)' "$WORK/calls"; then fail "dry-run ran a state-changing git command" "$(grep -E '^git' "$WORK/calls" | head -3)"; else pass "dry-run runs no state-changing git command (including fetch)"; fi
 [[ "$(cat "$WORK/repo/tmp/release-v9.9.9-ci/output/recovery.log" 2>/dev/null)" == 'keep recovery data' ]] && pass "dry-run preserves partial artifact recovery data" || fail "dry-run deleted recovery data"
-echo "$out" | grep -q 'left as DRAFT' && pass "without --publish the release stays a draft" || fail "draft default" "$out"
+grep -q 'left as DRAFT' <<<"$out" && pass "without --publish the release stays a draft" || fail "draft default" "$out"
 out2="$(cd "$WORK/repo" && ORIONX_REPO_ROOT="$WORK/repo" STUB_CALLS="$WORK/calls" PATH="$WORK/bin:/usr/bin:/bin" bash scripts/release/owner-release.sh --tag v9.9.9 --dry-run --from stage 2>&1)"
 echo "$out2" | grep -q -- "--- stage" && ! echo "$out2" | grep -q -- "--- ff-main" && pass "--from stage skips the earlier steps" || fail "--from gating" "$out2"
 ls "$WORK/repo/tmp"/owner-release-v9.9.9.log >/dev/null 2>&1 && pass "every run is logged to tmp/owner-release-<tag>.log" || fail "log file"

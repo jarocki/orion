@@ -154,25 +154,25 @@ else
     fail "--help exits 0" "exit code: $help_rc"
 fi
 
-if echo "$help_output" | grep -qi 'usage'; then
+if grep -qi 'usage' <<<"$help_output"; then
     pass "--help prints usage text"
 else
     fail "--help prints usage text" "Output: $help_output"
 fi
 
-if echo "$help_output" | grep -q '\-\-non-interactive'; then
+if grep -q '\-\-non-interactive' <<<"$help_output"; then
     pass "--help mentions --non-interactive"
 else
     fail "--help mentions --non-interactive"
 fi
 
-if echo "$help_output" | grep -q '\-\-hostname'; then
+if grep -q '\-\-hostname' <<<"$help_output"; then
     pass "--help mentions --hostname"
 else
     fail "--help mentions --hostname"
 fi
 
-if echo "$help_output" | grep -q '\-\-skip-ssh'; then
+if grep -q '\-\-skip-ssh' <<<"$help_output"; then
     pass "--help mentions --skip-ssh"
 else
     fail "--help mentions --skip-ssh"
@@ -208,7 +208,7 @@ else
 fi
 
 # Check that summary is printed
-if echo "$wizard_output" | grep -qi 'summary\|complete\|setup'; then
+if grep -qi 'summary\|complete\|setup' <<<"$wizard_output"; then
     pass "Dry-run prints summary"
 else
     fail "Dry-run prints summary" "Output: $wizard_output"
@@ -233,7 +233,7 @@ else
     fail "Re-run with existing flag exits 0" "exit code: $rerun_rc"
 fi
 
-if echo "$rerun_output" | grep -qi 'already\|skip\|complet'; then
+if grep -qi 'already\|skip\|complet' <<<"$rerun_output"; then
     pass "Re-run detects existing flag file"
 else
     fail "Re-run detects existing flag file" "Output: $rerun_output"
@@ -260,7 +260,7 @@ else
     fail "--hostname flag accepted" "exit code: $hostname_rc"
 fi
 
-if echo "$hostname_output" | grep -q 'test-node-42'; then
+if grep -q 'test-node-42' <<<"$hostname_output"; then
     pass "--hostname value appears in output"
 else
     fail "--hostname value appears in output" "Output: $hostname_output"
@@ -286,7 +286,7 @@ else
     fail "--skip-ssh flag accepted" "exit code: $ssh_rc"
 fi
 
-if echo "$ssh_output" | grep -qi 'ssh.*disable\|disable.*ssh\|ssh.*skip'; then
+if grep -qi 'ssh.*disable\|disable.*ssh\|ssh.*skip' <<<"$ssh_output"; then
     pass "--skip-ssh referenced in output"
 else
     fail "--skip-ssh referenced in output" "Output: $ssh_output"
@@ -434,7 +434,7 @@ boot2_output=$(ORIONX_FIRST_BOOT_DRY_RUN=1 \
 boot2_rc=$?
 set -e
 
-if [[ $boot2_rc -eq 0 ]] && echo "$boot2_output" | grep -qi 'already\|skip\|complet'; then
+if [[ $boot2_rc -eq 0 ]] && grep -qi 'already\|skip\|complet' <<<"$boot2_output"; then
     pass "Second boot: wizard detects flag and skips"
 else
     fail "Second boot: wizard detects flag and skips" "rc=$boot2_rc, output: $boot2_output"
@@ -557,7 +557,7 @@ else
          "rc=$c_boot1_rc flag=$(test -f "$COMPOUND_FLAG" && echo yes || echo no) out=$c_boot1"
 fi
 
-if echo "$c_boot1" | grep -qi 'ssh'; then
+if grep -qi 'ssh' <<<"$c_boot1"; then
     pass "Compound: boot1 output reports the SSH posture"
 else
     fail "Compound: boot1 output reports the SSH posture" \
@@ -572,7 +572,7 @@ c_boot2=$(ORIONX_FIRST_BOOT_DRY_RUN=1 \
 c_boot2_rc=$?
 set -e
 
-if [[ $c_boot2_rc -eq 0 ]] && echo "$c_boot2" | grep -qi 'already\|skip\|complet'; then
+if [[ $c_boot2_rc -eq 0 ]] && grep -qi 'already\|skip\|complet' <<<"$c_boot2"; then
     pass "Compound: boot2 detects flag and skips all steps"
 else
     fail "Compound: boot2 detects flag and skips all steps" \
@@ -742,53 +742,53 @@ clk_blank="$(printf '\n\n\n\n\n' | clock_run blank)"
 set -e
 
 [[ $clk_default_rc -eq 0 ]] && pass "non-interactive run with no clock flags exits 0" || fail "non-interactive run exits 0" "rc=$clk_default_rc"
-if echo "$clk_default" | grep -q 'Timezone unchanged: UTC' && ! echo "$clk_default" | grep -q 'set-timezone'; then
+if grep -q 'Timezone unchanged: UTC' <<<"$clk_default" && ! grep -q 'set-timezone' <<<"$clk_default"; then
     pass "no --timezone: timezone left alone (UTC on the image)"
 else
     fail "no --timezone: timezone left alone" "$clk_default"
 fi
-if ! echo "$clk_default" | grep -qE '^\[DRY\] +timedatectl set-ntp true' && echo "$clk_default" | grep -q 'Network time sync stays off'; then
+if ! grep -qE '^\[DRY\] +timedatectl set-ntp true' <<<"$clk_default" && grep -q 'Network time sync stays off' <<<"$clk_default"; then
     pass "no --ntp: network time stays OFF (the image makes no outbound connection on its own)"
 else
     fail "no --ntp: network time stays OFF" "$clk_default"
 fi
-if ! echo "$clk_default" | grep -qE '^\[DRY\] +timedatectl set-local-rtc'; then
+if ! grep -qE '^\[DRY\] +timedatectl set-local-rtc' <<<"$clk_default"; then
     pass "no --rtc-local: hardware-clock convention untouched"
 else
     fail "no --rtc-local: hardware-clock convention untouched" "$clk_default"
 fi
 
 [[ $clk_flags_rc -eq 0 ]] && pass "--timezone/--rtc-local/--ntp accepted" || fail "--timezone/--rtc-local/--ntp accepted" "rc=$clk_flags_rc"
-echo "$clk_flags" | grep -qF 'timedatectl set-timezone America/Denver' && pass "--timezone America/Denver -> timedatectl set-timezone" || fail "--timezone -> timedatectl set-timezone" "$clk_flags"
-echo "$clk_flags" | grep -qF 'timedatectl set-local-rtc 1 --adjust-system-clock' && pass "--rtc-local -> set-local-rtc 1 --adjust-system-clock (re-reads the RTC as local time NOW)" || fail "--rtc-local -> set-local-rtc 1 --adjust-system-clock" "$clk_flags"
-echo "$clk_flags" | grep -qF 'timedatectl set-ntp true' && pass "--ntp -> timedatectl set-ntp true" || fail "--ntp -> set-ntp true" "$clk_flags"
-echo "$clk_flags" | grep -qE 'Timezone: +America/Denver' && pass "summary reports the timezone" || fail "summary reports the timezone" "$clk_flags"
-echo "$clk_flags" | grep -qE 'Hardware clock: +local time' && pass "summary reports the hardware-clock convention" || fail "summary reports the RTC convention" "$clk_flags"
-echo "$clk_flags" | grep -qE 'Network time: +on' && pass "summary reports network time on" || fail "summary reports network time" "$clk_flags"
+grep -qF 'timedatectl set-timezone America/Denver' <<<"$clk_flags" && pass "--timezone America/Denver -> timedatectl set-timezone" || fail "--timezone -> timedatectl set-timezone" "$clk_flags"
+grep -qF 'timedatectl set-local-rtc 1 --adjust-system-clock' <<<"$clk_flags" && pass "--rtc-local -> set-local-rtc 1 --adjust-system-clock (re-reads the RTC as local time NOW)" || fail "--rtc-local -> set-local-rtc 1 --adjust-system-clock" "$clk_flags"
+grep -qF 'timedatectl set-ntp true' <<<"$clk_flags" && pass "--ntp -> timedatectl set-ntp true" || fail "--ntp -> set-ntp true" "$clk_flags"
+grep -qE 'Timezone: +America/Denver' <<<"$clk_flags" && pass "summary reports the timezone" || fail "summary reports the timezone" "$clk_flags"
+grep -qE 'Hardware clock: +local time' <<<"$clk_flags" && pass "summary reports the hardware-clock convention" || fail "summary reports the RTC convention" "$clk_flags"
+grep -qE 'Network time: +on' <<<"$clk_flags" && pass "summary reports network time on" || fail "summary reports network time" "$clk_flags"
 
 [[ $clk_bad_rc -eq 0 ]] && pass "unknown timezone does not abort the wizard" || fail "unknown timezone does not abort" "rc=$clk_bad_rc"
-if echo "$clk_bad" | grep -q "Unknown timezone 'Mars/Olympus'" && ! echo "$clk_bad" | grep -q 'set-timezone'; then
+if grep -q "Unknown timezone 'Mars/Olympus'" <<<"$clk_bad" && ! grep -q 'set-timezone' <<<"$clk_bad"; then
     pass "unknown timezone is refused with a warning and nothing is applied"
 else
     fail "unknown timezone refused" "$clk_bad"
 fi
-if [[ $clk_trav_rc -eq 0 ]] && ! echo "$clk_trav" | grep -q 'set-timezone' && echo "$clk_trav" | grep -q 'Unknown timezone'; then
+if [[ $clk_trav_rc -eq 0 ]] && ! grep -q 'set-timezone' <<<"$clk_trav" && grep -q 'Unknown timezone' <<<"$clk_trav"; then
     pass "path traversal in --timezone is refused (zoneinfo-validated, never free text)"
 else
     fail "path traversal in --timezone is refused" "$clk_trav"
 fi
-echo "$clk_same" | grep -q 'Timezone unchanged: UTC' && pass "--timezone equal to the current zone is a no-op" || fail "--timezone equal to current is a no-op" "$clk_same"
+grep -q 'Timezone unchanged: UTC' <<<"$clk_same" && pass "--timezone equal to the current zone is a no-op" || fail "--timezone equal to current is a no-op" "$clk_same"
 
 [[ $clk_inter_rc -eq 0 ]] && pass "interactive run with clock answers exits 0" || fail "interactive run exits 0" "rc=$clk_inter_rc"
-echo "$clk_inter" | grep -q 'Timezone (Area/City' && pass "interactive: timezone prompt shown with the current zone as default" || fail "interactive: timezone prompt shown" "$clk_inter"
-echo "$clk_inter" | grep -qF 'timedatectl set-timezone America/Denver' && pass "interactive: typed timezone applied" || fail "interactive: typed timezone applied" "$clk_inter"
-echo "$clk_inter" | grep -qF 'set-local-rtc 1 --adjust-system-clock' && pass "interactive: 'y' to Windows dual-boot switches the RTC convention" || fail "interactive: RTC 'y' applied" "$clk_inter"
-if ! echo "$clk_inter" | grep -qE '^\[DRY\] +timedatectl set-ntp true'; then
+grep -q 'Timezone (Area/City' <<<"$clk_inter" && pass "interactive: timezone prompt shown with the current zone as default" || fail "interactive: timezone prompt shown" "$clk_inter"
+grep -qF 'timedatectl set-timezone America/Denver' <<<"$clk_inter" && pass "interactive: typed timezone applied" || fail "interactive: typed timezone applied" "$clk_inter"
+grep -qF 'set-local-rtc 1 --adjust-system-clock' <<<"$clk_inter" && pass "interactive: 'y' to Windows dual-boot switches the RTC convention" || fail "interactive: RTC 'y' applied" "$clk_inter"
+if ! grep -qE '^\[DRY\] +timedatectl set-ntp true' <<<"$clk_inter"; then
     pass "interactive: 'n' to network time leaves it off"
 else
     fail "interactive: 'n' to network time leaves it off" "$clk_inter"
 fi
-if ! echo "$clk_blank" | grep -qE '^\[DRY\] +timedatectl (set-ntp true|set-local-rtc|set-timezone)'; then
+if ! grep -qE '^\[DRY\] +timedatectl (set-ntp true|set-local-rtc|set-timezone)' <<<"$clk_blank"; then
     pass "interactive: blank/timeout answers change nothing (unattended boot never phones out)"
 else
     fail "interactive: blank answers change nothing" "$clk_blank"
@@ -798,13 +798,327 @@ if echo "$clk_inter$clk_blank" | grep -qi 'bad substitution'; then
 else
     pass "clock prompts run under bash 3.2 as well (no \${var,,})"
 fi
-grep -qF 'timezone  ·  hardware-clock convention  ·  network time sync' "$WIZARD_SCRIPT" && pass "banner announces the clock prompts" || fail "banner announces the clock prompts"
+grep -qF 'timezone, hardware-clock convention, network time sync' "$WIZARD_SCRIPT" && pass "banner announces the clock prompts" || fail "banner announces the clock prompts"
 if [[ "$(grep -E '^    step_(setup_wifi|set_clock|set_matrix_creds)$' "$WIZARD_SCRIPT" | tr -d ' ' | tr '\n' ' ')" == "step_setup_wifi step_set_clock step_set_matrix_creds " ]]; then
     pass "step_set_clock runs in main after Wi-Fi and before Matrix"
 else
     fail "step_set_clock order in main" "$(grep -nE '^    step_' "$WIZARD_SCRIPT")"
 fi
 grep -qE '@decision DEC-PHASE13-032' "$WIZARD_SCRIPT" && pass "DEC-PHASE13-032 annotated at the step" || fail "DEC-PHASE13-032 annotated"
+
+# ===========================================================================
+# DEC-PHASE13-099: a rename repoints EVERY autologin line and nebula-mcp's
+# Analysis bind; the summary reports the hostname actually applied.
+# ===========================================================================
+section "DEC-PHASE13-099: rename keeps autologin and the MCP Analysis bind"
+R="$(mktemp -d)"
+mkdir -p "$R/lightdm.conf.d"
+# live-config 0085-lightdm writes the live user into the MAIN file (read last, so it wins).
+printf '[Seat:*]\n#autologin-user=\nautologin-user=orionx-operator\nautologin-user-timeout=0\n' > "$R/lightdm.conf"
+printf '[Seat:*]\nautologin-user=orionx-operator\nautologin-user-timeout=0\n' > "$R/lightdm.conf.d/10-orionx-autologin.conf"
+printf '[Seat:*]\nautologin-user=someone-else\n' > "$R/lightdm.conf.d/50-other.conf"
+printf '[Seat:*]\ngreeter-hide-users=false\n' > "$R/lightdm.conf.d/20-unrelated.conf"
+chmod 0644 "$R/lightdm.conf"
+al_out="$(ORIONX_WIZARD_SOURCED=1 ORIONX_LIGHTDM_CONF="$R/lightdm.conf" ORIONX_LIGHTDM_CONF_DIR="$R/lightdm.conf.d" \
+    bash -c 'source "$1"; _repoint_autologin orionx-operator john' _ "$WIZARD_SCRIPT" 2>&1)"
+if grep -qx 'autologin-user=john' "$R/lightdm.conf" && grep -qx 'autologin-user=john' "$R/lightdm.conf.d/10-orionx-autologin.conf"; then
+    pass "autologin moves to the new name in lightdm.conf AND lightdm.conf.d (the main file wins in LightDM)"
+else
+    fail "autologin repointed everywhere" "$(cat "$R/lightdm.conf" "$R/lightdm.conf.d/10-orionx-autologin.conf")"
+fi
+if ! grep -rqE '^[[:space:]]*autologin-user=orionx-operator' "$R"; then pass "no active line still names the old account"; else fail "old name left" "$(grep -rn orionx-operator "$R")"; fi
+grep -qx '#autologin-user=' "$R/lightdm.conf" && pass "commented lines are left as they were" || fail "comment untouched" "$(cat "$R/lightdm.conf")"
+grep -qx 'autologin-user=someone-else' "$R/lightdm.conf.d/50-other.conf" && pass "a line naming another account is not rewritten" || fail "foreign line kept"
+grep -qx 'autologin-user-timeout=0' "$R/lightdm.conf" && pass "the rest of the file is kept" || fail "rest of file kept"
+AL_MODE="$(stat -c '%a' "$R/lightdm.conf" 2>/dev/null || stat -f '%Lp' "$R/lightdm.conf")"
+[[ "$AL_MODE" == "644" ]] && pass "lightdm.conf keeps mode 0644" || fail "lightdm.conf mode" "$AL_MODE"
+[[ "$(printf '%s' "$al_out" | grep -c 'LightDM autologin moved')" -eq 2 ]] && pass "each file moved is reported" || fail "moves reported" "$al_out"
+# A file the wizard cannot rewrite is reported, not passed over in silence.
+printf 'autologin-user=orionx-operator\n' > "$R/lightdm.conf"
+al_bad="$(ORIONX_WIZARD_SOURCED=1 ORIONX_LIGHTDM_CONF="$R/lightdm.conf" ORIONX_LIGHTDM_CONF_DIR="$R/none" \
+    bash -c 'source "$1"; mktemp() { return 1; }; _repoint_autologin orionx-operator john; echo "rc=$?"' _ "$WIZARD_SCRIPT" 2>&1 || true)"
+if printf '%s' "$al_bad" | grep -q "still logs in 'orionx-operator'" && printf '%s' "$al_bad" | grep -q 'rc=0'; then
+    pass "a line left naming the old account is a warning (deck would stop at the greeter), and the wizard carries on"
+else
+    fail "stale autologin warned" "$al_bad"
+fi
+# The rename path calls it (and the MCP drop-in) where it used to rewrite one file.
+if grep -qE '^ +_repoint_autologin "\$PRIMARY_USER" "\$newuser"$' "$WIZARD_SCRIPT" && grep -qE '^ +_repoint_operator_units$' "$WIZARD_SCRIPT" \
+   && ! grep -q 'sed -i -E "s/^autologin-user=' "$WIZARD_SCRIPT"; then
+    pass "the rename step uses the repoint helpers (the one-file sed is gone)"
+else
+    fail "rename step wiring" "$(grep -n '_repoint\|autologin-user' "$WIZARD_SCRIPT")"
+fi
+
+# nebula-mcp: the drop-in binds uid 1000's home (passwd), not the typed name.
+# A logging systemctl stands in for the real one (never touch the host's systemd).
+mkdir -p "$R/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n' "$R" > "$R/bin/systemctl"; chmod +x "$R/bin/systemctl"
+mc_out="$(ORIONX_WIZARD_SOURCED=1 ORIONX_NEBULA_MCP_DROPIN="$R/nebula-mcp.service.d/10-operator-analysis.conf" PATH="$R/bin:$PATH" \
+    bash -c 'source "$1"; _operator_home() { echo /home/john; }; _repoint_operator_units' _ "$WIZARD_SCRIPT" 2>&1 || true)"
+if grep -qx 'BindReadOnlyPaths=-/home/john/Analysis' "$R/nebula-mcp.service.d/10-operator-analysis.conf" \
+   && grep -qx '\[Service\]' "$R/nebula-mcp.service.d/10-operator-analysis.conf"; then
+    pass "nebula-mcp drop-in binds the renamed operator's Analysis folder"
+else
+    fail "nebula-mcp drop-in" "$(cat "$R/nebula-mcp.service.d/10-operator-analysis.conf" 2>&1) / $mc_out"
+fi
+# systemd is asked to reload and to restart the unit only if it is running.
+rm -f "$R/systemctl.log"
+ORIONX_WIZARD_SOURCED=1 ORIONX_NEBULA_MCP_DROPIN="$R/d2/x.conf" PATH="$R/bin:$PATH" \
+    bash -c 'source "$1"; _operator_home() { echo /home/john; }; _repoint_operator_units' _ "$WIZARD_SCRIPT" >/dev/null 2>&1 || true
+[[ "$(tr '\n' '|' < "$R/systemctl.log")" == "daemon-reload|try-restart nebula-mcp.service|" ]] \
+    && pass "then systemctl daemon-reload and try-restart nebula-mcp (the bind applies now, not at next boot)" \
+    || fail "systemctl calls" "$(cat "$R/systemctl.log" 2>&1)"
+mc_bad="$(ORIONX_WIZARD_SOURCED=1 ORIONX_NEBULA_MCP_DROPIN="$R/d3/x.conf" PATH="$R/bin:$PATH" \
+    bash -c 'source "$1"; _operator_home() { echo "/home/bad name"; }; _repoint_operator_units; echo "rc=$?"' _ "$WIZARD_SCRIPT" 2>&1 || true)"
+if [[ ! -e "$R/d3/x.conf" ]] && printf '%s' "$mc_bad" | grep -q "No usable home for uid 1000" && printf '%s' "$mc_bad" | grep -q 'rc=0'; then
+    pass "an unusable home writes no drop-in and says so"
+else
+    fail "unusable home" "$mc_bad"
+fi
+grep -q "getent passwd \"\$OPERATOR_UID\"" "$WIZARD_SCRIPT" && grep -qE '^OPERATOR_UID=1000$' "$WIZARD_SCRIPT" \
+    && pass "the home comes from passwd by uid 1000 (DEC-PHASE13-076), not from the typed name" \
+    || fail "operator home lookup by uid"
+rm -rf "$R"
+
+# Summary: the hostname typed at the prompt is the one reported.
+R="$(mktemp -d)"
+hn_out="$(printf 'deck-7\n\n\n\n\n' | ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$R/.fb" \
+    ORIONX_ZONEINFO_DIR="$R" ORIONX_TIMEZONE_FILE="$R/timezone" ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 \
+    ORIONX_CMDLINE_FILE=/dev/null bash "$WIZARD_SCRIPT" 2>&1 || true)"
+if printf '%s' "$hn_out" | grep -qE 'Hostname: +deck-7$' && ! printf '%s' "$hn_out" | grep -q 'auto-generated'; then
+    pass "summary reports the hostname the operator typed"
+else
+    fail "summary hostname (typed)" "$(printf '%s' "$hn_out" | grep -E 'Hostname|hostname')"
+fi
+hn_ni="$(ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$R/.fb2" bash "$WIZARD_SCRIPT" --non-interactive 2>&1 || true)"
+hn_set="$(printf '%s' "$hn_ni" | sed -n 's/.*Setting hostname: //p' | head -1)"
+if [[ -n "$hn_set" ]] && printf '%s' "$hn_ni" | grep -qE "Hostname: +${hn_set}\$"; then
+    pass "summary reports the derived hostname in non-interactive mode ($hn_set)"
+else
+    fail "summary hostname (derived)" "set=$hn_set; $(printf '%s' "$hn_ni" | grep -E 'Hostname')"
+fi
+rm -rf "$R"
+
+# ===========================================================================
+# DEC-PHASE13-080: the questions get a clean screen. Kernel messages are sent
+# to tty12 while they are asked (kmsg-vt, tested in test_kmsg_vt.sh), every
+# step after the first redraws its screen, and no warning is lost to a clear.
+# _on_tty/_on_vt are the wizard's own terminal probes; the tests answer them
+# "yes" by redefining them after sourcing, which is the only stand-in here.
+# ===========================================================================
+section "DEC-PHASE13-080: clean console for the questions"
+
+CC_DIR="$DRY_RUN_DIR/cleanconsole"
+rm -rf "$CC_DIR"; mkdir -p "$CC_DIR/zoneinfo/America"
+touch "$CC_DIR/zoneinfo/America/Denver" "$CC_DIR/zoneinfo/UTC"; printf 'UTC\n' > "$CC_DIR/timezone"
+cat > "$CC_DIR/fake-kmsg-vt" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "${FAKE_LOG:?}"
+[[ "${FAKE_FAIL:-0}" == 1 && "$1" == hold ]] && exit 1
+exit 0
+FAKE
+chmod +x "$CC_DIR/fake-kmsg-vt"
+
+# Full interactive run (dry-run), forced onto a "VT". Answers: hostname,
+# account, timezone (bad -> warning), RTC, NTP.
+set +e
+cc_out="$(printf 'h\n\nMars/Olympus\nn\nn\n' | \
+    ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$CC_DIR/.fb" \
+    ORIONX_ZONEINFO_DIR="$CC_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$CC_DIR/timezone" \
+    ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 ORIONX_CMDLINE_FILE=/dev/null TERM=dumb \
+    bash -c 'source "$1"; _on_tty() { return 0; }; _on_vt() { return 0; }; _has_wired_link() { return 0; }; main' _ "$WIZARD_SCRIPT" 2>&1)"
+cc_rc=$?
+set -e
+[[ $cc_rc -eq 0 ]] && pass "interactive run on a VT exits 0" || fail "interactive run on a VT exits 0" "rc=$cc_rc"
+cc_flat="$(printf '%s' "$cc_out" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g')"
+# Order: hold before the banner and the first prompt; the summary and its
+# "Press Enter" pause come BEFORE the release (DEC-PHASE13-105: released
+# first, kernel/firewall lines buried the summary within a second, QA
+# raw/b2-sum3/4/6.png).
+cc_hold="$(printf '%s\n' "$cc_flat" | grep -n 'kmsg-vt hold 12' | head -1 | cut -d: -f1 || true)"
+cc_banner="$(printf '%s\n' "$cc_flat" | grep -n 'FIRST-BOOT SETUP' | head -1 | cut -d: -f1 || true)"
+cc_prompt="$(printf '%s\n' "$cc_flat" | grep -n 'Enter hostname' | head -1 | cut -d: -f1 || true)"
+cc_rel="$(printf '%s\n' "$cc_flat" | grep -n 'kmsg-vt release' | head -1 | cut -d: -f1 || true)"
+cc_sum="$(printf '%s\n' "$cc_flat" | grep -n 'First-Boot Setup Complete' | head -1 | cut -d: -f1 || true)"
+cc_pause="$(printf '%s\n' "$cc_flat" | grep -n 'Press Enter to continue (continues in 2 s)' | head -1 | cut -d: -f1 || true)"
+if [[ -n "$cc_hold" && -n "$cc_banner" && -n "$cc_prompt" && -n "$cc_rel" && -n "$cc_sum" && -n "$cc_pause" \
+      && "$cc_hold" -lt "$cc_banner" && "$cc_banner" -lt "$cc_prompt" \
+      && "$cc_sum" -lt "$cc_pause" && "$cc_pause" -le "$cc_rel" ]]; then
+    pass "kernel messages are held from before the banner until after the summary and its Enter pause"
+else
+    fail "hold/release order" "hold=$cc_hold banner=$cc_banner prompt=$cc_prompt summary=$cc_sum pause=$cc_pause release=$cc_rel"
+fi
+[[ "$(printf '%s\n' "$cc_flat" | grep -c 'kmsg-vt release')" -eq 1 ]] \
+    && pass "released exactly once (the EXIT trap does not release a second time)" \
+    || fail "released exactly once" "$(printf '%s\n' "$cc_flat" | grep 'kmsg-vt')"
+printf '%s' "$cc_flat" | grep -q 'Alt+F12 shows them' && pass "banner says where the kernel messages went (Alt+F12) and how to come back" \
+    || fail "banner names Alt+F12" "$cc_flat"
+cc_clears="$(printf '%s' "$cc_out" | grep -oF $'\033[2J' | wc -l | tr -d ' ')"
+# Screens: banner (clears), account, clock, summary -> 4 clears; hostname prints under the banner.
+[[ "$cc_clears" -eq 4 ]] && pass "each later step redraws a clean screen (4 clears: banner, account, clock, summary)" \
+    || fail "screen redraws" "clears=$cc_clears"
+for t in "Primary account" "Clock: timezone, hardware clock, network time" "Setup complete"; do
+    printf '%s' "$cc_flat" | grep -qF "ORION-X FIRST-BOOT SETUP  -  $t" && pass "redrawn header names the step: $t" || fail "redrawn header: $t"
+done
+# The warning raised in the clock step must survive the summary's clear.
+if printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  -  Setup complete/,$p' | grep -qF "! Unknown timezone 'Mars/Olympus'"; then
+    pass "a warning cleared off the screen is repeated on the next screen and in the summary"
+else
+    fail "warning carried across the clear" "$cc_flat"
+fi
+
+# The real helper path (not dry-run): hold/release call the helper; a failing
+# helper is harmless and the Alt+F12 hint is then NOT shown.
+cc_fn() {  # $1 = FAKE_FAIL
+    ORIONX_WIZARD_SOURCED=1 ORIONX_KMSG_VT_HELPER="$CC_DIR/fake-kmsg-vt" FAKE_LOG="$CC_DIR/log" FAKE_FAIL="$1" \
+        bash -c 'source "$1"; _on_vt() { return 0; }; _on_tty() { return 0; }; trap console_release EXIT
+                 console_hold; echo "held=$KMSG_HELD"; announce_interactive_start; exit 3' _ "$WIZARD_SCRIPT" 2>&1
+}
+rm -f "$CC_DIR/log"; cc_ok="$(cc_fn 0 | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' || true)"
+printf '%s' "$cc_ok" | grep -q 'held=1' && printf '%s' "$cc_ok" | grep -q 'Alt+F12 shows them' \
+    && pass "real helper path: hold succeeds -> KMSG_HELD=1 and the banner shows the Alt+F12 hint" \
+    || fail "real helper path: held + hint" "$cc_ok"
+[[ "$(tr '\n' ' ' < "$CC_DIR/log")" == "hold 12 release " ]] \
+    && pass "helper called: hold 12, then release from the EXIT trap even when the wizard dies (exit 3)" \
+    || fail "helper hold/release on abnormal exit" "log: $(cat "$CC_DIR/log" 2>/dev/null)"
+rm -f "$CC_DIR/log"; cc_bad="$(cc_fn 1 | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' || true)"
+if printf '%s' "$cc_bad" | grep -q 'held=0' && ! printf '%s' "$cc_bad" | grep -q 'Alt+F12' \
+   && [[ "$(tr '\n' ' ' < "$CC_DIR/log")" == "hold 12 " ]]; then
+    pass "helper failure: wizard carries on, no Alt+F12 hint, no release attempted"
+else
+    fail "helper failure handling" "out=$cc_bad log=$(cat "$CC_DIR/log" 2>/dev/null)"
+fi
+# Not on a VT (ssh, terminal emulator) or non-interactive: the helper is never called.
+rm -f "$CC_DIR/log"
+ORIONX_WIZARD_SOURCED=1 ORIONX_KMSG_VT_HELPER="$CC_DIR/fake-kmsg-vt" FAKE_LOG="$CC_DIR/log" \
+    bash -c 'source "$1"; _on_vt() { return 1; }; console_hold; NON_INTERACTIVE=1; _on_vt() { return 0; }; console_hold; console_release' _ "$WIZARD_SCRIPT" >/dev/null 2>&1
+[[ ! -e "$CC_DIR/log" ]] && pass "helper untouched off a VT and in non-interactive mode" || fail "helper called off a VT" "$(cat "$CC_DIR/log")"
+# Captured (non-tty) runs stay free of escape sequences.
+cc_plain="$(printf 'h\n\n\n\n\n' | ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$CC_DIR/.fb2" \
+    ORIONX_ZONEINFO_DIR="$CC_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$CC_DIR/timezone" \
+    ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 bash "$WIZARD_SCRIPT" 2>&1 || true)"
+if ! printf '%s' "$cc_plain" | grep -q $'\033' && ! printf '%s' "$cc_plain" | grep -q 'kmsg-vt'; then
+    pass "captured run: no escape sequences, no console hold"
+else
+    fail "captured run stays plain" "$cc_plain"
+fi
+
+# DEC-PHASE13-105: the summary screen drops the default-answer hint; the
+# question screens keep it.
+cc_final="$(printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  -  Setup complete/{n;p;}')"
+cc_q="$(printf '%s' "$cc_flat" | sed -n '/ORION-X FIRST-BOOT SETUP  -  Primary account/{n;p;}')"
+if [[ "$cc_q" == *"Blank answer = default"* && -n "$cc_final" && "$cc_final" != *"Blank answer"* ]]; then
+    pass "question screens say 'Blank answer = default'; the Setup complete screen does not"
+else
+    fail "default-answer hint placement" "question: '$cc_q' / final: '$cc_final'"
+fi
+
+# orionx.wizard=0 (non-interactive): no pause, nothing waits for a key.
+printf 'BOOT_IMAGE=/live/vmlinuz boot=live orionx.wizard=0\n' > "$CC_DIR/cmdline-nq"
+cc_nq="$(ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$CC_DIR/.fbnq" \
+    ORIONX_ZONEINFO_DIR="$CC_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$CC_DIR/timezone" \
+    ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=5 ORIONX_CMDLINE_FILE="$CC_DIR/cmdline-nq" TERM=dumb \
+    bash -c 'source "$1"; _on_tty() { return 0; }; _on_vt() { return 0; }; _has_wired_link() { return 0; }; main' _ "$WIZARD_SCRIPT" 2>&1 </dev/null)"
+if printf '%s' "$cc_nq" | grep -q 'First-Boot Setup Complete' && ! printf '%s' "$cc_nq" | grep -q 'Press Enter'; then
+    pass "orionx.wizard=0: summary printed, no Enter pause"
+else
+    fail "non-interactive pause" "$(printf '%s' "$cc_nq" | grep -E 'Press Enter|Complete')"
+fi
+
+# ===========================================================================
+# DEC-PHASE13-105: console text the tty font can draw, and prompt lines that
+# end when they time out.
+# ===========================================================================
+section "DEC-PHASE13-105: ASCII console text, newline after a timed-out prompt"
+
+# The Linux VT font drew the banner's em dash as a block (QA raw/b2-banner).
+# Every line the wizard prints must be ASCII; comments may say what they like.
+_nonascii="$(LC_ALL=C grep -n '[^ -~	]' "$WIZARD_SCRIPT" | grep -v '^[0-9]*:[[:space:]]*#' || true)"
+[[ -z "$_nonascii" ]] && pass "no non-ASCII character outside comments in the wizard" \
+    || fail "non-ASCII console text" "$_nonascii"
+# Same property on what a full interactive run actually printed.
+if ! printf '%s' "$cc_out" | LC_ALL=C grep -q '[^ -~	[:cntrl:]]'; then
+    pass "an interactive run prints ASCII only (escape sequences aside)"
+else
+    fail "interactive run printed non-ASCII" "$(printf '%s' "$cc_out" | LC_ALL=C grep -n '[^ -~	[:cntrl:]]' | head -3)"
+fi
+
+# A prompt that times out must end its own line: the next [INFO] starts a new
+# one (QA raw/w0-check.png had "[Etc/UTC]: [INFO]  Timezone unchanged").
+_to="$( (sleep 4) | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=1 \
+    bash -c 'source "$1"; printf "Question [d]: "; read_answer a; log_info "after a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+if [[ "$_to" == $'Question [d]: \n[INFO]  after a=[]' ]]; then
+    pass "a timed-out prompt ends its line; the answer is blank"
+else
+    fail "timed-out prompt line" "$(printf '%q' "$_to")"
+fi
+# An answered prompt: the terminal echoes the Enter, so no extra newline.
+_ans="$(printf 'x\n' | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 \
+    bash -c 'source "$1"; printf "Q: "; read_answer a; log_info "a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+[[ "$_ans" == $'Q: [INFO]  a=[x]' ]] && pass "an answered prompt adds no newline of its own (the tty echoes Enter)" \
+    || fail "answered prompt" "$(printf '%q' "$_ans")"
+# A silent (password) read never echoes Enter: exactly one newline, answered or not.
+_sil="$(printf 'pw\n' | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 \
+    bash -c 'source "$1"; printf "P: "; read_answer a -s; log_info "a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+_silto="$( (sleep 4) | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=1 \
+    bash -c 'source "$1"; printf "P: "; read_answer a -s; log_info "a=[$a]"' _ "$WIZARD_SCRIPT" 2>&1)"
+if [[ "$_sil" == $'P: \n[INFO]  a=[pw]' && "$_silto" == $'P: \n[INFO]  a=[]' ]]; then
+    pass "a silent read ends its line exactly once, answered or timed out"
+else
+    fail "silent read newline" "answered=$(printf '%q' "$_sil") timedout=$(printf '%q' "$_silto")"
+fi
+# No prompt is read any other way (one helper owns the timeout + newline rule).
+_raw="$(grep -nE 'read -r( -s)? -t "\$PROMPT_TIMEOUT"' "$WIZARD_SCRIPT" | grep -v 'read -r -t "\$PROMPT_TIMEOUT" "\$@" "\$__var"' || true)"
+[[ -z "$_raw" ]] && pass "every prompt goes through read_answer" || fail "a prompt bypasses read_answer" "$_raw"
+
+# ===========================================================================
+# DEC-PHASE13-104: encrypted persistence asked for, not delivered -> say so.
+# ===========================================================================
+section "DEC-PHASE13-104: encrypted persistence requested but not active"
+
+EP_DIR="$DRY_RUN_DIR/encpersist"
+rm -rf "$EP_DIR"; mkdir -p "$EP_DIR/zoneinfo" "$EP_DIR/persist-empty" "$EP_DIR/persist-on/vda1"
+touch "$EP_DIR/zoneinfo/UTC" "$EP_DIR/persist-on/vda1/persistence.conf"; printf 'UTC\n' > "$EP_DIR/timezone"
+printf 'BOOT_IMAGE=/live/vmlinuz boot=live persistence splash persistence-encryption=luks quiet\n' > "$EP_DIR/cmdline-luks"
+printf 'BOOT_IMAGE=/live/vmlinuz boot=live persistence splash\n' > "$EP_DIR/cmdline-plain"
+ep_run() {  # $1=cmdline file $2=persistence root $3=awareness dir
+    printf 'h\n\n\n\n\n\n' | ORIONX_WIZARD_SOURCED=1 ORIONX_FIRST_BOOT_DRY_RUN=1 ORIONX_FIRST_BOOT_FLAG="$EP_DIR/.fb$RANDOM" \
+        ORIONX_ZONEINFO_DIR="$EP_DIR/zoneinfo" ORIONX_TIMEZONE_FILE="$EP_DIR/timezone" \
+        ORIONX_FIRST_BOOT_PROMPT_TIMEOUT=2 ORIONX_CMDLINE_FILE="$1" ORIONX_PERSISTENCE_ROOT="$2" \
+        ORIONX_AWARENESS_DIR="$3" TERM=dumb \
+        bash -c 'source "$1"; _on_tty() { return 0; }; _on_vt() { return 1; }; _has_wired_link() { return 0; }; main' _ "$WIZARD_SCRIPT" 2>&1 \
+        | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'
+}
+AW="$REPO_ROOT/scripts/awareness"
+ep_fail="$(ep_run "$EP_DIR/cmdline-luks" "$EP_DIR/persist-empty" "$AW")"
+ep_banner_warn="$(printf '%s\n' "$ep_fail" | grep -n '!! Encrypted persistence was requested' | head -1 | cut -d: -f1 || true)"
+ep_banner="$(printf '%s\n' "$ep_fail" | grep -n 'FIRST-BOOT SETUP' | head -1 | cut -d: -f1 || true)"
+ep_q1="$(printf '%s\n' "$ep_fail" | grep -n 'Enter hostname' | head -1 | cut -d: -f1 || true)"
+if [[ -n "$ep_banner_warn" && -n "$ep_banner" && -n "$ep_q1" && "$ep_banner" -lt "$ep_banner_warn" && "$ep_banner_warn" -lt "$ep_q1" ]]; then
+    pass "luks requested + nothing mounted: the banner warns AMNESIC above the first question"
+else
+    fail "encrypted-persistence warning on the banner" "banner=$ep_banner warn=$ep_banner_warn q1=$ep_q1"
+fi
+printf '%s' "$ep_fail" | grep -q 'This session is AMNESIC' && \
+printf '%s' "$ep_fail" | sed -n '/Warnings during setup/,$p' | grep -qF '! Encrypted persistence was requested (persistence-encryption=luks)' \
+    && pass "the warning is repeated in the summary's warning list" \
+    || fail "warning in summary" "$(printf '%s' "$ep_fail" | tail -15)"
+printf '%s' "$ep_fail" | grep -qF '[DRY]   logger -t orionx-first-boot -p user.warning' \
+    && pass "the warning goes to the journal (logger; dry-run shows the call)" || fail "journal logger call" "$ep_fail"
+ep_ok="$(ep_run "$EP_DIR/cmdline-luks" "$EP_DIR/persist-on" "$AW")"
+! printf '%s' "$ep_ok" | grep -q 'Encrypted persistence was requested' \
+    && pass "luks requested + a persistence volume mounted: no warning (tuning_lib.persistence_present)" \
+    || fail "false warning with persistence active" "$ep_ok"
+ep_plain="$(ep_run "$EP_DIR/cmdline-plain" "$EP_DIR/persist-empty" "$AW")"
+! printf '%s' "$ep_plain" | grep -q 'Encrypted persistence' \
+    && pass "no persistence-encryption on the cmdline: no warning (plain amnesic boots are normal)" \
+    || fail "warning without an encryption request" "$ep_plain"
+ep_unk="$(ep_run "$EP_DIR/cmdline-luks" "$EP_DIR/persist-empty" "$EP_DIR/no-such-dir")"
+printf '%s' "$ep_unk" | grep -q 'could not be checked' && ! printf '%s' "$ep_unk" | grep -q 'This session is AMNESIC' \
+    && pass "persistence check unavailable: says it could not check, does not claim AMNESIC" \
+    || fail "unknown persistence state" "$ep_unk"
+rm -rf "$EP_DIR"
 
 # ===========================================================================
 # Summary

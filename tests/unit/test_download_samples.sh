@@ -173,7 +173,7 @@ else
     fail "'--help' exits 0" "Exit code: $rc"
 fi
 
-if echo "$output" | grep -q 'Usage:'; then
+if grep -q 'Usage:' <<<"$output"; then
     pass "'--help' shows Usage:"
 else
     fail "'--help' shows Usage:" "Output did not contain Usage:"
@@ -208,7 +208,7 @@ set +e
 output_h=$(bash "$DOWNLOAD_SCRIPT" -h 2>&1)
 rc_h=$?
 set -e
-if [[ $rc_h -eq 0 ]] && echo "$output_h" | grep -q 'Usage:'; then
+if [[ $rc_h -eq 0 ]] && grep -q 'Usage:' <<<"$output_h"; then
     pass "'-h' works as alias for --help"
 else
     fail "'-h' works as alias for --help" "rc=$rc_h"

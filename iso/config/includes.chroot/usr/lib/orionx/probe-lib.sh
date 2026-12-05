@@ -31,10 +31,14 @@
 
 emit() { printf '%s\n' "$1"; }
 
-# The account live-config autologs in (live-config.username= on the kernel
+# The account LightDM logs in: the operator, uid 1000 (DEC-PHASE13-076),
+# whatever the first-boot wizard renamed it to. Before that account exists,
+# the name live-config will create (live-config.username= on the kernel
 # command line; the image's default otherwise).
 probe_user() {
-    local arg args=() cmdline="${ORIONX_PROBE_CMDLINE:-/proc/cmdline}"
+    local arg args=() cmdline="${ORIONX_PROBE_CMDLINE:-/proc/cmdline}" op
+    op="$(getent passwd 1000 2>/dev/null | cut -d: -f1)"
+    if [[ -n "$op" ]]; then printf '%s\n' "$op"; return 0; fi
     [[ -r "$cmdline" ]] && read -ra args < "$cmdline"
     for arg in ${args[@]+"${args[@]}"}; do
         case "$arg" in live-config.username=*) printf '%s\n' "${arg#*=}"; return 0 ;; esac

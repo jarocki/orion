@@ -176,7 +176,7 @@ not_contains "script does not use stale rc4 default in functional code" "$STALE_
 # We verify that VERSION is not statically assigned to v2.0.0-rc9 in functional code.
 # (v2.0.0-rc9 may still appear in comments or README strings — those are allowed.)
 STALE_RC9_DEFAULT="VERSION.*v2.0.0-rc""9"  # split to prevent self-match in this file
-if echo "$SCRIPT_CODE_NOCOMMENTS" | grep -qE "$STALE_RC9_DEFAULT"; then
+if grep -qE "$STALE_RC9_DEFAULT" <<<"$SCRIPT_CODE_NOCOMMENTS"; then
     fail "script does not assign VERSION to hardcoded v2.0.0-rc9 default in functional code (DEC-PHASE11-VERSION-DEFAULT-001)"
 else
     pass "script does not assign VERSION to hardcoded v2.0.0-rc9 default in functional code (DEC-PHASE11-VERSION-DEFAULT-001)"
@@ -665,14 +665,14 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# T24: scripts/control_center/orionx-control-center entry script exists (W9-2)
+# T24: scripts/cockpit_tabs/orionx-control-center entry script exists (W9-2)
 #
 # stage_application_content rsyncs scripts/ — the entry script must exist
 # in the source tree so it gets staged into the ISO automatically.
 # ---------------------------------------------------------------------------
 echo "[T24] the orionx-control-center launcher is gone (#192)"
-CC_ENTRY="$REPO_ROOT/scripts/control_center/orionx-control-center"
-run_test "scripts/control_center/orionx-control-center removed (#192)" "[[ ! -e '$CC_ENTRY' ]]"
+CC_ENTRY="$REPO_ROOT/scripts/cockpit_tabs/orionx-control-center"
+run_test "scripts/cockpit_tabs/orionx-control-center removed (#192)" "[[ ! -e '$CC_ENTRY' ]]"
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -868,7 +868,7 @@ fi
 # top-level function definition), strip comment lines, then scan for curl usage.
 NEBULA_FUNC_BODY="$(awk '/^stage_nebula_model\(\)/{found=1} found{print} /^\}$/ && found && NR>1{found=0}' "$BUILD_SCRIPT" \
     | grep -v '^\s*#')"
-if echo "$NEBULA_FUNC_BODY" | grep -qE '\bcurl\b'; then
+if grep -qE '\bcurl\b' <<<"$NEBULA_FUNC_BODY"; then
     fail "stage_nebula_model() uses wget not curl (curl not in build container)" \
          "curl found in non-comment lines of stage_nebula_model() — must be converted to wget (CI run 27248174302)"
 else
@@ -876,7 +876,7 @@ else
 fi
 
 # Assert: stage_nebula_model() DOES use wget
-if echo "$NEBULA_FUNC_BODY" | grep -qE '\bwget\b'; then
+if grep -qE '\bwget\b' <<<"$NEBULA_FUNC_BODY"; then
     pass "stage_nebula_model() uses wget as the model downloader"
 else
     fail "stage_nebula_model() uses wget as the model downloader" \
@@ -944,7 +944,7 @@ fi
 # that no rsync call in it is followed by '|| true'.
 APP_FUNC_BODY="$(awk '/^stage_application_content\(\)/{found=1} found{print} /^\}$/ && found && NR>1{found=0}' "$BUILD_SCRIPT" \
     | grep -v '^\s*#')"
-if echo "$APP_FUNC_BODY" | grep -qE 'rsync.*\|\| true'; then
+if grep -qE 'rsync.*\|\| true' <<<"$APP_FUNC_BODY"; then
     fail "T34.d: stage_application_content() rsync calls not masked with '|| true'" \
          "A masked rsync would swallow staging errors; set -euo pipefail must be able to propagate"
 else
@@ -985,7 +985,7 @@ if [[ -f "$QEMU_WORKFLOW" ]]; then
     ' "$QEMU_WORKFLOW")"
 
     # T35.a: set -o pipefail must be present in the Build ISO run block
-    if echo "$BUILD_STEP_REGION" | grep -q 'set -o pipefail'; then
+    if grep -q 'set -o pipefail' <<<"$BUILD_STEP_REGION"; then
         pass "T35.a: set -o pipefail present in 'Build ISO' step run block"
     else
         fail "T35.a: set -o pipefail present in 'Build ISO' step run block" \
@@ -1287,11 +1287,190 @@ else
          "regenerate them: they are GENERATED files (DEC-PHASE11-012), not hand-edited ones"
 fi
 
+# T36.p1: persistence boot modes (DEC-PHASE13-081). Asserted on the GENERATED
+# files, per entry, by reading each entry's own kernel line. Token matching is
+# word-exact: "persistence-encryption=luks" must not count as "persistence".
+_t36_has_tok() { [[ " $1 " == *" $2 "* ]]; }
+_t36_grub_line() {  # $1=file $2=menuentry title -> that entry's linux line
+    grep -A1 -F "menuentry \"$2\" {" "$1" | sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p'
+}
+_t36_iso_line() {   # $1=file $2=label -> that label's append line
+    awk -v l="label $2" '$0==l{f=1;next} f&&/^label /{f=0} f&&/^[[:space:]]*append /{sub(/^[[:space:]]*append /,"");print;exit}' "$1"
+}
+_t36_ok=1; _t36_why=""
+_G="$_t36_tmp/default/config/includes.binary/boot/grub/grub.cfg"
+_I="$_t36_tmp/default/config/includes.binary/isolinux/isolinux.cfg"
+for _pair in "Orion-X Live (persistence if set up)|live|default" \
+             "Orion-X Live (encrypted persistence)|live-encrypted|encrypted" \
+             "Orion-X Live (amnesic: no persistence)|live-amnesic|amnesic"; do
+    _title="${_pair%%|*}"; _rest="${_pair#*|}"; _label="${_rest%%|*}"; _kind="${_rest#*|}"
+    for _src in grub iso; do
+        if [[ "$_src" == grub ]]; then _l="$(_t36_grub_line "$_G" "$_title")"; else _l="$(_t36_iso_line "$_I" "$_label")"; fi
+        [[ -n "$_l" ]] || { _t36_ok=0; _t36_why="$_t36_why [$_src:$_kind missing]"; continue; }
+        for _must in boot=live console=ttyS0,115200n8 security=apparmor live-config.username=orionx-operator; do
+            _t36_has_tok "$_l" "$_must" || { _t36_ok=0; _t36_why="$_t36_why [$_src:$_kind lacks $_must]"; }
+        done
+        case "$_kind" in
+            default)   _t36_has_tok "$_l" persistence && ! _t36_has_tok "$_l" persistence-encryption=luks ;;
+            encrypted) _t36_has_tok "$_l" persistence && _t36_has_tok "$_l" persistence-encryption=luks ;;
+            amnesic)   ! _t36_has_tok "$_l" persistence && [[ "$_l" != *persistence* ]] ;;
+        esac || { _t36_ok=0; _t36_why="$_t36_why [$_src:$_kind wrong persistence tokens: $_l]"; }
+    done
+done
+# The default entry is still the first one (set default=0 / default live).
+_first="$(grep -m1 '^menuentry ' "$_G" || true)"
+[[ "$_first" == 'menuentry "Orion-X Live (persistence if set up)" {' ]] || { _t36_ok=0; _t36_why="$_t36_why [grub first entry: $_first]"; }
+grep -qx 'default live' "$_I" || { _t36_ok=0; _t36_why="$_t36_why [isolinux default is not 'live']"; }
+if [[ "$_t36_ok" -eq 1 ]]; then
+    pass "T36.p1: default keeps auto-persistence; encrypted adds persistence-encryption=luks; amnesic drops persistence (GRUB + isolinux, DEC-PHASE13-081)"
+else
+    fail "T36.p1: persistence boot modes wrong:$_t36_why" "see DEC-PHASE13-081 in generate_bootloader_configs()"
+fi
+
+# T36.p2: a --bootappend-live without `persistence` is refused, so an unrelated
+# edit cannot silently turn the default amnesic and the amnesic entry into a
+# duplicate of it.
+mkdir -p "$_t36_tmp/nopersist/auto"
+if ! (
+       mkdir -p "$_t36_tmp/nopersist/config/includes.chroot/usr/share/grub/themes/orionx"
+       grep -- '--bootappend-live' "$REPO_ROOT/iso/auto/config" | grep -v '^[[:space:]]*#' | head -1 \
+           | sed 's/ persistence / /' > "$_t36_tmp/nopersist/auto/config"
+       grep -q ' persistence ' "$_t36_tmp/nopersist/auto/config" && exit 0   # sed failed: make the test fail
+       bash -c 'set -uo pipefail; ISO_DIR="$1"; log() { :; }; . "$2"; generate_bootloader_configs' \
+           _ "$_t36_tmp/nopersist" "$_t36_tmp/fn.sh" >/dev/null 2>&1
+   ); then
+    pass "T36.p2: generator refuses a --bootappend-live without 'persistence' (owner decision encoded, DEC-PHASE13-081)"
+else
+    fail "T36.p2: generator accepted a cmdline without 'persistence'" "the amnesic entry would duplicate the default"
+fi
+
+# T36.p5 (DEC-PHASE13-122, #223): every kernel line that carries the
+# `persistence` token also carries persistence-storage=filesystem. Without it
+# live-boot defaults to "filesystem,file" and mounts every disk of the computer
+# read-write to look for a persistence FILE. Checked on the cmdline authority
+# (iso/auto/config) and on every generated GRUB and isolinux line (T36.b9 keeps
+# the committed copies equal to these). The amnesic entry carries neither.
+_t36_ps_bad=""; _t36_ps_n=0
+_t36_ps_auto="$(grep -- '--bootappend-live' "$REPO_ROOT/iso/auto/config" | grep -v '^[[:space:]]*#' | head -1 \
+    | sed -n 's/.*--bootappend-live[[:space:]]*"\([^"]*\)".*/\1/p')"
+while IFS='|' read -r _src _l; do
+    _t36_has_tok "$_l" persistence || continue
+    _t36_ps_n=$((_t36_ps_n + 1))
+    _t36_has_tok "$_l" persistence-storage=filesystem || _t36_ps_bad="$_t36_ps_bad [$_src: $_l]"
+done < <(printf 'auto/config|%s\n' "$_t36_ps_auto"
+         sed -n 's/^[[:space:]]*linux \/live\/vmlinuz /grub|/p' "$_G"
+         sed -n 's/^[[:space:]]*append /isolinux|/p' "$_I")
+_t36_ps_am_g="$(_t36_grub_line "$_G" "Orion-X Live (amnesic: no persistence)")"
+_t36_ps_am_i="$(_t36_iso_line "$_I" "live-amnesic")"
+for _l in "$_t36_ps_am_g" "$_t36_ps_am_i"; do
+    if [[ -z "$_l" ]] || _t36_has_tok "$_l" persistence || [[ "$_l" == *persistence-storage* ]]; then
+        _t36_ps_bad="$_t36_ps_bad [amnesic: ${_l:-missing}]"
+    fi
+done
+# 1 authority line + 4 GRUB + 4 isolinux persistence entries (default,
+# encrypted, no questions, failsafe).
+if [[ -z "$_t36_ps_bad" && "$_t36_ps_n" -eq 9 ]]; then
+    pass "T36.p5: all 9 persistence kernel lines (auto/config + 4 GRUB + 4 isolinux) carry persistence-storage=filesystem; amnesic carries neither (#223)"
+else
+    fail "T36.p5: persistence entry without persistence-storage=filesystem (#223)" "persistence lines=$_t36_ps_n$_t36_ps_bad"
+fi
+
+# T36.p6 (DEC-PHASE13-122): the generator refuses a --bootappend-live that
+# carries `persistence` but not persistence-storage=filesystem, so an edit to
+# the cmdline authority cannot quietly bring back the host-disk probe.
+mkdir -p "$_t36_tmp/nofsstorage/auto" "$_t36_tmp/nofsstorage/config/includes.chroot/usr/share/grub/themes/orionx"
+grep -- '--bootappend-live' "$REPO_ROOT/iso/auto/config" | grep -v '^[[:space:]]*#' | head -1 \
+    | sed 's/ persistence-storage=filesystem / /' > "$_t36_tmp/nofsstorage/auto/config"
+if grep -q 'persistence-storage=' "$_t36_tmp/nofsstorage/auto/config"; then
+    fail "T36.p6: could not build the test cmdline" "sed left persistence-storage= in place"
+elif ! bash -c 'set -uo pipefail; ISO_DIR="$1"; log() { :; }; . "$2"; generate_bootloader_configs' \
+        _ "$_t36_tmp/nofsstorage" "$_t36_tmp/fn.sh" >/dev/null 2>&1; then
+    pass "T36.p6: generator refuses 'persistence' without persistence-storage=filesystem (DEC-PHASE13-122)"
+else
+    fail "T36.p6: generator accepted 'persistence' without persistence-storage=filesystem" "the default entry would mount host disks read-write (#223)"
+fi
+
+# T36.p3 (DEC-PHASE13-104): a menu entry that asks for LUKS persistence is
+# only honest if the initramfs can open LUKS. live-boot needs cryptsetup,
+# askpass and dm-crypt INSIDE the initramfs, and only cryptsetup-initramfs's
+# hook puts them there; `cryptsetup` alone does not (QA: CI ISO 46328362422
+# booted the encrypted entry amnesic, "cryptsetup is unavailable").
+_t36_lists="$(cat "$REPO_ROOT"/iso/config/package-lists/*.list.chroot 2>/dev/null | sed 's/#.*//' | tr -s '[:blank:]' '\n')"
+if grep -q 'persistence-encryption=luks' "$_G" "$_I"; then
+    if printf '%s\n' "$_t36_lists" | grep -qx 'cryptsetup-initramfs' && printf '%s\n' "$_t36_lists" | grep -qx 'plymouth'; then
+        pass "T36.p3: the encrypted-persistence entry is backed by cryptsetup-initramfs (and plymouth, which carries the prompt) in the package lists"
+    else
+        fail "T36.p3: encrypted-persistence entry without cryptsetup-initramfs/plymouth in the package lists" \
+             "live-boot strips persistence-encryption=luks when the initramfs has no cryptsetup (DEC-PHASE13-104)"
+    fi
+else
+    fail "T36.p3: generated menus lost the encrypted-persistence entry" "see DEC-PHASE13-081"
+fi
+
+# T36.p4 (DEC-PHASE13-104): the Plymouth theme draws the passphrase prompt
+# with functions plymouth's script API actually has. Text.new/Image.new/
+# .Rectangle/.SetColor/.SetAlignment do not exist (plymouth 24); calling them
+# returns NULL and the prompt was never drawn on a graphical splash.
+_t36_ply="$REPO_ROOT/iso/config/includes.chroot/usr/share/plymouth/themes/orionx-phoenix/orionx-phoenix.script"
+_t36_ply_code="$(grep -v '^[[:space:]]*#' "$_t36_ply" 2>/dev/null || true)"
+_t36_bad="$(printf '%s\n' "$_t36_ply_code" | grep -nE 'Text\.new|Image\.new|\.Rectangle\(|\.SetColor\(|\.SetAlignment\(' || true)"
+if [[ -z "$_t36_bad" ]] \
+   && printf '%s\n' "$_t36_ply_code" | grep -q 'Plymouth.SetDisplayPasswordFunction(display_password_callback)' \
+   && printf '%s\n' "$_t36_ply_code" | sed -n '/^fun display_password_callback/,/^}/p' | grep -q 'Image.Text(prompt' \
+   && printf '%s\n' "$_t36_ply_code" | sed -n '/^fun show_centered/,/^}/p' | grep -q 'SetOpacity(1)'; then
+    pass "T36.p4: Plymouth passphrase prompt uses Image.Text and is made visible (no non-existent API calls)"
+else
+    fail "T36.p4: Plymouth theme prompt would not draw" "bad calls: ${_t36_bad:-none}; check display_password_callback/show_centered"
+fi
+
+# T36.f1 (DEC-PHASE13-106): failsafe carries nosplash and NOT splash.
+_t36_fs_g="$(_t36_grub_line "$_G" "Orion-X Live (failsafe)")"
+_t36_fs_i="$(_t36_iso_line "$_I" "live-failsafe")"
+if [[ -n "$_t36_fs_g" && -n "$_t36_fs_i" ]] && _t36_has_tok "$_t36_fs_g" nosplash && _t36_has_tok "$_t36_fs_i" nosplash \
+   && ! _t36_has_tok "$_t36_fs_g" splash && ! _t36_has_tok "$_t36_fs_i" splash; then
+    pass "T36.f1: failsafe entry has nosplash and no splash token (GRUB + isolinux)"
+else
+    fail "T36.f1: failsafe splash tokens" "grub: $_t36_fs_g | isolinux: $_t36_fs_i"
+fi
+# ...and every other entry keeps its splash (only the failsafe drops it).
+_t36_sp_ok=1
+for _t in "Orion-X Live (persistence if set up)" "Orion-X Live (encrypted persistence)" "Orion-X Live (amnesic: no persistence)" "Orion-X Live (no questions)"; do
+    _t36_has_tok "$(_t36_grub_line "$_G" "$_t")" splash || _t36_sp_ok=0
+done
+[[ "$_t36_sp_ok" -eq 1 ]] && pass "T36.f2: the four non-failsafe entries keep splash" || fail "T36.f2: a non-failsafe entry lost splash"
+
+# T36.e1 (DEC-PHASE13-106): no entry stops power-off at live-tools' "remove the
+# live-medium and press ENTER" prompt: every kernel line carries noeject.
+_t36_ej_bad=""
+while IFS= read -r _l; do _t36_has_tok "$_l" noeject || _t36_ej_bad="$_t36_ej_bad [grub: $_l]"; done \
+    < <(sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p' "$_G")
+while IFS= read -r _l; do _t36_has_tok "$_l" noeject || _t36_ej_bad="$_t36_ej_bad [isolinux: $_l]"; done \
+    < <(sed -n 's/^[[:space:]]*append //p' "$_I")
+_t36_ej_n="$(grep -cE '^[[:space:]]*(linux /live/vmlinuz|append) ' "$_G" "$_I" | awk -F: '{s+=$2} END {print s}')"
+if [[ -z "$_t36_ej_bad" && "$_t36_ej_n" -eq 10 ]]; then
+    pass "T36.e1: all 10 generated kernel lines (5 GRUB + 5 isolinux) carry noeject"
+else
+    fail "T36.e1: noeject missing" "lines=$_t36_ej_n$_t36_ej_bad"
+fi
+
+# T36.h1 (DEC-PHASE13-106): UEFI menu text contrast, measured from the
+# generated grub.cfg and the background.png GRUB stretches behind it.
+if _t36_ct="$(python3 "$REPO_ROOT/tests/unit/lib/check_grub_menu_contrast.py" "$_G" \
+        "$REPO_ROOT/iso/config/includes.chroot/usr/share/grub/themes/orionx/background.png" 7.0 2>&1)"; then
+    pass "T36.h1: GRUB highlight and entries over the art reach 7:1 ($(printf '%s' "$_t36_ct" | grep -oE '[0-9.]+:1' | tr '\n' ' '))"
+else
+    fail "T36.h1: GRUB menu contrast below 7:1" "$_t36_ct"
+fi
+cmp -s "$REPO_ROOT/iso/config/includes.chroot/usr/share/grub/themes/orionx/background.png" \
+       "$REPO_ROOT/iso/config/includes.binary/boot/grub/themes/orionx/background.png" \
+    && pass "T36.h2: the committed includes.binary background.png is the includes.chroot source" \
+    || fail "T36.h2: the two GRUB background.png copies differ" "the generator copies includes.chroot -> includes.binary; commit both"
+
 rm -rf "$_t36_tmp"
 unset _t36_fail
 
 # T36.c: the readable GRUB menu still offers both entries + a visible timeout.
-if grep -qF 'menuentry "Orion-X Live"' "$BUILD_SCRIPT" && \
+if grep -qF 'menuentry "Orion-X Live (persistence if set up)"' "$BUILD_SCRIPT" && \
    grep -qF 'menuentry "Orion-X Live (failsafe)"' "$BUILD_SCRIPT" && \
    grep -qF "set timeout=5" "$BUILD_SCRIPT"; then
     pass "T36.c: GRUB menu has Live + failsafe entries and a 5s timeout (readable menu)"

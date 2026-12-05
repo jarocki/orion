@@ -25,6 +25,17 @@
   Detection is a producer, not a Cockpit feature: it emits onto the existing
   bus, so the event stream, the threat-pressure gauge and the audible R.A.I.N.
   cue all respond without a second detection path in the UI.
+
+@decision DEC-PHASE13-107
+  (full block in /etc/nftables.conf) The drop log is no longer "every
+  packet": each source may log 25 drops/s (burst 50), all sources together
+  100/s (burst 200), at level debug. Up to 25 probes/s per source this
+  detector sees exactly what it saw before. A faster scanner is seen as a
+  25/s sample of its ports: the 50-packet burst alone crosses both
+  PORTS_WARNING and PORTS_CRITICAL, so the alerts still fire, and the
+  sampled rate stays above tool_fingerprint.NMAP_RATE_BAND, so a clipped
+  fast scan is not misread as nmap pacing itself. tests/unit/test_scanwatch.sh
+  holds the nftables number above that band.
 """
 from __future__ import annotations
 
@@ -212,7 +223,7 @@ def build_detail(alert: dict) -> dict:
         "ports_seen": alert.get("ports_seen", []),
         "detector": "orionx-scanwatch",
         "evidence": "nftables drop log",
-        "triggering_rule": 'log prefix "[ORIONX-DROP] " drop  (inet orionx_firewall/input)',
+        "triggering_rule": 'log prefix "[ORIONX-DROP] " level debug, rate-limited per source, then drop  (inet orionx_firewall/input)',
         "scan_kind": alert.get("label") or "port scan",
     }
     return tool_fingerprint.attribute(detail, ports_order=alert.get("ports_order"))

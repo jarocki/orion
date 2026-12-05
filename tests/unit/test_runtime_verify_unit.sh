@@ -322,7 +322,7 @@ else
 fi
 
 # Must NOT use SSH, QEMU monitor, or guest-agent (per DEC-PHASE7-035)
-if echo "${INTEGRATION_CONTENT}" | grep -qE '\bssh\b|\bqemu-monitor\b|\bqemu-guest-agent\b'; then
+if grep -qE '\bssh\b|\bqemu-monitor\b|\bqemu-guest-agent\b' <<<"${INTEGRATION_CONTENT}"; then
     fail "integration test must NOT use SSH/monitor/guest-agent" \
          "Found forbidden channel reference (DEC-PHASE7-035)"
 else

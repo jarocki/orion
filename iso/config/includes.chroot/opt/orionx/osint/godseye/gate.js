@@ -241,7 +241,7 @@ function renderFooter() {
   var f = document.getElementById("footer");
   clear(f);
   f.appendChild(el("p", null,
-    "DEC-PHASE12-045 · Orion-X Phoenix Edition. GODSEYE by Vrushank " +
+    "Orion-X Phoenix Edition. GODSEYE by Vrushank " +
     "Patel (VrushankPatel/godseye), Apache-2.0, vendored as a pre-built " +
     "static bundle — /opt/orionx/osint/godseye/PROVENANCE.txt. CesiumJS " +
     "Apache-2.0. Orion-X adds the preflight, the in-app overlay, the " +

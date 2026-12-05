@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PASS=0; FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; echo "        $2"; FAIL=$((FAIL+1)); }
-CC="$ROOT/scripts/control_center"; CK="$ROOT/scripts/cockpit/orionx-cockpit"
+CC="$ROOT/scripts/cockpit_tabs"; CK="$ROOT/scripts/cockpit/orionx-cockpit"
 
 echo "[tab authority]"
 grep -q '^SECTIONS = \[' "$CC/app.py" && pass "app.SECTIONS is the one tab list" || fail "SECTIONS" "missing"
@@ -15,14 +15,14 @@ grep -q 'class OrionXControlCenter' "$CC/app.py" && fail "no second window class
 [[ ! -e "$CC/moved.py" && ! -e "$CC/orionx-control-center" ]] && ! grep -q '^def run_app' "$CC/app.py" \
   && pass "no launcher: orionx-control-center, moved.py and run_app are gone (#192)" || fail "launcher" "a #192 removal came back"
 grep -q '"tools", "Orion Tools"' "$CC/app.py" && pass "IR Tools is Orion Tools" || fail "rename" "label not Orion Tools"
-grep -q 'from control_center import app as CC' "$CK" && grep -q 'CC.append_sections(self.nb)' "$CK" && pass "the Cockpit builds its tabs from app.SECTIONS" || fail "cockpit tabs" "not wired"
-grep -q 'CCUX.set_notifier(self.toast_bar.notify)' "$CK" && pass "sections toast through the Cockpit's toast bar" || fail "toast" "not wired"
+grep -q 'from cockpit_tabs import app as CC' "$CK" && grep -q 'CC.append_sections(self.nb)' "$CK" && pass "the Cockpit builds its tabs from app.SECTIONS" || fail "cockpit tabs" "not wired"
+grep -q 'CCUX.set_notifier(self.toast_bar.notify, resolve=self.toast_bar.resolve)' "$CK" && pass "sections toast through the Cockpit's toast bar" || fail "toast" "not wired"
 grep -q 'if not on_live:' "$CK" && pass "LIVE keys do not fire on GTK tabs (behaviour: test_cockpit_gtk.sh)" || fail "key routing" "missing"
 grep -q 'choices=CC.TAB_KEYS' "$CK" && pass "--tab accepts exactly the authority's keys" || fail "--tab" "missing"
 HOOK="$ROOT/iso/config/hooks/live/0700-orionx-setup.hook.chroot"
 ! grep -q 'orionx-control-center.desktop << ' "$HOOK" && pass "no Control Center menu entry (#192)" || fail "desktop" "the hook writes orionx-control-center.desktop again"
 [[ -f "$ROOT/iso/config/includes.chroot/usr/share/applications/orionx-control-center.desktop" ]] && fail "one writer for orionx-control-center.desktop" "a static copy exists beside the hook's heredoc — it overwrote the edit in rc7" || pass "one writer for orionx-control-center.desktop (the 0700 hook; no static copy)"
-grep -q 'from control_center import settings_drawer as SD' "$CK" && grep -q 'SD.build_drawer()' "$CK" && grep -q '"--settings"' "$CK" \
+grep -q 'from cockpit_tabs import settings_drawer as SD' "$CK" && grep -q 'SD.build_drawer()' "$CK" && grep -q '"--settings"' "$CK" \
   && pass "the Cockpit carries the settings drawer on every tab, with --settings (behaviour: test_cockpit_gtk.sh)" || fail "settings drawer" "not wired"
 python3 -c 'import ast,sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' "$CC/app.py" "$CC/settings_drawer.py" "$CK" "$CC/sections/"*.py "$CC/helpers/"*.py "$CC/widgets/"*.py 2>/dev/null && pass "everything parses (ast; no bytecode written)" || fail "compile" "syntax error"
 
@@ -83,7 +83,7 @@ ck(C.parse_joined_rooms("!abc:x\n  @a:x\n!def:x\n") == ["!abc:x", "!def:x"], "jo
 ck(C.parse_joined_members("!abc:x room\n  @a:x\n  @b:x\n!def:x\n") == {"!abc:x": ["@a:x","@b:x"], "!def:x": []}, "joined members per room")
 ck(C.desktop_exec("[Desktop Entry]\nExec=xfce4-terminal --hold -e \"matrix-commander --listen tail\" %u\n") == ["xfce4-terminal","--hold","-e","matrix-commander --listen tail"], "desktop Exec parsed, field codes dropped")
 cs = C.client_states(lambda p: p == "/usr/bin/element-desktop", lambda n: n == "matrix-commander")
-ck([c["installed"] for c in cs] == [True, True] and cs[1]["installer"] == "sudo orionx-optional install element" and len(cs) == 2, "client detection + installer (no gomuks, DEC-PHASE13-003)")
+ck([c["installed"] for c in cs] == [True, True] and cs[1]["installer"] == "sudo orionx-optional install element" and len(cs) == 2, "client detection + installer (no gomuks, DEC-PHASE13-124)")
 local = [{"id":"a","name":"A","kind":"command","command":"orionx-a --x","runtime_path":"/opt/a"}, {"id":"cyberchef","name":"CC","kind":"page","runtime_path":"/opt/cc"}, {"id":"gone","runtime_path":"/opt/gone"}]
 od = T.on_deck(local, lambda p: p in ("/opt/a","/opt/cc"))
 ck([i["id"] for i in od] == ["a","cyberchef"], "on_deck keeps only entries whose runtime_path exists")
@@ -102,7 +102,7 @@ echo "[Orion Tools: pkg entries, action labels, guided-action argv (DEC-PHASE12-
 if python3 - "$ROOT" <<'PY'
 import sys, json, tempfile, pathlib, subprocess
 root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root/"scripts"))
-from control_center.helpers import tools_data as T
+from cockpit_tabs.helpers import tools_data as T
 def ck(c, m):
     print(("  ok   " if c else "  FAIL ") + m)
     if not c: raise SystemExit(1)
@@ -143,7 +143,7 @@ echo "[mesh: one snapshot verdict on every surface (DEC-PHASE12-067)]"
 if PYTHONDONTWRITEBYTECODE=1 python3 - "$ROOT" <<'PY'
 import sys, json, tempfile, pathlib, importlib.util
 root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root/"scripts"))
-from control_center.helpers import mesh_data as M
+from cockpit_tabs.helpers import mesh_data as M
 def ck(c, m):
     print(("  ok   " if c else "  FAIL ") + m)
     if not c: raise SystemExit(1)
@@ -168,12 +168,15 @@ ck(ns["state"] == "no-snapshot" and ns["short"] == "— (no snapshot)" and "wg0 
 bad = td/"bad.json"; bad.write_text(json.dumps({"ts": now, "active": True, "peers": [{"handshake": "x", "rx": "y"}, "junk", None]}))
 b = M.load_snapshot(bad, now=now)
 ck(b is not None and len(b["peers"]) == 1 and b["peers"][0]["handshake_age"] is None, "malformed peers neither raise nor count (P3-4)")
-spec = importlib.util.spec_from_file_location("mesh_status", root/"scripts/control_center/widgets/mesh-status.py")
+spec = importlib.util.spec_from_file_location("mesh_status", root/"scripts/cockpit_tabs/widgets/mesh-status.py")
 w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
 out = w.render(snap(5), now=now)
 ck(out.startswith("<txt>◆ 1 peer</txt>") and "<tool>Mesh: active" in out, f"panel widget renders the snapshot: {out.splitlines()[0]}")
 ck(w.render(snap(95), now=now).startswith("<txt>◆ stale (95 s)</txt>"), "panel widget says stale past 30 s")
-ck(w.render(td/"none.json", now=now).startswith("<txt>— (no snapshot)</txt>"), "panel widget: no snapshot")
+_ns = "<txt>— (no snapshot)</txt>" if M.sysfs_bytes() is not None else "<txt>— (not joined)</txt>"
+ck(w.render(td/"none.json", now=now).startswith(_ns), f"panel widget: no snapshot ({_ns}: not joined when this host has no wg0, QA D11)")
+nj = M.mesh_summary(None, now, wg_up=False)
+ck(nj["short"] == "— (not joined)" and "timer" not in nj["text"], f"no snapshot and no wg0 is not joined, not a fault (QA D11): {nj['text']}")
 PY
 then pass "mesh verdict: tab, Awareness, LIVE LED and panel widget share mesh_summary"; else fail "mesh verdict" "see output above"; fi
 for f in "$CC/sections/awareness.py" "$CK" "$CC/sections/mesh.py"; do grep -q "mesh_summary(" "$f" || fail "mesh verdict wired" "$f does not use mesh_summary"; done
@@ -182,7 +185,7 @@ echo "[no sudo from the GUI except inside an operator-visible terminal]"
 if PYTHONDONTWRITEBYTECODE=1 python3 - "$ROOT" <<'PY'
 import ast, sys, pathlib
 root = pathlib.Path(sys.argv[1])
-files = sorted((root/"scripts/control_center").rglob("*.py")) + [root/"scripts/cockpit/orionx-cockpit", root/"scripts/cockpit/cockpit_lib.py"]
+files = sorted((root/"scripts/cockpit_tabs").rglob("*.py")) + [root/"scripts/cockpit/orionx-cockpit", root/"scripts/cockpit/cockpit_lib.py"]
 bad = []
 for f in files:
     tree = ast.parse(f.read_text(), str(f))
@@ -207,7 +210,7 @@ grep -q 'M.read_history()' "$CC/sections/mesh.py" && pass "Mesh tab reads bus hi
 grep -q 'C.client_states(' "$CC/sections/comms.py" && grep -q 'Gtk.Button(label="Install")' "$CC/sections/comms.py" && pass "Comms offers Install for absent clients" || fail "comms install" "missing"
 grep -q '"Next hop", _next_hop' "$CC/sections/awareness.py" && grep -q '"DNS", _dns' "$CC/sections/awareness.py" && grep -qF 'rows["Firewall address"] = _firewall_addr' "$CC/sections/awareness.py" && pass "Awareness rows: firewall address, next hop, DNS" || fail "awareness rows" "missing"
 grep -q 'Spark("packets/s"' "$CC/sections/awareness.py" && pass "Awareness sparklines (packets/cpu/mem/disk)" || fail "sparklines" "missing"
-grep -q 'T.on_deck(local, os.path.exists)' "$CC/sections/ir.py" && pass "Orion Tools is dynamic: the Workbench catalogue at runtime" || fail "tools dynamic" "missing"
+grep -q 'deck_groups(local, os.path.exists)' "$CC/sections/ir.py" && pass "Orion Tools is dynamic: the Workbench catalogue at runtime, checked against the deck (DEC-PHASE13-074)" || fail "tools dynamic" "missing"
 ! grep -q 'optional_state\|install_argv' "$CC/sections/ir.py" && pass "Orion Tools has no installer copy; the Workbench's Optional section is the one (#95)" || fail "installers" "Orion Tools still carries installers"
 for d in 053 054 055 056 057; do grep -rq "DEC-PHASE12-$d" "$CC" && pass "DEC-PHASE12-$d annotated" || fail "DEC-PHASE12-$d" "not annotated"; done
 echo "==========================================="; echo "Results: $PASS passed, $FAIL failed"; echo "==========================================="

@@ -59,12 +59,12 @@ run_test_fail() {
 }
 contains() {
     local name="$1" needle="$2" hay="$3"
-    if echo "$hay" | grep -qF "$needle"; then pass "$name"
+    if grep -qF "$needle" <<<"$hay"; then pass "$name"
     else fail "$name" "expected '$needle' in output; got: $hay"; fi
 }
 not_contains() {
     local name="$1" needle="$2" hay="$3"
-    if ! echo "$hay" | grep -qF "$needle"; then pass "$name"
+    if ! grep -qF "$needle" <<<"$hay"; then pass "$name"
     else fail "$name" "expected '$needle' NOT in output; got: $hay"; fi
 }
 
@@ -142,9 +142,9 @@ echo ""
 echo "[T5] ruff check --select E4,E7,E9,F scripts/nebula/ (DEC-PHASE9-020)"
 if command -v ruff >/dev/null 2>&1; then
     RUFF_OUT="$(ruff check --select E4,E7,E9,F "$NEBULA_DIR" 2>&1 || true)"
-    if echo "$RUFF_OUT" | grep -qE '^Found [0-9]+ error'; then
+    if grep -qE '^Found [0-9]+ error' <<<"$RUFF_OUT"; then
         fail "ruff check --select E4,E7,E9,F scripts/nebula/ exits 0" "$RUFF_OUT"
-    elif echo "$RUFF_OUT" | grep -qE 'error|Error' && ! echo "$RUFF_OUT" | grep -qE 'All checks passed|no errors'; then
+    elif grep -qE 'error|Error' <<<"$RUFF_OUT" && ! grep -qE 'All checks passed|no errors' <<<"$RUFF_OUT"; then
         # ruff may print "Found 0 errors" on clean; or print nothing on clean
         if ruff check --select E4,E7,E9,F "$NEBULA_DIR" >/dev/null 2>&1; then
             pass "ruff check --select E4,E7,E9,F scripts/nebula/ exits 0"
@@ -166,7 +166,7 @@ echo "[T6] nebula --version runs without ollama dependency"
 if [[ -f "$NEBULA_BIN" ]]; then
     # Set PYTHONPATH so the package is importable from the scripts/ tree
     VERSION_OUT="$(PYTHONPATH="$REPO_ROOT/scripts" python3 "$NEBULA_BIN" --version 2>&1)"
-    if echo "$VERSION_OUT" | grep -qiE 'nebula'; then
+    if grep -qiE 'nebula' <<<"$VERSION_OUT"; then
         pass "nebula --version prints version info"
     else
         fail "nebula --version prints version info" "Got: $VERSION_OUT"
@@ -208,7 +208,7 @@ if [[ -f "$INTEGRITY_PY" ]]; then
     else
         # The args may be on different lines — check the whole function signature block
         SIG="$(grep -A3 "def verify_manifest" "$INTEGRITY_PY" | tr '\n' ' ')"
-        if echo "$SIG" | grep -qE "models_dir" && echo "$SIG" | grep -qE "manifest_path"; then
+        if grep -qE "models_dir" <<<"$SIG" && grep -qE "manifest_path" <<<"$SIG"; then
             pass "verify_manifest() accepts models_dir and manifest_path"
         else
             fail "verify_manifest() signature" "Expected models_dir + manifest_path params"

@@ -3,7 +3,7 @@ Nebula AI — Runtime Status Reporter.
 
 Produces a JSON status snapshot consumed by:
   - ``nebula status`` CLI subcommand
-  - scripts/control_center/sections/nebula.py (live status row in the UI)
+  - scripts/cockpit_tabs/sections/nebula.py (live status row in the UI)
 
 Output format (JSON to stdout)::
 
@@ -27,7 +27,7 @@ Exit codes:
 @decision DEC-PHASE10-005
 @title status.py: single authority for machine-readable Nebula runtime status
 @status accepted
-@rationale The Control Center (scripts/control_center/sections/nebula.py) must
+@rationale The Control Center (scripts/cockpit_tabs/sections/nebula.py) must
   not contain duplicated status logic.  All runtime introspection lives here;
   the Control Center calls ``nebula status --json`` (or imports this module) and
   renders whatever it receives.  References: DEC-PHASE10-005, DEC-PHASE10-009.
