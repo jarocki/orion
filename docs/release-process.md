@@ -587,6 +587,11 @@ Never publish a bare `.part-*` set without `SHA256SUMS`, its `.asc` and
   **2026-11-19 (v3.1.6):** 48 parts of 64 MiB plus 5 files went up in 30 min
   (03:14–03:43Z), median 28 s and slowest 39 s per upload; none needed a second
   try. Staging first died on a gpg passphrase timeout (#193) and was redone.
+  **2026-12-05 (v3.2.0):** 48 parts of 64 MiB plus 5 files went up in 28 min
+  (05:08–05:36Z), median 26 s and slowest 36 s per upload; none needed a second
+  try. Staging first died on a gpg passphrase timeout: the run was executing the
+  v3.1.6 `owner-release.sh`, which its own ff-main step replaced on disk, so the
+  up-front passphrase prompt (#193) never ran. Redone from a copy of the new script.
 - **Failed uploads leave a hidden `starter` asset** that blocks every retry of
   the same file name with `400 Bad Request` / `500 Error saving asset`. It is
   NOT shown by `gh release view`; list and delete it with the REST API:
