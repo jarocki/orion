@@ -4891,15 +4891,18 @@ decision.
 
 Constraints that come with this plan:
 
-- **#226 is now Argus Panoptes; a render spike gates the code.** On
+- **#226 is now Argus Panoptes; its render spike passed on the deck.** On
   2026-12-05 the owner decided to vendor gods-eye-view (DEC-PHASE13-168 to
   174). On 2026-12-06 that route was run and it works, at a cost the owner
   rejected: more than 750 MB uncompressed, and a Node process at 259 to 291 MB.
   The owner then decided to build a lean globe of Orion-X's own inside the
-  existing Python server (DEC-PHASE13-175 to 183). Its first task is a render
-  spike on the deck hardware: MapLibre has not been run there. If the spike
-  fails, DEC-PHASE13-177 returns to the owner, early enough that a no-go
-  still leaves room in the release.
+  existing Python server (DEC-PHASE13-175 to 183). Its first task was a render
+  spike on the deck hardware. It ran on 2026-12-07 and passed
+  (DEC-PHASE13-184): the globe drew in firefox-esr under the strictest
+  Content-Security-Policy tried and held 60 frames a second, so Argus code
+  may start. The spike's map had no place names, streets or imagery, and the
+  owner found it hard to orient when zoomed in: map detail is the next
+  decision, and it is not made yet.
 - **The model swap is not deferred.** The owner's licence decision on #224
   (2026-11-30; its DEC block lands with the v3.2.0 release merge) replaces
   the bundled Qwen research-licence model in v3.5.0. #247 tracks it, separate from the
@@ -5036,6 +5039,7 @@ decision, edit the block, then regenerate; never edit a generated row.
 | DEC-PHASE13-181 | 2026-12-06 | [OSINT] The vendored GODSEYE retires in the change that ships Argus Panoptes, and that change does not merge until Argus has drawn on the deck hardware (#226) | Owner, Argus Panoptes /decide (source tmp/decide-argus/decisions.json, confirmed 2026-12-06T16:02:08Z). One globe and one host inventory. The change removes the VrushankPatel/godseye tree (DEC-PHASE12-045; 27,019,492 bytes in 410 files), its relays and its tests. This keeps the same-change rule of DEC-PHASE13-125. Accepted cost: every GODSEYE layer outside DEC-PHASE13-176 disappears in that release (satellites, airports, ports and maritime, conflicts, military sites, weather, air quality, space weather, volcanoes, buoys, cameras), the release notes list them, and there is no fallback on the image; the way back is the previous release. |
 | DEC-PHASE13-182 | 2026-12-06 | [OSINT] Argus Panoptes is Orion-X's own code; only upstream's three search parsers are copied, with the MIT notice (#226) | Owner, Argus Panoptes /decide (source tmp/decide-argus/decisions.json, confirmed 2026-12-06T16:02:08Z). coordinateParser.js (180 lines), plusCode.js (90) and gridReference.js (279) have no framework imports, and coordinate, plus-code and grid-reference parsing is fiddly. Each copied file is listed in PROVENANCE with its upstream commit and re-checked if upstream changes it. bilawalsidhu/gods-eye-view is credited for the layer designs and the data-source research. |
 | DEC-PHASE13-183 | 2026-12-06 | [RELEASE] Argus Panoptes keeps #226's XL slot in v3.5.0; its first task is a render spike on the deck hardware (#226) | Owner, Argus Panoptes /decide (source tmp/decide-argus/decisions.json, confirmed 2026-12-06T16:02:08Z). DEC-PHASE13-141 put #226 in v3.5.0 at XL, 8 of the 50 points; that stands, and v3.5.0 is not re-planned today. Nobody has estimated this work: XL is assumed. The spike draws the globe in firefox-esr on the deck under the CSP it would ship with. If it fails, or the work will not fit XL, the question returns to the owner before more is built. |
+| DEC-PHASE13-184 | 2026-12-07 | [OSINT] The render spike passed on the deck: MapLibre GL JS 6.21.0 stays (DEC-PHASE13-177) and Argus Panoptes code may start (#226) | Owner, 2026-12-07, after driving the globe by hand on the deck ("the interaction feels amazing", fast and smooth) and agreeing that the render check in DEC-PHASE13-177 is met. Run spike-20261207T141325Z (results in tmp/spike-argus/out/, not in the repository): firefox-esr 153.8.0 on Debian 13, Intel i5-8250U, UHD Graphics 620, 8 GB, X11, WebGL2 with GPU acceleration. All six Content-Security-Policy variants loaded and drew with no violations, so the strictest is enough: `default-src 'none'` with scripts, styles, images, connections and workers from the page's own origin only (no `blob:`, no eval, no inline style). The eval call and blob URLs noted in DEC-PHASE13-177 were not needed for the layers the spike drew (GeoJSON fills, lines and circles). Six 5-second redraw stages (base map, 1,102 cables, 5,058 points, 300 aircraft moved every second, zoom, every layer with a forced sync) each held 60 fps, median 16.4 ms, no frame over 33 ms. Not verified: 60 fps is the screen's refresh rate, so the headroom is unknown; the window was 1280x859 on a 1920x1080 screen; the run did not record which Orion-X release the deck had booted; raster tiles, imagery and text labels were not drawn, so their speed and their CSP needs (other hosts in `img-src` and `connect-src`) are unknown. Firefox peaked at 637 MB resident with a throwaway profile. |
 
 ### Phase 12 onward (generated from the inline blocks)
 
