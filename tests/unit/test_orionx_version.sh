@@ -15,7 +15,9 @@
 #       before root checks, daemons or GTK imports;
 #   [3] each build field reaches the image through all four places (wrapper
 #       `docker run -e`, the inner export, the staged fragment, the 0700 heredoc);
-#   [4] nothing shipped parses the file except the two readers and its writer.
+#   [4] nothing shipped parses the file except the two readers and its writer;
+#   [5] every Orion-X window and first-party Workbench page shows the tag, hovers
+#       details() and copies it (DEC-PHASE13-210); the lists come from the source.
 # ---------------------------------------------------------------------------
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -141,6 +143,87 @@ hits="$(grep -rlE "\^ISO_VERSION=|s/\^ISO_VERSION=|startswith\(\"ISO_VERSION=\"\
         "$REPO_ROOT/scripts" "$REPO_ROOT/iso/config/includes.chroot" "$REPO_ROOT/iso/config/hooks" 2>/dev/null \
         | grep -v -E "/orionx_version\.(sh|py)$" | sed "s#^$REPO_ROOT/##" || true)"
 [[ -z "$hits" ]] && pass "no private parser of the version file" || fail "private parsers" "$(tr '\n' ' ' <<<"$hits")"
+
+echo "[5] every Orion-X window and Workbench page shows the release tag (DEC-PHASE13-210)"
+python3 -I - "$REPO_ROOT" > "$WORK/ui.out" 2>&1 <<'PY'
+import glob, os, re, sys
+root = sys.argv[1]
+# Vendored pages are not Orion-X's to edit; each entry must still exist, so a
+# stale exclusion cannot hide a new page.
+VENDORED = ("iso/config/includes.chroot/opt/orionx/osint/cyberchef/",
+            "iso/config/includes.chroot/opt/orionx/osint/godseye/app/",
+            "scripts/pivotglass/")
+for v in VENDORED:
+    print(("OK" if os.path.isdir(os.path.join(root, v)) else "PROBLEM") + " vendored exclusion exists: " + v)
+pages = []
+for base in ("scripts", "iso/config/includes.chroot"):
+    for p in glob.glob(os.path.join(root, base, "**", "*.html"), recursive=True):
+        rel = os.path.relpath(p, root)
+        if not rel.startswith(VENDORED):
+            pages.append(rel)
+for rel in sorted(pages):
+    html = open(os.path.join(root, rel), encoding="utf-8").read()
+    ok = '<script src="/version.js"></script>' in html
+    print(("OK" if ok else "PROBLEM") + " page loads /version.js: " + rel)
+# Top-level windows: every Gtk.Window / ApplicationWindow subclass in shipped code.
+wins = []
+for base in ("scripts", "iso/config/includes.chroot"):
+    for p in glob.glob(os.path.join(root, base, "**", "*"), recursive=True):
+        if not os.path.isfile(p) or "/pivotglass/" in p or "__pycache__" in p:
+            continue
+        try:
+            text = open(p, encoding="utf-8").read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for m in re.finditer(r"^class (\w+)\((?:Gtk\.)?(?:Application)?Window\)", text, re.M):
+            wins.append((os.path.relpath(p, root), m.group(1), text))
+for rel, cls, text in wins:
+    ok = all(s in text for s in ("orionx_version.tag()", "orionx_version.details()", "Gtk.Clipboard"))
+    print(("OK" if ok else "PROBLEM") + " window shows tag(), hovers details(), copies: %s (%s)" % (cls, rel))
+print("COUNT pages=%d windows=%d" % (len(pages), len(wins)))
+PY
+while IFS= read -r l; do
+    case "$l" in
+        OK\ *) pass "${l#OK }" ;;
+        PROBLEM\ *) fail "${l#PROBLEM }" "" ;;
+        COUNT\ *) c="${l#COUNT }"; [[ "$c" == "pages=4 windows=2" ]] && pass "found 4 pages and 2 windows ($c)" \
+                      || fail "UI inventory changed ($c)" "expected pages=4 windows=2; label the new one, then update this count" ;;
+        *) echo "    $l" ;;
+    esac
+done < "$WORK/ui.out"
+grep -q '^need "\$ROOT/version.js"' "$REPO_ROOT/iso/config/hooks/live/0710-osint-surface.hook.chroot" \
+    && pass "hook 0710 refuses to build without version.js" || fail "0710" "no need line for version.js"
+
+# The Workbench server answers /api/version.json with exactly the reader's tag and details.
+PORT=$(( 8800 + ($$ % 90) ))
+cp "$WORK/full" "$WORK/served"
+( ORIONX_VERSION_FILE="$WORK/served" ORIONX_PROC_ROUTE=/dev/null ORIONX_PROC_ROUTE6=/dev/null \
+  ORIONX_EVENT_LOG="$WORK/none.jsonl" ORIONX_POSTURE_STATUS="$WORK/none.json" \
+  python3 "$REPO_ROOT/scripts/osint/osint_server.py" --root "$REPO_ROOT/iso/config/includes.chroot/opt/orionx/osint" \
+          --port "$PORT" --no-browser > "$WORK/srv.log" 2>&1 ) &
+SRV=$!
+for _ in $(seq 1 40); do grep -q "serving" "$WORK/srv.log" 2>/dev/null && break; sleep 0.25; done
+URL="$(sed -n 's|.*at \(http://127.0.0.1:[0-9]*\)/.*|\1|p' "$WORK/srv.log" | head -1)"
+if [[ -n "$URL" ]] && ORIONX_VERSION_FILE="$WORK/served" python3 - "$URL" "$REPO_ROOT/scripts" <<'PY'
+import json, sys, urllib.request
+url, scripts = sys.argv[1:3]
+sys.path.insert(0, scripts)
+import orionx_version as OV
+got = json.load(urllib.request.urlopen(url + "/api/version.json", timeout=10))
+js = urllib.request.urlopen(url + "/version.js", timeout=10).read().decode()
+ok = got == {"tag": OV.tag(), "details": OV.details()} and got["tag"] == "v3.5.0" and "/api/version.json" in js
+print("    served:", got.get("tag"), "| details lines:", got.get("details", "").count("\n") + 1)
+sys.exit(0 if ok else 1)
+PY
+then pass "GET /api/version.json = {tag(), details()}, and /version.js is served"
+else fail "/api/version.json" "$(head -5 "$WORK/srv.log")"; fi
+kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null
+
+# The DJ deck under real GTK (the Cockpit's label is checked in test_cockpit_gtk.sh).
+dj="$(ORIONX_GTK_CHECK=version_label_gtk_checks.py bash "$REPO_ROOT/tests/unit/test_cockpit_gtk.sh" 2>&1)"; rc=$?
+if grep -q '^  SKIP' <<<"$dj"; then echo "  SKIP: DJ deck label not run under GTK (no python3-gi/xvfb and no headless image)"
+elif [[ $rc -eq 0 ]]; then pass "DJ deck label under GTK: $(grep -E '^Results' <<<"$dj")"
+else fail "DJ deck label under GTK" "$(grep -E 'FAIL|Results' <<<"$dj" | tr '\n' ' ')"; fi
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

@@ -61,6 +61,28 @@ def line(tool, data=None, file_path=None):
     return "%s %s (%s, built %s)" % (tool, tag(data), data.get("GIT_HEAD_SHA") or "unknown", built)
 
 
+# @decision DEC-PHASE13-210
+# @category UX
+# @date 2026-12-12
+# @title Every Orion-X window and Workbench page shows the release tag; its
+#   hover is orionx_version.details() and a click copies exactly that text (#242)
+# @status accepted
+# @rationale Claude, implementing #242's UI half (owner request 2026-12-04,
+#   DEC-PHASE13-133). The label is tag(), "unknown-build" off an Orion-X image,
+#   so the label never disappears. The hover and the copied text come from
+#   details(), the block --version --verbose prints, so a window, a page and a
+#   terminal cannot disagree. The Cockpit draws the tag beside ORION-X in the
+#   status strip, which every tab shares; the DJ deck puts it beside its title.
+#   The Workbench pages get it from GET /api/version.json on osint_server, which
+#   calls this module, and one shared script, /version.js, draws it beside each
+#   page's h1: the Workbench home, This network, the Attack Map and the
+#   GODSEYE preflight. Vendored pages (CyberChef, the GODSEYE globe bundle,
+#   pivotglass) are not Orion-X's to edit; the globe's label goes on Argus
+#   instead (DEC-PHASE13-209). The Cockpit puts the tag under ORION-X, not
+#   beside it, because qemu-test's dev-qemu-<run id> tag beside it pushed the
+#   address out of the 1280 px strip (DEC-PHASE13-096).
+#   tests/unit/test_orionx_version.sh lists the windows and first-party pages
+#   from the source, so a new one without the label fails.
 def details(data=None, file_path=None):
     """The block behind the UI hover and --version --verbose."""
     fp = file_path or path()
