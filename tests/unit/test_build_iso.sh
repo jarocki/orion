@@ -1583,7 +1583,7 @@ else
     (
         cd "$_t37_tmp" || exit 1
         VERSION="vT37" ORIONX_GIT_SHA="cafe1234" ORIONX_GIT_TITLE="$_t37_title" \
-        ORIONX_PHASE_11_SLICES="W-T37" ollama_tag="tag:t37" model_filename="t37.gguf" \
+        ORIONX_GIT_DESCRIBE="vT37-1-gcafe" ORIONX_BUILD_ORIGIN="ci run 37" ollama_tag="tag:t37" model_filename="t37.gguf" \
         stage_dir="$_t37_tmp" bash -c '
             set -euo pipefail
             stage_dir="$0"

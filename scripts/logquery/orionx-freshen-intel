@@ -51,6 +51,13 @@
 #   ORIONX_LOGQUERY_INTEL_DIR=… orionx-freshen-intel --no-root   # user cache
 #   orionx-freshen-intel --status          # what is cached, and how old
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+if [ "${1:-}" = "--version" ]; then
+    # shellcheck source=/dev/null
+    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../orionx_version.sh" || exit 1
+    orionx_version_main orionx-freshen-intel "${@:2}"; exit 0
+fi
+
 set -euo pipefail
 
 KEV_URL="https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"

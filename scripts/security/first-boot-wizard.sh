@@ -39,6 +39,13 @@
 #   auditable entry point — reducing misconfiguration risk and ensuring
 #   forensic readiness from first power-on.
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+if [ "${1:-}" = "--version" ]; then
+    # shellcheck source=/dev/null
+    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../orionx_version.sh" || exit 1
+    orionx_version_main orionx-wizard "${@:2}"; exit 0
+fi
+
 set -euo pipefail
 
 # ---------------------------------------------------------------------------

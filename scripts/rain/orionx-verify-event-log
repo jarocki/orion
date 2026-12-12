@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Verify RFC 5848 event records against an independently saved fingerprint."""
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+import sys as _sys
+if _sys.argv[1:2] == ["--version"]:
+    import os as _os
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.realpath(__file__)), ".."))
+    import orionx_version
+    _sys.exit(orionx_version.main("orionx-verify-event-log", _sys.argv[2:]))
+
 import argparse
 import sys
 from pathlib import Path

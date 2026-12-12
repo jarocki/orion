@@ -97,8 +97,10 @@ Example output:
 ### 2. `version-manifest`
 
 Verifies `/etc/orionx-version` KEY=VALUE manifest fields are populated:
-`ISO_VERSION`, `BUILD_TIMESTAMP`, `GIT_HEAD_SHA`, `GIT_HEAD_TITLE`,
-`PHASE_11_SLICES` — each present and non-empty. See the manifest section below.
+`ISO_VERSION`, `BUILD_TIMESTAMP` and `GIT_HEAD_SHA` are present and well formed.
+The detail keys `EDITION`, `GIT_DESCRIBE`, `BUILD_ORIGIN` and `NEBULA_MODEL_TAG`
+(DEC-PHASE13-208) are checked too; an image built before v3.5.0 lacks them, and
+that is reported as a SKIP. See the manifest section below.
 
 ### 3. `packages`
 
@@ -311,10 +313,18 @@ written at build time by the `0700-orionx-setup.hook.chroot` hook from the
 | Key | Example value | Description |
 |---|---|---|
 | `ISO_VERSION` | `v3.1.0` | Release identity — `ORIONX_VERSION` at build time, else `git describe` |
+| `EDITION` | `Phoenix Edition` | Edition name |
+| `GIT_DESCRIBE` | `v3.2.0-14-g4acf136` | `git describe --tags --always --dirty` of the commit built |
 | `BUILD_TIMESTAMP` | `2026-09-16T04:23:56Z` | ISO 8601 UTC build time |
+| `BUILD_ORIGIN` | `ci run 47045734307` | The CI run that built the image, or `local build` (never a host name) |
 | `GIT_HEAD_SHA` | `32247dd2734f` | Short SHA of the commit built |
 | `GIT_HEAD_TITLE` | `fix(trim): …` | First line of that commit's message |
-| `PHASE_11_SLICES` | `W11-1,W11-2,…` | Comma-separated list of slices baked in |
+| `NEBULA_MODEL_TAG` | `qwen2.5:3b-instruct-q4_K_M` | The Nebula model baked into the image |
+
+`PHASE_11_SLICES` was retired in v3.5.0 (DEC-PHASE13-208). The file is parsed,
+never sourced: values are unquoted free text. Read it through
+`/opt/orionx/scripts/orionx_version.sh` or `orionx_version.py`, which every
+`orionx-* --version` uses (#242).
 
 The v2.2.0-beta image carries `ISO_VERSION=v2.2.0-trixie-dev9` because it was
 built with a development label; the release runbook now asserts the baked value

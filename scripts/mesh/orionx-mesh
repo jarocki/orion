@@ -19,6 +19,13 @@
 #   in austere forensic environments where Python may not be available.
 #
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+if [ "${1:-}" = "--version" ]; then
+    # shellcheck source=/dev/null
+    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../orionx_version.sh" || exit 1
+    orionx_version_main orionx-mesh "${@:2}"; exit 0
+fi
+
 set -euo pipefail
 
 # --- Resolve script directory for reliable sourcing ---
@@ -88,8 +95,10 @@ CONFIG_FILE=""
 # --- Usage ---
 usage() {
     local _ver
-    # no /etc/orionx-version (tests, dev hosts): say so; never let set -e/pipefail kill help
-    _ver="$( { sed -n 's/^ISO_VERSION=//p' /etc/orionx-version 2>/dev/null || true; } | head -1)"
+    # Through the shared reader (DEC-PHASE13-208); no version file (tests, dev
+    # hosts) gives unknown-build. Never let set -e/pipefail kill help.
+    # shellcheck source=/dev/null
+    _ver="$( { . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../orionx_version.sh" && orionx_version_tag; } 2>/dev/null || true)"
     echo "Orion-X Mesh Networking Tool ${_ver:-unknown-build}"
     cat <<'EOF'
 

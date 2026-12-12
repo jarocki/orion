@@ -52,15 +52,14 @@ with open(md_path, encoding="utf-8") as fh:
 # DEC-PHASE12-130: the baked release identity fills every marked slot.
 OPEN, CLOSE = "<!--orionx:release-->", "<!--/orionx:release-->"
 SLOT = re.compile(re.escape(OPEN) + r"([^<]*)" + re.escape(CLOSE))
-release = ""
-try:
-    with open(version_path, encoding="utf-8") as fh:
-        for line in fh:
-            if line.startswith("ISO_VERSION="):
-                release = line.split("=", 1)[1].strip()
-                break
-except OSError as exc:
-    print(f"[render-user-guide] WARN: cannot read {version_path}: {exc} — keeping the guide's own release text")
+# The shared reader is the only parser of the version file (DEC-PHASE13-208).
+# ORIONX_SCRIPTS_DIR is for the unit test; in the chroot it is unset.
+import os
+sys.path.insert(0, os.environ.get("ORIONX_SCRIPTS_DIR", "/opt/orionx/scripts"))
+import orionx_version
+release = orionx_version.read(version_path).get("ISO_VERSION", "").strip()
+if not release:
+    print(f"[render-user-guide] WARN: no ISO_VERSION in {version_path} — keeping the guide's own release text")
 if release:
     text, n = SLOT.subn(OPEN + release + CLOSE, text)
     print(f"[render-user-guide] release {release} written into {n} slot(s)")

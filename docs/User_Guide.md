@@ -2175,6 +2175,7 @@ Quick reference for commonly used commands:
 # System Information
 uname -a                       # System and kernel information
 grep ISO_VERSION= /etc/orionx-version   # Orion-X release
+orionx-diag --version --verbose       # release, commit and build (any orionx-* command, v3.5.0 on)
 lsblk                          # List block devices
 df -h                          # Disk usage
 free -h                        # Memory usage

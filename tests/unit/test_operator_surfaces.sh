@@ -210,7 +210,7 @@ else
     fail "command list" "$CMDS missing — MOTD and orionx-help each carry their own hand-written copy"
 fi
 printf 'ISO_VERSION=v9.9.9-test\nGIT_HEAD_SHA=abc\n' > "$WORK/orionx-version"
-MOTD_OUT="$(ORIONX_VERSION_FILE="$WORK/orionx-version" ORIONX_COMMANDS_FILE="$CMDS" bash "$MOTD_SH" 2>&1)"
+MOTD_OUT="$(ORIONX_VERSION_LIB="$REPO_ROOT/scripts/orionx_version.sh" ORIONX_VERSION_FILE="$WORK/orionx-version" ORIONX_COMMANDS_FILE="$CMDS" bash "$MOTD_SH" 2>&1)"
 HELP_OUT="$(ORIONX_VERSION_FILE="$WORK/orionx-version" ORIONX_COMMANDS_FILE="$CMDS" bash -c ". '$HELP_SH'; orionx-help" 2>&1)"
 if grep -qx 'Orion-X Phoenix Edition v9.9.9-test' <<<"$MOTD_OUT"; then
     pass "MOTD prints the release from the version file, on its own line"
@@ -220,7 +220,7 @@ fi
 WIDE="$(printf '%s\n%s\n' "$MOTD_OUT" "$HELP_OUT" | python3 -c 'import sys; print(sum(len(l.rstrip("\n")) > 80 for l in sys.stdin))')"
 [[ "$WIDE" == 0 ]] && pass "MOTD and orionx-help fit an 80-column console" \
     || fail "80 columns" "$WIDE line(s) wider than 80 characters"
-NOVER_OUT="$(ORIONX_VERSION_FILE="$WORK/absent" ORIONX_COMMANDS_FILE="$CMDS" bash "$MOTD_SH" 2>&1)"
+NOVER_OUT="$(ORIONX_VERSION_LIB="$REPO_ROOT/scripts/orionx_version.sh" ORIONX_VERSION_FILE="$WORK/absent" ORIONX_COMMANDS_FILE="$CMDS" bash "$MOTD_SH" 2>&1)"
 if [[ "$NOVER_OUT" == *"unknown-build"* && "$NOVER_OUT" != *"v2.0.0"* ]]; then
     pass "MOTD without a version file says unknown-build, not a plausible old release"
 else
@@ -258,7 +258,7 @@ n_slots="$(grep -o '<!--orionx:release-->[^<]*<!--/orionx:release-->' "$GUIDE" |
 cp "$GUIDE" "$WORK/User_Guide.md"
 printf 'ISO_VERSION=v9.9.9-test\nGIT_HEAD_SHA=abc\n' > "$WORK/orionx-version"
 if ORIONX_GUIDE_MD="$WORK/User_Guide.md" ORIONX_GUIDE_HTML="$WORK/User_Guide.html" \
-   ORIONX_VERSION_FILE="$WORK/orionx-version" bash "$H0810" > "$WORK/0810.log" 2>&1; then
+   ORIONX_SCRIPTS_DIR="$REPO_ROOT/scripts" ORIONX_VERSION_FILE="$WORK/orionx-version" bash "$H0810" > "$WORK/0810.log" 2>&1; then
     pass "0810 renders against a scratch copy"
 else
     fail "0810 run" "$(tail -3 "$WORK/0810.log" | tr '\n' ' ')"

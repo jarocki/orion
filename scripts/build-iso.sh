@@ -383,7 +383,8 @@ if [[ "$(uname -s)" == "Darwin" ]] && [[ "$_IS_DRY_RUN_ARG" == "false" ]]; then
              -e ORIONX_SECURITY_MIRROR="${ORIONX_SECURITY_MIRROR:-}" \
              -e ORIONX_GIT_SHA="$(git -C "$REPO_ROOT_MACOS" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)" \
              -e ORIONX_GIT_TITLE="$(git -C "$REPO_ROOT_MACOS" log -1 --format=%s 2>/dev/null || echo unknown)" \
-             -e ORIONX_PHASE_11_SLICES="${ORIONX_PHASE_11_SLICES:-W11-1,W11-2,W11-2b,W11-2c,W11-2d,W11-2e,W11-2f,W11-3,W11-4,W11-5,W11-6,W11-7,W11-8,W11-9a,W11-9a2,W11-9b,W11-11,W11-12,W11-13}" \
+             -e ORIONX_GIT_DESCRIBE="$(git -C "$REPO_ROOT_MACOS" describe --tags --always --dirty 2>/dev/null || echo unknown)" \
+             -e ORIONX_BUILD_ORIGIN="${ORIONX_BUILD_ORIGIN:-local build}" \
              -e APT_OPTIONS="--yes -o Acquire::Retries=5${APT_VALID_UNTIL}" \
              -e APTITUDE_OPTIONS="--assume-yes -o Acquire::Retries=5${APT_VALID_UNTIL}" \
              debian:trixie-slim \
@@ -494,8 +495,7 @@ fi
 # KEY=VALUE manifest. The 0700 hook reads these from the chroot environment at
 # build time and writes them into /etc/orionx-version for orionx-diag + MOTD.
 # Fallback to 'unknown' when git is unavailable (e.g. CI Docker without .git).
-# PHASE_11_SLICES is hardcoded here — build-iso.sh is the authoritative seat
-# for the slice list (orionx-diag trusts the manifest, never hardcodes slices).
+# PHASE_11_SLICES was retired by DEC-PHASE13-208 (#242); see below.
 # ---------------------------------------------------------------------------
 # NOTE (DEC-PHASE11-020): respect an inherited value before deriving from git.
 # Under the macOS Docker wrap the inner copy of this script runs in a container
@@ -534,8 +534,39 @@ export ORIONX_GIT_SHA
 ORIONX_GIT_SHA="${ORIONX_GIT_SHA:-$(git -C "$_GIT_ID_ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)}"
 export ORIONX_GIT_TITLE
 ORIONX_GIT_TITLE="${ORIONX_GIT_TITLE:-$(git -C "$_GIT_ID_ROOT" log -1 --format=%s 2>/dev/null || echo unknown)}"
+export ORIONX_GIT_DESCRIBE
+ORIONX_GIT_DESCRIBE="${ORIONX_GIT_DESCRIBE:-$(git -C "$_GIT_ID_ROOT" describe --tags --always --dirty 2>/dev/null || echo unknown)}"
 unset _GIT_ID_ROOT
-export ORIONX_PHASE_11_SLICES="W11-1,W11-2,W11-2b,W11-2c,W11-2d,W11-2e,W11-2f,W11-3,W11-4,W11-5,W11-6,W11-7,W11-8,W11-9a,W11-9a2,W11-9b,W11-11,W11-12,W11-13"
+# @decision DEC-PHASE13-208
+# @category BUILD
+# @date 2026-12-11
+# @title /etc/orionx-version gains EDITION, GIT_DESCRIBE, BUILD_ORIGIN and
+#   NEBULA_MODEL_TAG, loses PHASE_11_SLICES, and is read only through
+#   scripts/orionx_version.sh and orionx_version.py; every orionx-* command
+#   answers --version from it (#242)
+# @status accepted
+# @rationale Claude, implementing #242 (DEC-PHASE13-133, owner, 2026-12-04).
+#   The issue asks for one authority behind every --version and every UI's
+#   version hover. The file stays the authority (DEC-PHASE11-015) and hook 0700
+#   its only writer. The two readers split each line on its first "=" and never
+#   source the file, because GIT_HEAD_TITLE is free text (the v3.2.0 file holds
+#   parentheses). The login banner, orionx-mesh, orionx-diag and hook 0810
+#   parsed the file themselves; they now use a reader. The 24 orionx-* commands
+#   on PATH answer `--version` with `orionx-<tool> <release> (<commit>, built
+#   <date>)` and `--version --verbose` with the details, before any root
+#   check, daemon start or GTK import. BUILD_ORIGIN is "ci run <id>" from the
+#   workflows or "local build", never a host name, which would put the
+#   builder's machine name in a public image. The ISO's SHA-256 is not a
+#   field: an image cannot contain its own hash, and the release's SHA256SUMS
+#   holds it. PHASE_11_SLICES had not changed since Phase 11, and only
+#   orionx-diag's own check read it. Each new field travels four places: the
+#   macOS wrapper's `docker run -e`, the export here, stage_build_env()'s
+#   fragment and the 0700 heredoc. tests/unit/test_orionx_version.sh takes the
+#   command list from the installers, runs every command through a symlink,
+#   holds the two readers to identical output, checks the four places and
+#   fails on any other parser of the file. The UI labels and hovers are the
+#   second half of #242.
+export ORIONX_BUILD_ORIGIN="${ORIONX_BUILD_ORIGIN:-local build}"
 
 # ---------------------------------------------------------------------------
 # Path setup
@@ -947,7 +978,8 @@ stage_build_env() {
 ORIONX_VERSION=$(_shq "${VERSION}")
 ORIONX_GIT_SHA=$(_shq "${ORIONX_GIT_SHA:-unknown}")
 ORIONX_GIT_TITLE=$(_shq "${ORIONX_GIT_TITLE:-unknown}")
-ORIONX_PHASE_11_SLICES=$(_shq "${ORIONX_PHASE_11_SLICES:-unknown}")
+ORIONX_GIT_DESCRIBE=$(_shq "${ORIONX_GIT_DESCRIBE:-unknown}")
+ORIONX_BUILD_ORIGIN=$(_shq "${ORIONX_BUILD_ORIGIN:-local build}")
 ORIONX_OLLAMA_MODEL_TAG=$(_shq "${ollama_tag}")
 ORIONX_MODEL_FILENAME=$(_shq "${model_filename}")
 BUILDENV
