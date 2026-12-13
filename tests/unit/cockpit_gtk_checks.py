@@ -18,6 +18,14 @@ os.environ["HOME"] = str(HOME)
 BIN = WORK / "bin"
 BIN.mkdir()
 os.environ["PATH"] = f"{BIN}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+# DEC-PHASE13-210 (#242): the longest tag a real image carries (qemu-test's
+# dev-qemu-<run id>), so the 1280 px header checks below hold for it too.
+(WORK / "orionx-version").write_text(
+    "ISO_VERSION=dev-qemu-48994454131\nEDITION=Phoenix Edition\nGIT_DESCRIBE=c541482\n"
+    "BUILD_TIMESTAMP=2026-12-12T09:10:11Z\nBUILD_ORIGIN=ci run 48994454131\n"
+    "GIT_HEAD_SHA=c541482aa1b2\nGIT_HEAD_TITLE=feat(#242): one version reader (a=b)\n"
+    "NEBULA_MODEL_TAG=qwen3.5:2b-instruct-q4_K_M\n", encoding="utf-8")
+os.environ["ORIONX_VERSION_FILE"] = str(WORK / "orionx-version")
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import gi  # noqa: E402
@@ -1045,6 +1053,23 @@ ck(any(_re.fullmatch(r"\d\d:\d\d:\d\d", x) for x in texts) and not any(_re.searc
 ck(_re.search(r"\d{4}", cw.header_tooltip("clock")) and "192.168.4.159" in cw.header_tooltip("who")
    and "IDS has no rules" in cw.header_tooltip("verdict"), "tooltips: date, every address, the whole verdict")
 ck(cw.header.get_has_tooltip(), "the header canvas answers hovers (has-tooltip)")
+# DEC-PHASE13-210 (#242): the release tag beside ORION-X; hover = details(),
+# a click copies exactly details().
+import orionx_version as OV  # noqa: E402
+from gi.repository import Gdk as _GdkV  # noqa: E402
+ck(OV.tag() == "dev-qemu-48994454131" and OV.tag() in texts, f"the header shows the release tag ({OV.tag()!r})")
+_vh = hits.get("version", (0, 0, 0, 0))
+_vt = [d for d in t if d[5] == OV.tag()]
+ck(_vh[2] > 0 and _vt and list(hits)[-1] == "version",
+   f"the tag is a hover/click target, checked after host · IP ({[round(v) for v in _vh]})")
+ck(cw.header_tooltip("version").startswith(OV.details() + "\n") and "Click to copy" in cw.header_tooltip("version")
+   and "ci run 48994454131" in OV.details(), "the tag's hover is orionx_version.details(), then how to copy it")
+cw._header_click(None, SimpleNamespace(x=_vh[0] + 12, y=_vh[1] + _vh[3] / 2))  # on ORION-X
+pump(0.3)
+_clip = Gtk.Clipboard.get(_GdkV.SELECTION_CLIPBOARD).wait_for_text()
+ck(_clip == OV.details(), f"a click on the tag copies exactly the details ({(_clip or '')[:40]!r}…)")
+ck("Release details copied (dev-qemu-48994454131)" in cw.toast_bar._label.get_text(),
+   f"and says so ({cw.toast_bar._label.get_text()!r})")
 n0 = len(TOASTS)
 vx_, vy_, vw_, vh_ = hits["verdict"]
 cw._header_click(None, SimpleNamespace(x=vx_ + vw_ / 2, y=vy_ + vh_ / 2))

@@ -52,6 +52,7 @@ sys.path.insert(0, str(_here.parent.parent / "awareness"))
 import deck_vitals as V  # noqa: E402  (DEC-PHASE12-049: one authority for hostname/IP/vitals)
 import network_picture as NP  # noqa: E402  (DEC-PHASE13-046: the NETWORK panel's host count and local/internet split, #93)
 sys.path.insert(0, str(_here.parent.parent))
+import orionx_version  # noqa: E402  (DEC-PHASE13-208/210: the release tag and its details)
 from cockpit_tabs import app as CC  # noqa: E402  (DEC-PHASE12-053: the tab authority)
 from cockpit_tabs import settings_drawer as SD  # noqa: E402  (#95: the environment controls)
 from cockpit_tabs.helpers import ux as CCUX  # noqa: E402
@@ -254,6 +255,9 @@ class Cockpit(Gtk.Window):
         self._live_lay: dict = {}      # panel rects as last drawn (#124 click targets)
         self._row_rects: list = []     # (y, h, row index) as last drawn, so keys and clicks agree
         self._hdr_hits: dict = {}      # header pill rects as last drawn (F11)
+        # DEC-PHASE13-210: the image does not change under a running Cockpit,
+        # so the tag is read once; the hover and the copy read the details fresh.
+        self.release_tag = orionx_version.tag()
         self.t0 = time.time()
         # #202 (DEC-PHASE13-064): direction, work in progress, and one verdict.
         self.trend_p = L.Trend()
@@ -714,7 +718,17 @@ class Cockpit(Gtk.Window):
         if hit == "tier":
             self.open_posture()
             return True
+        if hit == "version":
+            self.copy_release_details()
+            return True
         return False
+
+    def copy_release_details(self) -> str:
+        """DEC-PHASE13-210: a click on the tag copies orionx_version.details()."""
+        text = orionx_version.details()
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
+        self._say(f"Release details copied ({self.release_tag})", "info")
+        return text
 
     def _live_tooltip(self, _w, x, y, _kbd, tooltip) -> bool:
         """LIVE's hover text: the engine's id for a DEFENSIVE ACTIONS row (DEC-PHASE13-113)."""
@@ -770,6 +784,8 @@ class Cockpit(Gtk.Window):
             return "\n".join(lines)
         if hit == "clock":
             return time.strftime("%A %d %B %Y  %H:%M:%S %Z")
+        if hit == "version":
+            return orionx_version.details() + "\n\nClick to copy these details."
         return ""
 
     # ------------------------------------------------------------------ drawing
@@ -1013,7 +1029,11 @@ class Cockpit(Gtk.Window):
         cr.move_to(16, h + 0.5)
         cr.line_to(W - 16, h + 0.5)
         cr.stroke()
-        tw = self._text(cr, 22, 38, "ORION-X", 22, L.EMBER, bold=True, glow=1.0)
+        tw = self._text(cr, 22, 35, "ORION-X", 22, L.EMBER, bold=True, glow=1.0)
+        # DEC-PHASE13-210: the release tag under the brand, so a long CI tag
+        # (dev-qemu-<run id>) costs host · IP no width at 1280 px. ORION-X and
+        # the tag are one hover/click target (details; a click copies them).
+        tag_w = self._text(cr, 23, 52, self.release_tag, 11, L.DIM)
         hits: dict = {}
         # Right to left: the clock (time only; the date is its tooltip), the
         # tier pill, then the verdict pill; host · IP takes what is left.
@@ -1079,6 +1099,8 @@ class Cockpit(Gtk.Window):
             shown = L.fit_host_ip(host, ip, room, lambda t: cr.text_extents(t).x_advance)
             self._text(cr, left, 37, shown, 12, L.DIM)
             hits["who"] = (left, 18, room, 26)
+        # Last, so host · IP wins where a long tag reaches under it.
+        hits["version"] = (22, 14, max(tw, tag_w + 1), L.HEADER_H - 15)
         self._hdr_hits = hits
 
     # --- tasks (#202): always on screen (F7e); lit while something runs ---

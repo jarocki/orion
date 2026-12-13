@@ -79,6 +79,8 @@ import gateway_probes  # noqa: E402  (DEC-PHASE13-047: the two operator-initiate
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "healing"))
 import network_picture  # noqa: E402  (DEC-PHASE13-046: the same picture the Cockpit NETWORK panel draws, #93)
 import workbench_browser  # noqa: E402  (DEC-PHASE13-118: the Workbench's Firefox profile and window)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import orionx_version  # noqa: E402  (DEC-PHASE13-210: the release label on every Workbench page)
 
 # --- Where things are -------------------------------------------------------
 DEFAULT_ROOT = Path(os.environ.get("ORIONX_OSINT_ROOT", "/opt/orionx/osint"))
@@ -797,6 +799,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/api/status.json":
             self._json(build_status())
+            return
+        if path == "/api/version.json":
+            # DEC-PHASE13-210: /version.js draws the tag; the hover and the
+            # copied text are details(), the same block --version --verbose prints.
+            self._json({"tag": orionx_version.tag(), "details": orionx_version.details()})
             return
         if path == "/api/pewpew.json":
             self._json(build_pewpew(self._window()))

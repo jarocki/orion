@@ -27,13 +27,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import orionx_synth as synth     # noqa: E402
+import orionx_version            # noqa: E402  (DEC-PHASE13-210: the release tag)
 
 try:
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import GLib, Gtk, Pango
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk, Pango
 except (ImportError, ValueError) as exc:   # pragma: no cover - needs no GTK to test
     sys.stderr.write(
         "orionx-dj: GTK 3 bindings are unavailable (%s)\n"
@@ -50,6 +53,7 @@ label { color: #c7d4e1; font-family: "DejaVu Sans Mono", monospace; }
 #value { color: #39ff88; font-size: 12px; }
 #knob { color: #7f93a8; font-size: 10px; letter-spacing: 1px; }
 #status { color: #7f93a8; font-size: 10px; }
+#release { color: #7f93a8; font-size: 11px; }
 #degraded { color: #ff6b4a; font-size: 10px; }
 #gate_ok { color: #0b0f14; background-color: #39ff88; font-weight: bold;
            padding: 4px 10px; border-radius: 3px; }
@@ -94,15 +98,33 @@ class DJDeck(Gtk.Window):
         self.connect("destroy", self._on_destroy)
         GLib.timeout_add(self.REFRESH_MS, self._tick)
 
+    def copy_release_details(self) -> str:
+        """DEC-PHASE13-210: the copied text is exactly orionx_version.details()."""
+        text = orionx_version.details()
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
+        self.release_label.set_text(f"{orionx_version.tag()} · copied")
+        GLib.timeout_add(1400, lambda: (self.release_label.set_text(orionx_version.tag()), False)[1])
+        return text
+
     # -- layout ------------------------------------------------------------
     def _build(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.set_border_width(14)
 
+        title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         title = Gtk.Label(label="ORION-X  ///  DJ DECK")
         title.set_name("title")
         title.set_xalign(0.0)
-        box.pack_start(title, False, False, 0)
+        title_row.pack_start(title, False, False, 0)
+        # DEC-PHASE13-210: the release tag; hover shows the details, a click copies them.
+        self.release_label = Gtk.Label(label=orionx_version.tag())
+        self.release_label.set_name("release")
+        self.release_label.set_tooltip_text(orionx_version.details() + "\n\nClick to copy these details.")
+        release_box = Gtk.EventBox()
+        release_box.add(self.release_label)
+        release_box.connect("button-press-event", lambda *_a: (self.copy_release_details(), True)[1])
+        title_row.pack_end(release_box, False, False, 0)
+        box.pack_start(title_row, False, False, 0)
 
         # The alert gate lamp — the most important widget on the deck.
         gate_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)

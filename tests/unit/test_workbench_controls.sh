@@ -110,7 +110,7 @@ bad = []
 html = (web / "index.html").read_text(encoding="utf-8")
 text = re.sub(r"<!--.*?-->|<(script|style)\b.*?</\1>", " ", html, flags=re.S | re.I)
 bad += ["index.html: " + m.group(0) for m in JARGON.finditer(re.sub(r"<[^>]+>", " ", text))]
-for js in ("app.js", "nav.js", "pewpew/map.js", "godseye/gate.js", "godseye/overlay.js"):
+for js in ("app.js", "nav.js", "version.js", "pewpew/map.js", "godseye/gate.js", "godseye/overlay.js"):
     src = re.sub(r"/\*.*?\*/", " ", (web / js).read_text(encoding="utf-8"), flags=re.S)
     src = re.sub(r"^\s*//.*$|\s//\s.*$", " ", src, flags=re.M)
     for s in re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', src):
@@ -187,7 +187,7 @@ section "lint"
 if bash -n "${BASH_SOURCE[0]}"; then pass "bash -n: $(basename "${BASH_SOURCE[0]}")"
 else fail "bash -n" "syntax"; fi
 if command -v node >/dev/null 2>&1; then
-    for f in "$WEB/app.js" "$WEB/nav.js" "$WEB/godseye/overlay.js" "$WEB/godseye/gate.js" "$WEB/pewpew/map.js"; do
+    for f in "$WEB/app.js" "$WEB/nav.js" "$WEB/version.js" "$WEB/godseye/overlay.js" "$WEB/godseye/gate.js" "$WEB/pewpew/map.js"; do
         if node --check "$f" 2>"$TMP/nc.log"; then pass "node --check: ${f#"$WEB"/}"
         else fail "node --check: ${f#"$WEB"/}" "$(head -3 "$TMP/nc.log")"; fi
     done

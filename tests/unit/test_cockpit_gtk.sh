@@ -15,7 +15,11 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IMAGE="${ORIONX_GTK_IMAGE:-orionx-gtk-headless:trixie}"
-CHECK="$ROOT/tests/unit/cockpit_gtk_checks.py"
+# ORIONX_GTK_CHECK picks another check script under tests/unit (the DJ deck's
+# version label, test_orionx_version.sh [5]); the default is the Cockpit.
+CHECK_REL="tests/unit/${ORIONX_GTK_CHECK:-cockpit_gtk_checks.py}"
+CHECK="$ROOT/$CHECK_REL"
+[[ -f "$CHECK" ]] || { echo "  FAIL: no check script $CHECK_REL"; exit 1; }
 
 if python3 -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk' 2>/dev/null \
    && command -v xvfb-run >/dev/null 2>&1; then
@@ -32,7 +36,7 @@ if command -v docker >/dev/null 2>&1 && docker image inspect "$IMAGE" >/dev/null
         shots=(-v "$ORIONX_GTK_SHOTS:/shots" -e ORIONX_GTK_SHOTS=/shots)
     fi
     docker run --rm --platform linux/amd64 --user 1000:1000 -v "$ROOT:/repo:ro" ${shots[@]+"${shots[@]}"} -e PYTHONDONTWRITEBYTECODE=1 \
-        "$IMAGE" timeout 300 xvfb-run -a -s "-screen 0 1366x768x24" python3 -u /repo/tests/unit/cockpit_gtk_checks.py /repo
+        "$IMAGE" timeout 300 xvfb-run -a -s "-screen 0 1366x768x24" python3 -u "/repo/$CHECK_REL" /repo
     exit $?
 fi
 echo "  SKIP: no python3-gi/xvfb-run here and no $IMAGE image — GTK behaviour NOT verified"

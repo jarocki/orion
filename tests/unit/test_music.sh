@@ -534,6 +534,7 @@ class _Auto:
 Gtk = _Auto()
 Gtk.Window = _Widget
 GLib = _Auto()
+Gdk = _Auto()     # the release label's clipboard (DEC-PHASE13-210)
 Pango = _Auto()
 PY
 if PYTHONPATH="$WORK/stubgi" python3 - "$DJ" "$SYNTH" "$WORK" <<'PY'
