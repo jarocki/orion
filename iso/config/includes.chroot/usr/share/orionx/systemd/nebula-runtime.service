@@ -56,6 +56,34 @@ Environment=OLLAMA_NO_CLOUD=1
 # profile grants models/** read only, so without this the server fails to
 # start or to list models. The store is verified at build time and at boot.
 Environment=OLLAMA_NOPRUNE=1
+# @decision DEC-PHASE13-211
+# @category NEBULA
+# @date 2026-12-13
+# @title Nebula's runner keeps at most 512 MiB of saved prompts
+#   (LLAMA_ARG_CACHE_RAM=512); no MemoryMax on this unit (#247)
+# @status accepted
+# @rationale Deck check of Qwen3.5-2B (check-20261211T034426Z, Ollama 0.40.17):
+#   Ollama starts llama-server without --cache-ram, so llama.cpp's prompt cache
+#   runs with an 8192 MiB limit. Each distinct prompt stayed in it (~115 MiB on
+#   the deck); after 30 prompts the cache held 3.4 GiB, runner RSS was 4.1 GB
+#   and MemAvailable 668 MB on a deck with no swap. Ollama passes LLAMA_ARG_*
+#   from its environment to llama-server: measured on the Mac (0.40.21) the log
+#   says "prompt cache is disabled" with 0, and with 300 the cache held at
+#   3 prompts / 241 MiB while the default grew ~80 MiB per prompt.
+#   Why a cap and not 0: with 0 a follow-up in the same chat is still cheap
+#   (the slot keeps it), but any other prompt in between costs the next turn a
+#   full reprocess (Mac: 0.6 s -> 14.8 s at ~3,000 tokens; about 30 s on the
+#   deck). orionx-postured asks this model to explain Suricata alerts from a
+#   background thread, so that interleaving is normal use. 512 MiB keeps the
+#   operator's chat and a few alert prompts and bounds the cache whatever the
+#   model. MemoryMax is NOT set: the runner loads weights into anonymous RAM
+#   (mmap off on CPU), and a limit sized for the 2B would kill the reach level 2
+#   model (Qwen3.5-4B, 3.7 GB loaded on the Mac, #259). Considered and not
+#   taken for #247: replacing Ollama with Magnitude (no Ollama API; qwen35
+#   support, tool calls and network behaviour undocumented). Not verified on
+#   the deck's 0.40.17 under this unit: nebula-runtime.log must show
+#   "prompt cache is enabled, size limit: 512 MiB".
+Environment=LLAMA_ARG_CACHE_RAM=512
 ExecStart=/usr/local/bin/ollama serve
 # Ensure log directory exists before starting.
 # LogsDirectory= makes systemd create /var/log/orionx BEFORE it opens the
