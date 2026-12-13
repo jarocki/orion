@@ -76,7 +76,7 @@ AS_OP=(sudo -u "$OPERATOR" env XDG_RUNTIME_DIR="/run/user/$OP_UID"
 echo "[deck-check] writing to $OUT"
 
 # --- identity -------------------------------------------------------------
-step identity 20 sh -c 'cat /etc/os-release; echo; cat /etc/orionx-release 2>/dev/null; uname -a; echo; cat /proc/cmdline; echo; systemd-detect-virt || true; grep -m1 "model name" /proc/cpuinfo; nproc; free -m; lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS'
+step identity 20 sh -c 'cat /etc/os-release; echo; cat /etc/orionx-version 2>/dev/null; uname -a; echo; cat /proc/cmdline; echo; systemd-detect-virt || true; grep -m1 "model name" /proc/cpuinfo; nproc; free -m; lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS'
 
 # --- boot and session (#40, #78) ------------------------------------------
 step boot-time 30 sh -c 'systemd-analyze time; echo; systemd-analyze blame --no-pager | head -25; echo; systemd-analyze critical-chain --no-pager graphical.target'

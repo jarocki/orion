@@ -64,6 +64,13 @@
 # provenance file as superseded afterwards so the file never claims a subset
 # that is no longer there.
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+if [ "${1:-}" = "--version" ]; then
+    # shellcheck source=/dev/null
+    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/orionx_version.sh" || exit 1
+    orionx_version_main orionx-freshen-suricata "${@:2}"; exit 0
+fi
+
 set -euo pipefail
 
 # Overridable so the suite can drive the real code paths against a fixture tree.

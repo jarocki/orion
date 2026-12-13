@@ -17,6 +17,13 @@
 #   Exit 0 iff all checks PASS, exit 1 on any FAIL, exit 2 on argument error.
 #   References: W11-11, MASTER_PLAN.md §W11-11, DEC-PHASE11-015.
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+if [ "${1:-}" = "--version" ]; then
+    # shellcheck source=/dev/null
+    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/orionx_version.sh" || exit 1
+    orionx_version_main orionx-diag "${@:2}"; exit 0
+fi
+
 set -uo pipefail
 
 # ---------------------------------------------------------------------------
@@ -54,7 +61,11 @@ MANIFEST_ISO_VERSION="unknown"
 MANIFEST_BUILD_TIMESTAMP="unknown"
 MANIFEST_GIT_HEAD_SHA="unknown"
 MANIFEST_GIT_HEAD_TITLE="unknown"
-MANIFEST_PHASE_11_SLICES="unknown"
+MANIFEST_DETAIL_MISSING=""   # DEC-PHASE13-208 detail keys absent from the manifest
+
+# The shared reader is the only parser of /etc/orionx-version (DEC-PHASE13-208).
+# shellcheck source=/dev/null
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/orionx_version.sh" 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 # Usage / help
@@ -71,7 +82,8 @@ Operator invocation: sudo orionx-diag
 Options:
   --json                 Machine-readable JSON output (one object on stdout)
   --category <name>      Run only checks in one category
-  --version              Print the ISO version string from /etc/orionx-version and exit
+  --version              Print 'orionx-diag <release> (<commit>, built <date>)' and exit;
+                         --version --verbose adds the release details (DEC-PHASE13-208)
   -v, --verbose          Verbose output including SKIP reasons
   -h, --help             Show this help and exit
 
@@ -147,22 +159,17 @@ check_skip() {
 # Manifest loader — reads /etc/orionx-version KEY=VALUE
 # ---------------------------------------------------------------------------
 load_manifest() {
-    local manifest="/etc/orionx-version"
-    if [[ ! -f "$manifest" ]]; then
-        return 1
-    fi
-    local key value
-    while IFS='=' read -r key value; do
-        # Skip blank lines and comments
-        [[ -z "$key" || "$key" == \#* ]] && continue
-        case "$key" in
-            ISO_VERSION)       MANIFEST_ISO_VERSION="$value" ;;
-            BUILD_TIMESTAMP)   MANIFEST_BUILD_TIMESTAMP="$value" ;;
-            GIT_HEAD_SHA)      MANIFEST_GIT_HEAD_SHA="$value" ;;
-            GIT_HEAD_TITLE)    MANIFEST_GIT_HEAD_TITLE="$value" ;;
-            PHASE_11_SLICES)   MANIFEST_PHASE_11_SLICES="$value" ;;
-        esac
-    done < "$manifest"
+    local manifest="${ORIONX_VERSION_FILE:-/etc/orionx-version}" key
+    [[ -f "$manifest" ]] || return 1
+    declare -F orionx_version_get >/dev/null || return 1   # reader not installed
+    MANIFEST_ISO_VERSION="$(orionx_version_get ISO_VERSION)" || MANIFEST_ISO_VERSION=""
+    MANIFEST_BUILD_TIMESTAMP="$(orionx_version_get BUILD_TIMESTAMP)" || MANIFEST_BUILD_TIMESTAMP=""
+    MANIFEST_GIT_HEAD_SHA="$(orionx_version_get GIT_HEAD_SHA)" || MANIFEST_GIT_HEAD_SHA=""
+    MANIFEST_GIT_HEAD_TITLE="$(orionx_version_get GIT_HEAD_TITLE)" || MANIFEST_GIT_HEAD_TITLE=""
+    MANIFEST_DETAIL_MISSING=""
+    for key in EDITION GIT_DESCRIBE BUILD_ORIGIN NEBULA_MODEL_TAG; do
+        orionx_version_get "$key" >/dev/null || MANIFEST_DETAIL_MISSING+="${MANIFEST_DETAIL_MISSING:+ }$key"
+    done
     return 0
 }
 
@@ -340,7 +347,7 @@ run_identity_checks() {
 # ---------------------------------------------------------------------------
 run_version_manifest_checks() {
     local cat="version-manifest"
-    local manifest="/etc/orionx-version"
+    local manifest="${ORIONX_VERSION_FILE:-/etc/orionx-version}"
 
     # 2a: /etc/orionx-version exists
     if [[ -f "$manifest" ]]; then
@@ -352,7 +359,7 @@ run_version_manifest_checks() {
         check_skip "$cat" "ISO_VERSION= line present" "/etc/orionx-version absent"
         check_skip "$cat" "BUILD_TIMESTAMP= valid ISO-8601" "/etc/orionx-version absent"
         check_skip "$cat" "GIT_HEAD_SHA= present" "/etc/orionx-version absent"
-        check_skip "$cat" "PHASE_11_SLICES= present + contains W11-1" "/etc/orionx-version absent"
+        check_skip "$cat" "release detail keys present (DEC-PHASE13-208)" "/etc/orionx-version absent"
         return
     fi
 
@@ -388,19 +395,14 @@ run_version_manifest_checks() {
         check_pass "$cat" "GIT_HEAD_SHA= present" "$MANIFEST_GIT_HEAD_SHA"
     fi
 
-    # 2e: PHASE_11_SLICES= present + contains W11-1 (SKIP if 'unknown')
-    if [[ -z "$MANIFEST_PHASE_11_SLICES" ]]; then
-        check_fail "$cat" "PHASE_11_SLICES= present + contains W11-1" \
-            "PHASE_11_SLICES key absent in /etc/orionx-version"
-    elif [[ "$MANIFEST_PHASE_11_SLICES" == "unknown" ]]; then
-        check_skip "$cat" "PHASE_11_SLICES= present + contains W11-1" \
-            "value is 'unknown' — likely built outside CI pipeline"
-    elif echo "$MANIFEST_PHASE_11_SLICES" | grep -q "W11-1"; then
-        check_pass "$cat" "PHASE_11_SLICES= present + contains W11-1" \
-            "$MANIFEST_PHASE_11_SLICES"
+    # 2e: the keys behind every --version --verbose and UI hover (DEC-PHASE13-208).
+    # An image built before v3.5.0 lacks them; that is a SKIP, not a FAIL.
+    if [[ -z "$MANIFEST_DETAIL_MISSING" ]]; then
+        check_pass "$cat" "release detail keys present (DEC-PHASE13-208)" \
+            "EDITION GIT_DESCRIBE BUILD_ORIGIN NEBULA_MODEL_TAG"
     else
-        check_fail "$cat" "PHASE_11_SLICES= present + contains W11-1" \
-            "W11-1 not found in PHASE_11_SLICES: $MANIFEST_PHASE_11_SLICES"
+        check_skip "$cat" "release detail keys present (DEC-PHASE13-208)" \
+            "absent: $MANIFEST_DETAIL_MISSING (image built before #242)"
     fi
 }
 
@@ -1021,8 +1023,13 @@ main() {
                 shift 2
                 ;;
             --version)
-                load_manifest || true
-                printf '%s\n' "$MANIFEST_ISO_VERSION"
+                # Reached only when --version is not the first argument; the
+                # prelude at the top answers the usual case (DEC-PHASE13-208).
+                if declare -F orionx_version_main >/dev/null; then
+                    orionx_version_main orionx-diag "$@"
+                else
+                    printf 'orionx-diag unknown-build (version reader missing)\n'
+                fi
                 exit 0
                 ;;
             -v|--verbose)

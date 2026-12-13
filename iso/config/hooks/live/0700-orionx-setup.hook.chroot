@@ -338,12 +338,18 @@ if [ -r /etc/orionx-build-env ]; then
 else
     echo "[0700] WARNING: /etc/orionx-build-env absent — /etc/orionx-version will report defaults" >&2
 fi
+# DEC-PHASE13-208 (#242): the readers are scripts/orionx_version.{sh,py}; they
+# split each line on its first "=" and never source the file, so values stay
+# unquoted free text. ISO_VERSION stays the first line for old grep readers.
 cat > /etc/orionx-version << VERSION_EOF
 ISO_VERSION=${ORIONX_VERSION:-unknown-build}
+EDITION=Phoenix Edition
+GIT_DESCRIBE=${ORIONX_GIT_DESCRIBE:-unknown}
 BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+BUILD_ORIGIN=${ORIONX_BUILD_ORIGIN:-unknown}
 GIT_HEAD_SHA=${ORIONX_GIT_SHA:-unknown}
 GIT_HEAD_TITLE=${ORIONX_GIT_TITLE:-unknown}
-PHASE_11_SLICES=${ORIONX_PHASE_11_SLICES:-unknown}
+NEBULA_MODEL_TAG=${ORIONX_OLLAMA_MODEL_TAG:-unknown}
 VERSION_EOF
 chmod 644 /etc/orionx-version
 # The fragment is a build-time input, not shipped state — remove it so the ISO
@@ -367,9 +373,14 @@ cat > /etc/update-motd.d/10-orionx-welcome << 'MOTD_EOF'
 #!/bin/bash
 # Orion-X login banner. Release from /etc/orionx-version (written by the 0700
 # hook); commands from /usr/share/orionx/orionx-commands.txt (DEC-PHASE12-129).
-VERSION_FILE="${ORIONX_VERSION_FILE:-/etc/orionx-version}"
+# The release comes through the shared reader (DEC-PHASE13-208), which reads
+# ORIONX_VERSION_FILE when it is set. ORIONX_VERSION_LIB is for the unit test.
 COMMANDS_FILE="${ORIONX_COMMANDS_FILE:-/usr/share/orionx/orionx-commands.txt}"
-ORIONX_VER="$(grep -m1 '^ISO_VERSION=' "$VERSION_FILE" 2>/dev/null | cut -d= -f2)"
+ORIONX_VER=""
+# shellcheck disable=SC1090,SC1091
+if . "${ORIONX_VERSION_LIB:-/opt/orionx/scripts/orionx_version.sh}" 2>/dev/null; then
+    ORIONX_VER="$(orionx_version_tag)"
+fi
 ORIONX_VER="${ORIONX_VER:-unknown-build}"
 # Quoted heredoc: in an unquoted one the wordmark's trailing backslash joins
 # the next line, which glued the release string onto the art.

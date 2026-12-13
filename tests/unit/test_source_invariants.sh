@@ -45,7 +45,7 @@ hasE Makefile 'uname.*!=.*Linux' && fail "31h" "Makefile still blocks non-Linux"
 
 echo "[32] W11-13 source side"
 has "$B" "--exclude='security/'" && fail "32a" "security/ still excluded" || pass "32a: security/ not excluded from staging"
-[[ "$(grep -cE -- '-e ORIONX_GIT_SHA|-e ORIONX_GIT_TITLE|-e ORIONX_PHASE_11_SLICES' "$REPO_ROOT/$B")" -ge 3 ]] && pass "32d: git metadata plumbed into docker run" || fail "32d" "$B"
+[[ "$(grep -cE -- '-e ORIONX_GIT_SHA|-e ORIONX_GIT_TITLE|-e ORIONX_GIT_DESCRIBE|-e ORIONX_BUILD_ORIGIN' "$REPO_ROOT/$B")" -ge 4 ]] && pass "32d: git metadata plumbed into docker run" || fail "32d" "$B"
 [[ "$(grep -cE 'FATAL:.*(matrix-commander|capa)' "$REPO_ROOT/iso/config/hooks/live/0500-install-external-tools.hook.chroot")" -ge 2 ]] && pass "32e: 0500 hard-fails capa + matrix-commander" || fail "32e" "0500"
 [[ "$(grep -cE '^(git|python3-pip|firefox-esr)$' "$REPO_ROOT/iso/config/package-lists/orionx.list.chroot")" -ge 3 ]] && pass "32f: git/python3-pip/firefox-esr listed" || fail "32f" "package list"
 for f in scripts/security/first-boot-wizard.sh "$B" iso/config/hooks/live/0500-install-external-tools.hook.chroot; do

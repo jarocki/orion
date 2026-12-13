@@ -147,6 +147,7 @@ jobs:
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             -e "ORIONX_VERSION=dev-qemu-${{ github.run_id }}" \
+            -e "ORIONX_BUILD_ORIGIN=ci run ${{ github.run_id }}" \
             debian:trixie-slim \
             bash -c '
               set -e

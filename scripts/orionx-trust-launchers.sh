@@ -73,6 +73,13 @@
 #   is not testable; the stub-gio suite proves the write, the v3.2.0 boot
 #   proves the dialog is gone
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+if [ "${1:-}" = "--version" ]; then
+    # shellcheck source=/dev/null
+    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/orionx_version.sh" || exit 1
+    orionx_version_main orionx-trust-launchers "${@:2}"; exit 0
+fi
+
 set -euo pipefail
 
 ATTR="metadata::xfce-exe-checksum"

@@ -16,6 +16,13 @@
 # not be installed). After each git clone/pull, update LOCKFILE.json commit_sha
 # fields manually if you require reproducibility.
 
+# --version answers before anything else runs (#242, DEC-PHASE13-208).
+if [ "${1:-}" = "--version" ]; then
+    # shellcheck source=/dev/null
+    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/orionx_version.sh" || exit 1
+    orionx_version_main orionx-freshen-yara "${@:2}"; exit 0
+fi
+
 set -euo pipefail
 
 YARA_DIR="/opt/orionx/yara"
