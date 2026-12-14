@@ -174,9 +174,9 @@ theme_plan() {
     local theme="$1" wm_theme gtk_theme frame_op inactive_op
     case "$theme" in
         green)
-            wm_theme="Orion-X-Cyberdeck-Green"; gtk_theme="Orion-X-Cyberdeck-Green"; frame_op=78; inactive_op=100 ;;
+            wm_theme="Orion-X-Cyberdeck-Green"; gtk_theme="Orion-X-Cyberdeck-Green"; frame_op=78; inactive_op=88 ;;
         dark)
-            wm_theme="Orion-X-Cyberdeck";       gtk_theme="Orion-X-Cyberdeck";       frame_op=88; inactive_op=100 ;;
+            wm_theme="Orion-X-Cyberdeck";       gtk_theme="Orion-X-Cyberdeck";       frame_op=88; inactive_op=92 ;;
         *)
             echo "theme_plan: unknown theme '$theme'" >&2; return 2 ;;
     esac

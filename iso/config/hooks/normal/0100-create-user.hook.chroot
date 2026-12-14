@@ -399,10 +399,8 @@ echo "[0100-create-user] terminalrc seeded from $_ORIONX_TERM_SRC (keys verified
 # opaque. xfwm4 has a built-in compositor and /general/use_compositing is the
 # single switch for it, so the transparency the terminal asks for and the
 # compositor that grants it are wired together here rather than left to the
-# operator to discover. frame_opacity gives the window frames themselves the
-# same glassy treatment. inactive_opacity is 100 (#222): below that, a window
-# behind a modal dialog (the Cockpit behind its own confirm) went see-through.
-# toggle-theme.sh's theme_plan sets the same value for both themes.
+# operator to discover. frame_opacity/inactive_opacity give the window frames
+# themselves the same glassy treatment.
 #   If the GPU/driver cannot composite, xfwm4 logs and runs uncomposited: the
 #   terminal is then opaque and everything still works (degrade loudly, not
 #   fatally -- rule 8).
@@ -415,7 +413,7 @@ cat > /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << EOF
     <property name="title_font" type="string" value="Sans Bold 10"/>
     <property name="use_compositing" type="bool" value="true"/>
     <property name="frame_opacity" type="int" value="88"/>
-    <property name="inactive_opacity" type="int" value="100"/>
+    <property name="inactive_opacity" type="int" value="92"/>
     <property name="popup_opacity" type="int" value="95"/>
     <property name="show_frame_shadow" type="bool" value="true"/>
     <property name="show_popup_shadow" type="bool" value="true"/>
