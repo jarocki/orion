@@ -167,6 +167,39 @@ else
     fail "0700 derive-cockpit-surfaces block" "no '# BEGIN derive-cockpit-surfaces' block in 0700"
 fi
 
+# DEC-PHASE13-219 (#244): the User Guide's Desktop icon is derived from its
+# menu entry the same way, opens the HTML 0810 renders, and wears the Orion-X
+# glyph. 0100 must no longer write a second copy.
+GUIDE_ENTRY="$APPS_DIR/orionx-guide.desktop"
+DERIVE_GUIDE="$(awk '/^# BEGIN derive-guide-surfaces/{f=1;next} /^# END derive-guide-surfaces/{f=0} f' "$H0700")"
+if [[ -n "$DERIVE_GUIDE" && -s "$GUIDE_ENTRY" ]]; then
+    ROOTFS="$WORK/rootfs-guide"; mkdir -p "$ROOTFS/usr/share/applications"
+    cp "$GUIDE_ENTRY" "$ROOTFS/usr/share/applications/"
+    if ORIONX_CHROOT_PREFIX="$ROOTFS" bash -euo pipefail -c "$DERIVE_GUIDE" >/dev/null 2>&1; then
+        f="$ROOTFS/etc/skel/Desktop/orionx-guide.desktop"
+        if cmp -s "$f" "$GUIDE_ENTRY" && [[ -x "$f" ]]; then
+            pass "derived etc/skel/Desktop/orionx-guide.desktop == menu entry, executable"
+        else
+            fail "derived etc/skel/Desktop/orionx-guide.desktop" "missing, different from the menu entry, or not +x"
+        fi
+    else
+        fail "0700 derive-guide-surfaces block" "did not run cleanly against a scratch root"
+    fi
+else
+    fail "0700 User Guide launcher" "no orionx-guide.desktop heredoc or no '# BEGIN derive-guide-surfaces' block in 0700"
+fi
+grep -qxF 'Icon=orionx-manual' "$GUIDE_ENTRY" 2>/dev/null \
+    && pass "User Guide entry uses the orionx-manual glyph" || fail "User Guide icon" "want Icon=orionx-manual"
+grep -qxF 'Exec=xdg-open /usr/share/doc/orionx/User_Guide.html' "$GUIDE_ENTRY" 2>/dev/null \
+    && grep -qF 'HTML="${ORIONX_GUIDE_HTML:-/usr/share/doc/orionx/User_Guide.html}"' "$HOOKS/live/0810-render-user-guide.hook.chroot" \
+    && pass "User Guide entry opens the HTML that 0810 renders" \
+    || fail "User Guide Exec" "Exec must open /usr/share/doc/orionx/User_Guide.html, 0810's output"
+if grep -q 'orionx-guide.desktop <<' "$H0100"; then
+    fail "one writer of the User Guide launcher" "0100 still writes orionx-guide.desktop; 0700 is its only writer"
+else
+    pass "0100 writes no User Guide launcher (0700 is the only writer)"
+fi
+
 # ---------------------------------------------------------------------------
 section "MOTD and orionx-help: one command list, every command exists (UX-32, docs F37/F38)"
 # ---------------------------------------------------------------------------
@@ -281,6 +314,22 @@ fi
     || fail "HTML title" "$r_title"
 cmp -s "$GUIDE" "$WORK/User_Guide.md" && pass "the baked .md is left byte-identical to the repo (release diff gate)" \
     || fail "0810 modified the .md" "the release check diffs the baked .md against the repository"
+# DEC-PHASE13-219 (#244): the desktop icon opens this file with no network,
+# so nothing in it may load from one. Links (<a href>) are the reader's choice
+# and are allowed; scripts, stylesheets, images, frames and CSS imports are not.
+OFFLINE="$(python3 - "$WORK/User_Guide.html" <<'PY'
+import re, sys
+h = open(sys.argv[1], encoding="utf-8").read()
+# Quote characters are spelled \x22/\x27: bash scans this $(...) for quotes.
+remote = r"[\x22\x27]?(?:https?:)?//"
+bad = re.findall(r"<(?:script|link|img|iframe|source|video|audio|object|embed)\b[^>]*\b(?:src|href|data)\s*=\s*" + remote + r"[^\x22\x27\s>]+", h, re.I)
+bad += re.findall(r"(?:@import|url\()\s*" + remote + r"[^\x22\x27)\s]+", h, re.I)
+bad += re.findall(r"<script\b", h, re.I)
+print(len(bad), " ".join(b[:80] for b in bad[:3]))
+PY
+)"
+[[ "$OFFLINE" == "0 " ]] && pass "rendered guide loads nothing from the network (no remote scripts, styles, images or imports)" \
+    || fail "rendered guide is not offline-safe" "$OFFLINE"
 
 # ---------------------------------------------------------------------------
 section "Operator docs: current release, current UI, links resolve (docs F04-F07/F11-F20/F27-F34, UX-07, release-tests F-07/F-09)"

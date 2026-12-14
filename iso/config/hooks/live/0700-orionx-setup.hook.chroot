@@ -308,6 +308,53 @@ Icon=/usr/share/pixmaps/orionx.png
 Categories=X-Orion;
 DESKTOP_EOF
 
+# @decision DEC-PHASE13-219
+# @category UX
+# @date 2026-12-13
+# @title The User Guide launcher is an Orion-X menu entry with its own glyph,
+#   written here and derived onto the Desktop (#244)
+# @status accepted
+# @rationale Owner request 2026-12-04: the User Manual's desktop icon should
+#   match the other Orion-X icons. The Desktop launcher used to be a heredoc in
+#   hooks/normal/0100-create-user with the generic help-browser icon and no
+#   menu entry: a second writer of launchers outside 0700 (DEC-PHASE9-001).
+#   That heredoc is gone. This hook writes the menu entry, and the block below
+#   copies it byte-for-byte to /etc/skel/Desktop, the same one-source pattern
+#   as the Cockpit icon (DEC-PHASE12-128). Because the copy is in
+#   /etc/skel/Desktop, orionx-trust-launchers trusts it at session start
+#   (DEC-PHASE13-034, #149), so it opens without the "untrusted application
+#   launcher" dialog. The file keeps its old name, orionx-guide.desktop; the
+#   visible name stays "Orion-X User Guide", the document's own title, which
+#   the MOTD and orionx-help also use. The glyph is orionx-manual.svg in
+#   Orion-X-Icons (#104 house style). Exec opens the HTML that
+#   0810-render-user-guide renders from the shipped User_Guide.md at build
+#   time (DEC-PHASE11-035): a local file whose styles are inline and whose
+#   images are relative paths under /usr/share/doc/orionx, so it needs no
+#   network. xdg-open hands it to the HTML handler, firefox-esr on this image
+#   (the old 0100 launcher made the same call); the Firefox policies do not
+#   block file:// URLs. The menu entry's Categories is X-Orion only, like the
+#   other Orion-X entries, so it is listed once, in the Orion submenu.
+#   tests/unit/test_operator_surfaces.sh runs the derive block and the menu
+#   checker; the ISO content test (section 47) asserts the icon, both
+#   launchers and the rendered HTML in the squashfs. The icon on the booted
+#   desktop and the offline open are checked on a booted ISO before #244 closes.
+cat > /usr/share/applications/orionx-guide.desktop << 'DESKTOP_EOF'
+[Desktop Entry]
+Type=Application
+Name=Orion-X User Guide
+Comment=The Orion-X User Guide, offline in your browser
+Exec=xdg-open /usr/share/doc/orionx/User_Guide.html
+Icon=orionx-manual
+Terminal=false
+Categories=X-Orion;
+DESKTOP_EOF
+
+# BEGIN derive-guide-surfaces
+_root="${ORIONX_CHROOT_PREFIX:-}"
+mkdir -p "$_root/etc/skel/Desktop"
+install -m 0755 "$_root/usr/share/applications/orionx-guide.desktop" "$_root/etc/skel/Desktop/orionx-guide.desktop"
+# END derive-guide-surfaces
+
 # ---------------------------------------------------------------------------
 # 3. MOTD / welcome message
 #    References orionx-help so users know the entry point.
