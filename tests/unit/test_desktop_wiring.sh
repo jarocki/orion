@@ -280,16 +280,17 @@ else
     fail "--plan differs per theme" "the plan is identical, so the toggle cannot change anything"
 fi
 # The difference must be exactly what a theme IS (DEC-PHASE12-058): the xfwm4
-# theme, the two opacities, the GTK theme, the wallpaper asset and the terminal
-# asset — six rows, twelve diff lines. Not more (icon theme and compositing are
-# shared), not fewer (rc6 shipped with the wallpaper and GTK theme identical,
+# theme, the frame opacity, the GTK theme, the wallpaper asset and the terminal
+# asset — five rows, ten diff lines. Not more (icon theme, compositing and,
+# since #222, inactive_opacity 100 are shared: a lower value made the window
+# behind a modal dialog see-through), not fewer (rc6 shipped with the wallpaper and GTK theme identical,
 # which is why "Toggle Theme did nothing" on the reference deck).
 _plan_diff="$(diff <(printf '%s\n' "$_plan_dark") <(printf '%s\n' "$_plan_green") | grep -c '^[<>]')"
-if [[ "$_plan_diff" -eq 12 ]]; then
-    pass "--plan differs on exactly 6 rows (xfwm4 theme, 2 opacities, GTK theme, wallpaper, terminalrc)"
+if [[ "$_plan_diff" -eq 10 ]]; then
+    pass "--plan differs on exactly 5 rows (xfwm4 theme, frame opacity, GTK theme, wallpaper, terminalrc)"
 else
-    fail "--plan diff is $_plan_diff changed lines, expected 12" \
-         "a theme is six things (DEC-PHASE12-058); check theme_plan and theme_assets"
+    fail "--plan diff is $_plan_diff changed lines, expected 10" \
+         "a theme is five things (DEC-PHASE12-058, #222); check theme_plan and theme_assets"
 fi
 # Both GTK themes must be the SAME Adwaita-dark base (DEC-PHASE11-010 kept): the
 # green one is a recolour, never a second base theme.
