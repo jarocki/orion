@@ -79,7 +79,7 @@ chmod +x "$B"/*
 
 reset_state() {
     rm -rf "$S"; mkdir -p "$S" "$T/net"
-    rm -f "$T/net/wg0"
+    rm -f "$T/net/wg0" "$T/mesh.state"
     printf 'ollama (enforce)\nnebula-mcp (enforce)\nwireguard (enforce)\ntshark (enforce)\n' > "$T/aa"
     echo "BOOT_IMAGE=/live/vmlinuz boot=live live-config.username=orionx-operator" > "$T/cmdline"
     # A healthy stock deck: mesh not joined, desktop up, no locker.
@@ -92,7 +92,7 @@ reset_state() {
 
 verify() {
     S="$S" PATH="$B:$PATH" ORIONX_PROBE_LIB="$LIB/probe-lib.sh" ORIONX_AA_KERNEL_PROFILES="$T/aa" \
-        ORIONX_PROBE_SYSFS_NET="$T/net" ORIONX_PROBE_CMDLINE="$T/cmdline" \
+        ORIONX_PROBE_SYSFS_NET="$T/net" ORIONX_PROBE_CMDLINE="$T/cmdline" ORIONX_PROBE_MESH_STATE="$T/mesh.state" \
         ORIONX_PROBE_SESSION_WAIT=1 ORIONX_PROBE_TARGET_WAIT=1 ORIONX_PROBE_POLL=0.2 bash "$LIB/runtime-verify.sh" 2>&1
 }
 
@@ -109,9 +109,25 @@ check "the sentinel block ends with a verdict" "$OUT" "ORIONX_VERIFY_END: overal
 reset_state; echo failed > "$S/is-active.orionx-mesh-beacon.service"; OUT="$(verify)"
 check "no wg0 but a FAILED beacon still fails" "$OUT" "mesh_beacon_active=FAIL (failed)"
 
-reset_state; touch "$T/net/wg0"; OUT="$(verify)"
+# #241 (DEC-PHASE13-217): on a joined deck the beacon is a oneshot between
+# timer runs, so "inactive" is normal; its timer and its last result decide.
+reset_state; touch "$T/net/wg0"; echo active > "$S/is-active.orionx-mesh-discover.timer"; OUT="$(verify)"
 check "joined (wg0): the link state is read" "$OUT" "mesh_iface_up=PASS"
-check "joined (wg0): an inactive beacon fails" "$OUT" "mesh_beacon_active=FAIL (inactive)"
+check "joined (wg0): an inactive beacon with its timer active passes" "$OUT" \
+    "mesh_beacon_active=PASS (beacon inactive, orionx-mesh-discover.timer active, discovery mode)"
+reset_state; touch "$T/net/wg0"; OUT="$(verify)"
+check "joined (wg0), discovery mode: no beacon timer fails" "$OUT" \
+    "mesh_beacon_active=FAIL (beacon inactive, orionx-mesh-discover.timer unknown, discovery mode)"
+reset_state; touch "$T/net/wg0"; echo active > "$S/is-active.orionx-mesh-discover.timer"
+echo failed > "$S/is-active.orionx-mesh-beacon.service"; OUT="$(verify)"
+check "joined (wg0): a failed beacon fails even with its timer active" "$OUT" \
+    "mesh_beacon_active=FAIL (beacon failed, orionx-mesh-discover.timer active, discovery mode)"
+reset_state; touch "$T/net/wg0"; printf '{\n  "mode": "config"\n}\n' > "$T/mesh.state"; OUT="$(verify)"
+check "joined (wg0), --config mode: no timer by design, beacon not failed passes" "$OUT" \
+    "mesh_beacon_active=PASS (beacon inactive, orionx-mesh-discover.timer unknown, config mode)"
+reset_state; touch "$T/net/wg0"; printf '{\n  "mode": "config"\n}\n' > "$T/mesh.state"
+echo failed > "$S/is-active.orionx-mesh-beacon.service"; OUT="$(verify)"
+check "joined (wg0), --config mode: a failed beacon still fails" "$OUT" "mesh_beacon_active=FAIL (beacon failed"
 
 # #78 definition of done, at unit level: an image with light-locker back fails.
 reset_state; touch "$S/installed.light-locker"; OUT="$(verify)"

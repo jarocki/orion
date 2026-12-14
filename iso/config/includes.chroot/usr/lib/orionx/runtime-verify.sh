@@ -78,16 +78,39 @@ assert_mesh_iface_up() {
     [[ "${verdict}" == "PASS" ]] || mark_fail
 }
 
+# The beacon is a oneshot that orionx-mesh-discover.timer (Unit=
+# orionx-mesh-beacon.service) fires every 10 s, so between runs it reads
+# "inactive" by design. On a joined deck (#241, DEC-PHASE13-217) the check is:
+# the beacon has not failed and, in discovery mode, its timer is active. A
+# --config join starts no discovery units (DEC-PHASE12-097), so there only
+# "not failed" applies. The mode comes from the mesh state file join writes.
+mesh_join_mode() {
+    local f="${ORIONX_PROBE_MESH_STATE:-/var/run/orionx-mesh.state}"
+    if grep -qE '"mode"[[:space:]]*:[[:space:]]*"config"' "$f" 2>/dev/null; then
+        echo config
+    else
+        echo discovery
+    fi
+}
+
 assert_mesh_beacon_active() {
-    local verdict="FAIL" svc_state
+    local verdict="FAIL" svc_state note
     svc_state="$(systemctl is-active orionx-mesh-beacon.service 2>/dev/null || true)"
+    note="${svc_state:-unknown}"
     if ! mesh_joined; then
         # Skipped by its condition reads inactive; only a failure is wrong.
         [[ "${svc_state}" != "failed" ]] && verdict="PASS"
-    elif [[ "${svc_state}" == "active" || "${svc_state}" == "activating" ]]; then
-        verdict="PASS"
+    else
+        local mode timer_state
+        mode="$(mesh_join_mode)"
+        timer_state="$(systemctl is-active orionx-mesh-discover.timer 2>/dev/null || true)"
+        note="beacon ${svc_state:-unknown}, orionx-mesh-discover.timer ${timer_state:-unknown}, ${mode} mode"
+        if [[ "${svc_state}" != "failed" ]] && \
+           [[ "${mode}" == "config" || "${timer_state}" == "active" ]]; then
+            verdict="PASS"
+        fi
     fi
-    emit "ORIONX_VERIFY: mesh_beacon_active=${verdict} (${svc_state:-unknown})"
+    emit "ORIONX_VERIFY: mesh_beacon_active=${verdict} (${note})"
     [[ "${verdict}" == "PASS" ]] || mark_fail
 }
 

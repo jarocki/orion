@@ -14,7 +14,7 @@
     },
     "reversinglabs": {
       "repo": "https://github.com/reversinglabs/reversinglabs-yara-rules",
-      "branch": "master",
+      "branch": "develop",
       "commit_sha": "TBD-VERIFY-AT-FIRST-FRESHEN",
       "license": "MIT"
     },

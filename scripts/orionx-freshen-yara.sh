@@ -28,53 +28,94 @@ set -euo pipefail
 YARA_DIR="/opt/orionx/yara"
 LOCKFILE="$YARA_DIR/LOCKFILE.json"
 
-# Not root, at a terminal: re-run through sudo instead of refusing (DEC-PHASE13-127).
-if [[ $EUID -ne 0 && -t 0 && -t 2 && "${ORIONX_NO_AUTO_SUDO:-0}" != 1 ]] && command -v sudo >/dev/null 2>&1; then
-    _self=/usr/bin/orionx-freshen-yara; [[ -x "$_self" ]] || _self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-    echo "orionx-freshen-yara needs root; running it with sudo (no password for the allowlisted Orion-X commands)." >&2
-    exec sudo "$_self" "$@"
-fi
-if [[ $EUID -ne 0 ]]; then
-    echo "ERROR: orionx-freshen-yara requires root (writes to /opt/orionx/yara/)" >&2
-    exit 1
-fi
-
-# Network check (R2 mitigation) — refuse cleanly on air-gap
-if ! getent hosts github.com >/dev/null 2>&1; then
-    echo "ERROR: orionx-freshen-yara requires network access (github.com unreachable)" >&2
-    echo "       Orion-X is designed for air-gap operation. Run this on a network-connected node only." >&2
-    exit 1
-fi
-
-if [[ ! -f "$LOCKFILE" ]]; then
-    echo "ERROR: LOCKFILE.json not found at $LOCKFILE" >&2
-    exit 1
-fi
-
-echo "[orionx-freshen-yara] Updating YARA rulesets to $YARA_DIR"
-
-# Read repo URLs from LOCKFILE via python3 (jq may not be installed on all
-# operator environments; python3 is always present in the Orion-X ISO).
-# -I: this runs as root without a password (DEC-PHASE13-123); the caller's
-# working directory must not be on sys.path.
-repos=$(python3 -I -c "
+# name|repo|branch, one line per ruleset in the lockfile. The path is argv,
+# not interpolated into the program. -I: this runs as root without a password
+# (DEC-PHASE13-123); the caller's working directory must not be on sys.path.
+lockfile_rulesets() {
+    python3 -I - "$1" <<'PYEOF'
 import json, sys
-with open('$LOCKFILE') as f:
+with open(sys.argv[1]) as f:
     d = json.load(f)
-for name, meta in d.get('rulesets', {}).items():
-    print(f\"{name}|{meta['repo']}|{meta.get('branch','master')}\")
-")
+for name, meta in d.get("rulesets", {}).items():
+    print(f"{name}|{meta['repo']}|{meta.get('branch', 'master')}")
+PYEOF
+}
 
-for line in $repos; do
-    IFS='|' read -r name repo branch <<< "$line"
-    dest="$YARA_DIR/rules-$name"
-    echo "[orionx-freshen-yara] $name from $repo (branch: $branch)"
+# Clone or update one ruleset into <dest>. Returns git's status on failure.
+# Called from an `if`, where set -e does not apply, so every step is chained.
+# FETCH_HEAD, not origin/<branch>: a --depth 1 --branch clone is single-branch,
+# so a branch changed in the lockfile never appears as origin/<branch>.
+freshen_one() {
+    local repo="$1" branch="$2" dest="$3"
     if [[ -d "$dest/.git" ]]; then
-        git -C "$dest" fetch --depth 1 origin "$branch" && \
-            git -C "$dest" reset --hard "origin/$branch"
+        git -C "$dest" fetch --depth 1 "$repo" "$branch" &&
+            git -C "$dest" reset --hard FETCH_HEAD
     else
         git clone --depth 1 --branch "$branch" "$repo" "$dest"
     fi
-done
+}
 
-echo "[orionx-freshen-yara] Complete. Update LOCKFILE.json with resolved SHAs manually if reproducibility needed."
+# #241 (DEC-PHASE13-217): one ruleset that fails (an upstream renamed its
+# branch: reversinglabs has develop, not master) no longer stops the others.
+# Each ruleset is reported OK or FAILED; returns 1 if any failed.
+# Args: lockfile yara_dir
+freshen_all() {
+    local lockfile="$1" dir="$2" repos line name repo branch rc
+    local -a ok=() failed=()
+    repos="$(lockfile_rulesets "$lockfile")" || {
+        echo "ERROR: could not read the rulesets from $lockfile" >&2; return 1; }
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        IFS='|' read -r name repo branch <<< "$line"
+        echo "[orionx-freshen-yara] $name from $repo (branch: $branch)"
+        if freshen_one "$repo" "$branch" "$dir/rules-$name"; then
+            ok+=("$name")
+        else
+            rc=$?
+            failed+=("$name")
+            echo "[orionx-freshen-yara] $name FAILED (git rc=$rc); continuing with the others" >&2
+        fi
+    done <<< "$repos"
+    echo "[orionx-freshen-yara] Summary:"
+    local n
+    for n in "${ok[@]+"${ok[@]}"}"; do echo "  OK      $n"; done
+    for n in "${failed[@]+"${failed[@]}"}"; do echo "  FAILED  $n"; done
+    if (( ${#failed[@]} )); then
+        echo "[orionx-freshen-yara] ${#failed[@]} of $(( ${#ok[@]} + ${#failed[@]} )) rulesets failed; the rest were updated." >&2
+        return 1
+    fi
+    echo "[orionx-freshen-yara] Complete. Update LOCKFILE.json with resolved SHAs manually if reproducibility needed."
+}
+
+main() {
+    # Not root, at a terminal: re-run through sudo instead of refusing (DEC-PHASE13-127).
+    if [[ $EUID -ne 0 && -t 0 && -t 2 && "${ORIONX_NO_AUTO_SUDO:-0}" != 1 ]] && command -v sudo >/dev/null 2>&1; then
+        _self=/usr/bin/orionx-freshen-yara; [[ -x "$_self" ]] || _self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+        echo "orionx-freshen-yara needs root; running it with sudo (no password for the allowlisted Orion-X commands)." >&2
+        exec sudo "$_self" "$@"
+    fi
+    if [[ $EUID -ne 0 ]]; then
+        echo "ERROR: orionx-freshen-yara requires root (writes to /opt/orionx/yara/)" >&2
+        exit 1
+    fi
+
+    # Network check (R2 mitigation) — refuse cleanly on air-gap
+    if ! getent hosts github.com >/dev/null 2>&1; then
+        echo "ERROR: orionx-freshen-yara requires network access (github.com unreachable)" >&2
+        echo "       Orion-X is designed for air-gap operation. Run this on a network-connected node only." >&2
+        exit 1
+    fi
+
+    if [[ ! -f "$LOCKFILE" ]]; then
+        echo "ERROR: LOCKFILE.json not found at $LOCKFILE" >&2
+        exit 1
+    fi
+
+    echo "[orionx-freshen-yara] Updating YARA rulesets to $YARA_DIR"
+    freshen_all "$LOCKFILE" "$YARA_DIR"
+}
+
+# Sourcing (tests/unit/test_freshen_yara.sh) defines the functions only.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi
