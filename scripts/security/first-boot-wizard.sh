@@ -384,6 +384,7 @@ step_set_user_credentials() {
             _repoint_autologin "$PRIMARY_USER" "$newuser"
             _repoint_privileges "$PRIMARY_USER" "$newuser"
             _repoint_operator_units
+            _repoint_fullname "$newuser"
             PRIMARY_USER="$newuser"
             log_info "Primary account renamed to '$newuser'"
         else
@@ -433,6 +434,22 @@ step_set_user_credentials() {
 #   the sudoers result with `visudo -cf` BEFORE installing it, and keeps the
 #   old file (and says so) if the check fails.
 # ---------------------------------------------------------------------------
+
+# #222: after a rename the Log Out dialog still said "Log out Debian Live
+# user": live-config's default GECOS full name, which `usermod -l` keeps. Only
+# that default is replaced, so a full name the operator chose survives.
+LIVE_DEFAULT_FULLNAME="Debian Live user"
+_repoint_fullname() {
+    local new="$1" gecos fullname
+    gecos="$(getent passwd "$new" | cut -d: -f5)"
+    fullname="${gecos%%,*}"
+    [[ "$fullname" == "$LIVE_DEFAULT_FULLNAME" ]] || return 0
+    if usermod -c "$new" "$new" 2>/dev/null; then
+        log_info "Full name set to '$new' (was live-config's '$LIVE_DEFAULT_FULLNAME')"
+    else
+        log_warn "Could not change the full name; the Log Out dialog still says '$LIVE_DEFAULT_FULLNAME'"
+    fi
+}
 
 _repoint_privileges() {
     local old="$1" new="$2" tmp

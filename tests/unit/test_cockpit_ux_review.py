@@ -179,6 +179,16 @@ class F3Verdict(unittest.TestCase):
         self.assertEqual(u[0], "UNDER ATTACK")
         self.assertNotIn("BLIND", L.VERDICT_HOT)
 
+    def test_first_paint_reads_instead_of_alarming(self):
+        # #222: before the first status probe, BLIND/DEGRADED would be about
+        # a deck nobody has read yet; an attack (from the bus) still wins.
+        r = self.v(reading=True, blind="orionx-postured is not reporting", degraded=["firewall down"])
+        self.assertEqual(r, ("READING…", "first status read in progress", L.DIM))
+        self.assertNotIn("READING…", L.VERDICT_HOT)
+        self.assertEqual(self.v(72, reading=True)[0], "UNDER ATTACK")
+        self.assertEqual(self.v(reading=False, degraded=["firewall down"])[0], "DEGRADED")
+        self.assertEqual(L.deck_health({}, {}, False, dict.fromkeys(("FIREWALL", "NEBULA"), L.READING), {})["degraded"], [])
+
     def test_cpu_amber_during_a_task_is_busy(self):
         cpu = {"cpu": {"pct": 91.0, "level": "amber"}}
         self.assertEqual(self.v(levels=cpu, tasks=[{"name": "install clamav"}])[:2], ("BUSY", "cpu 91% · installing clamav"))
@@ -200,9 +210,26 @@ class F3Verdict(unittest.TestCase):
         h = L.deck_health({"state": "blind", "why": "IDS has no rules"}, st, True, {"FIREWALL": False},
                           {"readable": True, "chain_ok": False, "pending": [{"id": "p1"}]})
         self.assertEqual(h, {"blind": "IDS has no rules", "approvals": 1,
-                             "degraded": ["zeek failed", "firewall down", "healing audit chain does not verify"]})
+                             "degraded": ["zeek failed", "firewall down", "healing audit chain does not verify"],
+                             "off_by_hand": []})
         self.assertEqual(L.deck_health({"state": "pending", "why": ""}, {}, False, {"FIREWALL": None}, {}),
-                         {"blind": "", "degraded": [], "approvals": 0})
+                         {"blind": "", "degraded": [], "approvals": 0, "off_by_hand": []})
+
+    def test_a_sensor_stopped_by_hand_shows_in_the_header(self):
+        # #222: QA stopped Zeek by hand at Tier 1; the header still read
+        # NOMINAL and TIER 1 · ACTIVE. A hand stop is amber, never red/BLIND.
+        st = {"tier": "1", "ts": 1.0, "ids_expected": True, "ids_active": True, "rules_usable": True,
+              "sensors": {"suricata": {"source": "tier", "wanted": True, "state": "active", "capture_ifaces": ["e0"]},
+                          "zeek": {"source": "manual", "wanted": False, "state": "inactive", "capture_ifaces": []}}}
+        self.assertEqual(L.sensors_off_by_hand(st), ["zeek"])
+        self.assertEqual(L.posture_badge("1", st), ("TIER 1 · ACTIVE  · ZEEK OFF", "pending"))
+        h = L.deck_health(L.posture_header("1", st, True), st, True, {"FIREWALL": True}, {})
+        self.assertEqual((h["blind"], h["degraded"], h["off_by_hand"]), ("", [], ["zeek stopped by hand"]))
+        self.assertEqual(self.v(**h), ("WATCH", "zeek stopped by hand", L.AMBER))
+        # At Tier 0 nothing runs, and a sensor the tier stopped is not "by hand".
+        self.assertEqual(L.sensors_off_by_hand(dict(st, tier="0")), [])
+        tier_off = {"tier": "1", "sensors": {"zeek": {"source": "tier", "wanted": False}}}
+        self.assertEqual(L.sensors_off_by_hand(tier_off), [])
 
     def test_badge_checks_deception_at_tier_2(self):
         ok = {"ids_expected": True, "ids_active": True, "rules_usable": True}
@@ -300,6 +327,9 @@ class F9F10Palette(unittest.TestCase):
         self.assertEqual([L.led_state("NEBULA", v) for v in (True, "stopped", None, False)],
                          ["running", "stopped", "unknown", "failed"])
         self.assertEqual([L.led_state("FIREWALL", False), L.led_state("MESH", "not_joined")], ["down", "not_joined"])
+        # #222: before the first probe, nothing is claimed.
+        self.assertEqual({L.led_state(n, L.READING) for n in ("NEBULA", "FIREWALL", "MESH", "R.A.I.N.")}, {"reading"})
+        self.assertEqual(L.state_look("service", "reading"), ("reading…", "dim"))
 
     def test_off_is_an_led_never_a_word(self):
         self.assertLess(contrast(L.OFF, PANEL), 3.0)

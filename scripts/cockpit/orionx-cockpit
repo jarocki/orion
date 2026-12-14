@@ -231,7 +231,9 @@ class Cockpit(Gtk.Window):
         self.pressure_shown = 0.0
         self.flash = 0.0                    # 1.0 on a new threat warning/critical, decays
         self.pill_pulse = 0.0               # 1.0 on the deck's own warning: one amber pulse (F2)
-        self.systems = {"NEBULA": False, "FIREWALL": False, "MESH": False, "R.A.I.N.": False}
+        # #222: "reading…" until the first sys probe returns, never DOWN/FAILED.
+        self.systems = dict.fromkeys(("NEBULA", "FIREWALL", "MESH", "R.A.I.N."), L.READING)
+        self._sys_read = False             # the first _apply_sys has landed
         self.vitals: dict = {}
         self.crossings = V.Crossings()   # held levels, the bus alarm's rule (QA N6)
         self.net_picture: dict = {}    # network_picture.collect() (#93); {} until the first sys poll
@@ -394,6 +396,7 @@ class Cockpit(Gtk.Window):
             self._say(f"\u2717 status probes failed: {err}", "error")
             return
         self.systems.update(d["systems"])
+        self._sys_read = True
         self.posture, self.posture_status, self.heal = d["posture"], d["posture_status"], d["heal"]
         self.posture_req_at = d.get("posture_req_at", 0.0)
         self.net_picture = d.get("net_picture") or {}
@@ -425,6 +428,11 @@ class Cockpit(Gtk.Window):
         """The tier pill (F3): posture_header() over postured's status, with
         posture_data's own words for the request in 'text'."""
         now = time.time()
+        if not self._sys_read:
+            # #222: neither the request file nor postured's status is read yet;
+            # the initial "0" would draw TIER 0 · PASSIVE as if it were known.
+            return {"label": "TIER · reading…", "state": "ok", "enforced": "", "requested": "",
+                    "why": "", "text": "first status read in progress", "fresh": False}
         st = self.posture_status or {}
         rv = PD.verdict(self.posture, st, self.posture_req_at, now)
         hdr = L.posture_header(self.posture, st, PD.is_fresh(st, now), rv["state"])
@@ -434,6 +442,7 @@ class Cockpit(Gtk.Window):
     def verdict(self) -> tuple:
         hdr = self.posture_view()
         health = L.deck_health(hdr, self.posture_status, hdr["fresh"], self.systems, self.heal)
+        health["reading"] = not self._sys_read
         return L.deck_verdict(self.pressure_target, V.sustained_levels(self.vitals or {}, self.crossings), self.glance["src"],
                               self.tasks, self.glance["p_delta"], health=health)
 

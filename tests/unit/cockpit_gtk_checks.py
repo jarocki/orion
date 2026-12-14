@@ -365,6 +365,16 @@ cw = CK.Cockpit(tab="live")
 build_s = time.time() - t0
 cw.set_default_size(1366, 701)
 cw.show_all()
+# #222: first paint, before the (3 s) systemctl probe returns: nothing is
+# claimed. QA saw DEGRADED "firewall down", NEBULA FAILED and FIREWALL/MESH/
+# R.A.I.N. DOWN in red for ~25 s at launch.
+ck(not cw._sys_read and set(cw.systems.values()) == {CK.L.READING},
+   f"before the first probe every SYSTEMS value is reading ({cw.systems})")
+_first = [CK.L.state_look("service", CK.L.led_state(n, v)) for n, v in cw.systems.items()]
+ck(all(w == ("reading…", "dim") for w in _first), f"and draws a dim 'reading…', not DOWN/FAILED ({_first})")
+_v = cw.verdict()
+ck(_v[0] == "READING…" and "firewall" not in _v[1] and _v[2] == CK.L.DIM, f"the verdict reads, it does not alarm ({_v[:2]})")
+ck(cw.posture_view()["label"] == "TIER · reading…", f"the tier pill claims no tier yet ({cw.posture_view()['label']})")
 ck(build_s < 2.0, f"window built in {build_s:.2f} s with a 3 s systemctl (was serial, 30 s+ with Matrix unreachable)")
 ticks = {"n": 0}
 from gi.repository import GLib  # noqa: E402
@@ -546,6 +556,7 @@ cw.heal = {"readable": True, "chain_ok": True, "pending": [{"id": "p1", "action"
                          "reason": "a host that swept our ports is scanning us; drop it", "event_id": "e1"}],
            "proposed_window": 1800.0, "autonomy": {"block_ip": "propose"}}
 cw.systems = {"NEBULA": True, "FIREWALL": False, "MESH": None, "R.A.I.N.": True}
+cw._sys_read = True            # the values below stand in for a probe that returned
 long = "ET SCAN Potential SSH Scan OUTBOUND from 192.168.4.57 to 203.0.113.9 port 22 — repeated 41 times in 60 s by the same source"
 for i, sev in enumerate(("info", "notice", "warning", "critical") * 6):
     cw.tail.events.append({"ts": time.time() - i * 90, "severity": sev, "source": "suricata", "category": "ids",
@@ -971,6 +982,7 @@ cw.vitals = {"hostname": "orionx-deck", "primary_ipv4": "10.0.2.15", "gateway": 
              "mem": {"used_pct": 40.0, "total_kib": 8000000, "available_kib": 4800000},
              "disk": {"used_pct": 30.0, "free_bytes": 1, "path": "/"}, "cpu_pct": 10.0}
 cw.systems = {"NEBULA": True, "FIREWALL": True, "MESH": "not_joined", "R.A.I.N.": True}
+cw._sys_read = True
 cw.heal = {"readable": True, "chain_ok": True, "pending": [], "active": [], "proposed": []}
 cw.tasks, cw.pressure_target = [], 0.0
 cw.glance = {"src": {"active": 0, "new": 0, "top": None}, "net": {"new_hosts": [], "gateway_change": None}, "p_delta": None}
