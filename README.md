@@ -1,6 +1,6 @@
 # Orion-X Phoenix Edition — Cyberdeck for the Good Guys
 
-**Source version:** v3.5.0 (Nebula runs Qwen3.5-2B under Apache-2.0 and answers from an Orion handbook; Vantage joins the network page and the Attack Map; a User Guide desktop icon; the release tag on every UI; includes v3.0.1 through v3.2.0). **Latest ISO:** [v3.2.0](https://github.com/jarocki/orion/releases/tag/v3.2.0) — CI-built and gated from the tag, signed by the owner (2026-12-05), not yet booted on hardware; previous: [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) (2026-11-19, also not booted on hardware), [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
+**Source version:** v3.5.0 (Nebula runs Qwen3.5-2B under Apache-2.0 and answers from an Orion handbook; Vantage joins the network page and the Attack Map; a User Guide desktop icon; the release tag on every UI; includes v3.0.1 through v3.2.0). **Latest ISO:** [v3.5.0](https://github.com/jarocki/orion/releases/tag/v3.5.0) — CI-built and gated from the tag, signed by the owner (2026-12-14), not yet booted on hardware; previous: [v3.2.0](https://github.com/jarocki/orion/releases/tag/v3.2.0) (2026-12-05, also not booted on hardware), [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) (2026-11-19, also not booted on hardware), [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
 **Base:** Debian 13 "trixie" live (kernel 6.12, Python 3.13, XFCE 4.20) | **Runtime:** Qwen3.5-2B (Apache-2.0)
 **Previous line:** v2.1.0-bullseye-rain (final Debian 11 build, kept as a known-good fallback)
 
@@ -23,7 +23,7 @@ Mission verbs: **monitor** / **detect** / **defend** / **triage** / **timeline**
 
 > **Tested hardware.** Orion-X v3.0.0 has been boot-tested on the Lenovo reference
 > laptop (Intel Bay Trail, UEFI; 2026-10-18); v3.1.0 and v3.1.4 on an HP
-> Pavilion (8 GB; 2026-10-26 and 2026-11-06); v3.1.5 to v3.2.0 in QEMU only
+> Pavilion (8 GB; 2026-10-26 and 2026-11-06); v3.1.5 to v3.5.0 in QEMU only
 > (BIOS + UEFI). Other machines are untested, so
 > please report anything confusing or broken via the
 > [issue tracker](https://github.com/jarocki/orion/issues/new/choose). What it
@@ -224,19 +224,19 @@ and uninstall is announced on the event bus. See the
 
 ### 1. Get the ISO
 
-**Latest ISO, v3.2.0 (3.17 GB):** GitHub caps release assets
-at 2 GB per file, and every Debian 13 build so far has been about 3.1 GB, so
-the ISO is published as signed `.part-*` files (64 MiB each, forty-eight for v3.2.0 and v3.1.4 to v3.1.6; releases before v3.1.4 used 190 MiB parts) plus `SHA256SUMS`/`SHA512SUMS`
+**Latest ISO, v3.5.0 (2.66 GB):** GitHub caps release assets
+at 2 GB per file, and every Debian 13 build so far has been 2.6 to 3.2 GB, so
+the ISO is published as signed `.part-*` files (64 MiB each: forty for v3.5.0, forty-eight for v3.2.0 and v3.1.4 to v3.1.6; releases before v3.1.4 used 190 MiB parts) plus `SHA256SUMS`/`SHA512SUMS`
 and `REASSEMBLE.txt` on the
-[release page](https://github.com/jarocki/orion/releases/tag/v3.2.0).
+[release page](https://github.com/jarocki/orion/releases/tag/v3.5.0).
 Download all of them into one directory, then:
 
 ```bash
-cat orionx-phoenix-edition-v3.2.0.iso.part-* > orionx-phoenix-edition-v3.2.0.iso
+cat orionx-phoenix-edition-v3.5.0.iso.part-* > orionx-phoenix-edition-v3.5.0.iso
 shasum -a 256 -c SHA256SUMS      # Linux: sha256sum -c SHA256SUMS
 ```
 
-The v3.2.0 ISO hashes to `c6d14bbde1ce719131c47ad474c874c3a33e7800c327647c102190db21f206f4` (3,172,106,240 bytes).
+The v3.5.0 ISO hashes to `1e5ec3ca4a0d8b7faa915d5ca0874d02e6072e1d847715cdd3773fc13f7be062` (2,659,762,176 bytes).
 
 **Verify the signature before you boot it.** Every release is signed with:
 
@@ -253,7 +253,7 @@ shasum -a 256 -c SHA256SUMS                  # Linux: sha256sum -c SHA256SUMS
 Check that fingerprint against a source other than this page. A checksum on the
 same page as the download proves only that the file matches what the page says.
 
-The reassembled ISO must match its line in the signed `SHA256SUMS` (for v3.2.0,
+The reassembled ISO must match its line in the signed `SHA256SUMS` (for v3.5.0,
 the hash above). A single `.part-*` file is not bootable
 on its own.
 
@@ -342,8 +342,8 @@ sudo orionx-diag --category nebula
 ```
 
 Expected: all identity, manifest, packages, files, and systemd categories PASS.
-For the v3.2.0 ISO, `grep ISO_VERSION= /etc/orionx-version` prints
-`ISO_VERSION=v3.2.0`; every release prints its own tag.
+For the v3.5.0 ISO, `grep ISO_VERSION= /etc/orionx-version` prints
+`ISO_VERSION=v3.5.0`; every release prints its own tag.
 See `docs/orionx-diag.md` for interpreting results.
 
 ---
@@ -430,7 +430,7 @@ without the bundled model.
 
 ## Known issues
 
-Open for v3.2.0 (each links to its tracking issue):
+Open for v3.5.0 (each links to its tracking issue):
 
 - **Waiting on a hardware boot:** narration latency on the reference deck
   ([#96](https://github.com/jarocki/orion/issues/96)), why an `apt install` on
@@ -440,18 +440,18 @@ Open for v3.2.0 (each links to its tracking issue):
   `sudo /opt/orionx/optional/deck-check.sh` on the deck and attach its tarball;
   it collects the evidence for all three.
 - **Idle RAM is about 1.1 GB** in the 2 GiB test VM once the desktop has
-  finished starting; the budget is 1.25 GiB for v3.2.0, and
+  finished starting; the budget is 1.25 GiB, and
   [#218](https://github.com/jarocki/orion/issues/218) tracks bringing it back
   under 1 GiB. On a 2 GB deck with no swap, loading the Nebula model (about
-  2 GB) next to the desktop leaves little room.
+  1.5 GB since v3.5.0) next to the desktop leaves little room.
 - **Passwordless administrator rights until a password is set**
   ([#203](https://github.com/jarocki/orion/issues/203)): a boot on which the
   wizard sets no password (left blank, or the no-questions entry) keeps
   live-config's password-free `sudo` and polkit; the wizard's summary says
   so. Setting a password restricts both (DEC-PHASE13-123).
 
-Missing in v3.2.0, each planned for v3.5.0 (the User Guide's
-[Known limitations in v3.2.0](docs/User_Guide.md#known-limitations-in-v320)
+Missing in v3.5.0, each planned for v3.6.0 (the User Guide's
+[Known limitations in v3.5.0](docs/User_Guide.md#known-limitations-in-v350)
 says more):
 
 - **No screenshot tool** on the image; Print Screen does nothing
