@@ -245,7 +245,7 @@ class Vantage232(unittest.TestCase):
         osint = ROOT / "iso/config/includes.chroot/opt/orionx/osint"
         src = (ROOT / "scripts/cockpit_tabs/sections/net_picture.py").read_text()
         self.assertIn('PAGE_BUTTON = "Open Vantage"', src)
-        self.assertNotIn("Open the page", src)
+        self.assertNotIn('Gtk.Button(label="Open the page")', src)  # the rationale may quote it
         page = (osint / "network/index.html").read_text()
         self.assertIn("&middot; Vantage</h1>", page)
         self.assertIn("Network Terrain &amp; Activity Explorer", page)
