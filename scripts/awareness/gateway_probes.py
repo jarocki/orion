@@ -2,7 +2,7 @@
 """gateway_probes — the two ACTIVE things beneath the passive network picture (#94).
 
 network_picture.py (#93) reads tables and logs and transmits nothing. This
-module is where the Workbench "This network" page grows its only transmitters,
+module is where the Workbench Vantage page grows its only transmitters,
 kept apart because they cross two different trust boundaries:
 
   Part A  gateway identity  — SSDP M-SEARCH on the LOCAL segment, then the

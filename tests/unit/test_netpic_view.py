@@ -189,7 +189,7 @@ if __name__ == "__main__":
 
 
 class QaRound1(unittest.TestCase):
-    """QA on the v3.2.0 candidate: the Network tab and the This network page."""
+    """QA on the v3.2.0 candidate: the Network tab and the network page (now Vantage)."""
 
     def test_open_the_page_carries_the_window(self):
         sys.path.insert(0, str(ROOT / "scripts" / "osint"))
@@ -209,3 +209,47 @@ class QaRound1(unittest.TestCase):
         self.assertEqual(level, "info")
         self.assertIn("Tier 1", text)
         self.assertNotIn("orionx-optional install", text)
+
+
+class Vantage232(unittest.TestCase):
+    """#232 / DEC-PHASE13-218: the page is Vantage; the upstream card reads as rows."""
+
+    OUTBOUND = {"id": "outbound", "state": "ok", "generated": NOW, "result": {
+        "dns": {"verdict": "filtered", "rows": [
+            {"name": "example.com", "system": ["93.184.215.14"], "system_verdict": "ok",
+             "direct": ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"], "direct_verdict": "ok"},
+            {"name": "blocked.example", "system": [], "system_verdict": "blocked",
+             "direct": ["192.0.2.7"], "direct_verdict": "ok"}],
+            "nxdomain": {"name": "nx.example", "verdict": "honest"}},
+        "ports": {"verdict": "some blocked", "rows": [
+            {"port": 443, "host": "example.com", "service": "https", "result": "open"},
+            {"port": 25, "host": "smtp.example", "service": "smtp", "result": "blocked"}]},
+        "errors": [], "sent": "4 DNS queries, 2 TCP connects", "elapsed_ms": 12}}
+
+    def test_each_blocked_or_filtered_item_is_its_own_label_value_row(self):
+        card = N.probe_card(N.GP.describe()[1], self.OUTBOUND)
+        kv = [N.split_kv(t) for k, t in card["lines"] if k == "kv"]
+        self.assertIn(("blocked.example · system resolver", "— (blocked)"), kv)
+        self.assertIn(("blocked.example · direct", "192.0.2.7 (ok)"), kv)
+        self.assertIn(("25 smtp.example (smtp)", "blocked"), kv)
+        self.assertIn(("443 example.com (https)", "open"), kv)
+        # no run-together line: no kv value carries a second item after "; "
+        self.assertFalse([v for _l, v in kv if "; " in v], kv)
+
+    def test_split_kv_keeps_an_ipv6_value_whole(self):
+        self.assertEqual(N.split_kv("example.com · direct: 2606:2800::1 (ok)"),
+                         ("example.com · direct", "2606:2800::1 (ok)"))
+        self.assertEqual(N.split_kv("no separator"), ("", "no separator"))
+
+    def test_one_name_everywhere(self):
+        osint = ROOT / "iso/config/includes.chroot/opt/orionx/osint"
+        src = (ROOT / "scripts/cockpit_tabs/sections/net_picture.py").read_text()
+        self.assertIn('PAGE_BUTTON = "Open Vantage"', src)
+        self.assertNotIn("Open the page", src)
+        page = (osint / "network/index.html").read_text()
+        self.assertIn("&middot; Vantage</h1>", page)
+        self.assertIn("Network Terrain &amp; Activity Explorer", page)
+        links = json.loads((osint / "links.json").read_text())
+        names = {e["id"]: e["name"] for e in links["local"]}
+        self.assertEqual(names.get("network"), "Vantage")
+        self.assertNotIn("pewpew", names, "one Workbench tile: the Attack Map is Vantage's Activity")

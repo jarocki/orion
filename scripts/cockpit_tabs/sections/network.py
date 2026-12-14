@@ -50,7 +50,7 @@ from gi.repository import GLib, Gtk, Pango  # type: ignore[import]  # noqa: E402
 from ..helpers import net_data as N  # noqa: E402
 from ..helpers import style, ux  # noqa: E402
 from ..helpers.background import Poller, run_async  # noqa: E402
-from . import net_picture as NPIC  # noqa: E402  (DEC-PHASE13-086: the This network picture)
+from . import net_picture as NPIC  # noqa: E402  (DEC-PHASE13-086: Vantage's terrain picture)
 from . import tiles as TL  # noqa: E402  (Pinned: number cells of a fixed natural width)
 
 _POLL_MS = 2000
@@ -139,7 +139,7 @@ def build_section() -> Gtk.Widget:
 
     box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 6)
 
-    # --- This network, neighbours, gateway and upstream probes (DEC-PHASE13-086) --
+    # --- Vantage terrain, neighbours, gateway and upstream probes (DEC-PHASE13-086) --
     # The Workbench page's whole picture, from the same module (net_picture.py).
     picture = NPIC.build()
     box.pack_start(picture.box, False, False, 0)
