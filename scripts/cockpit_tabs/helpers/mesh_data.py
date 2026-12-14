@@ -146,6 +146,33 @@ def snapshot_age(snap: dict[str, Any] | None, now: float) -> float | None:
 #   three answers. Every surface now asks mesh_summary(load_snapshot()) and
 #   prints its text; past MESH_STALE_AFTER the verdict is "stale", with the
 #   age and the timer to check, and no surface calls sudo.
+#
+# @decision DEC-PHASE13-217
+# @category COCKPIT
+# @date 2026-12-13
+# @title v3.2.0 QA P3s (#241): "not joined" outranks "stale"; freshen-yara
+#   pins reversinglabs to develop and reports per ruleset; the beacon probe
+#   checks the timer on a joined deck
+# @status accepted
+# @rationale Claude, fixing #241 (v3.2.0 final QA, 2026-12-03). (1) After
+#   `orionx-mesh leave` the panel widget and the Mesh tab said "stale" with
+#   "Is the snapshot timer running?" 30 s later: leave writes active:false
+#   and stops that timer, and mesh_summary judged age first. A snapshot with
+#   active:false now reads "not joined" however old, unless wg0 is up (a
+#   re-join the timer has not picked up, which stays "stale"). Every surface
+#   prints mesh_summary, so this one change fixes them all. (2)
+#   reversinglabs-yara-rules has no `master` branch (`git ls-remote --symref`
+#   HEAD: refs/heads/develop), and orionx-freshen-yara ran under set -e, so
+#   that clone (rc=128) stopped the other rulesets. LOCKFILE.json now pins
+#   develop; each ruleset is fetched on its own, reported OK or FAILED, and the
+#   script exits 1 if any failed. (3) runtime-verify.sh's mesh_beacon_active
+#   demanded an active beacon on a joined deck, but the beacon is a oneshot
+#   between timer runs. With wg0 it now requires the beacon not failed and,
+#   in discovery mode, its timer active. The issue names
+#   orionx-mesh-beacon.timer; no such unit exists. The beacon's timer is
+#   orionx-mesh-discover.timer (Unit=orionx-mesh-beacon.service), and a
+#   --config join does not start it (DEC-PHASE12-097, MESH_UNITS_DISCOVERY), so
+#   in config mode only "not failed" is checked.
 MESH_STALE_AFTER = 30.0
 _TIMER_HINT = "sudo systemctl status orionx-mesh-status.timer"
 
@@ -178,14 +205,20 @@ def mesh_summary(snap: dict[str, Any] | None, now: float,
     live = sum(1 for p in peers if peer_state(p.get("handshake_age")) == "live")
     stalep = sum(1 for p in peers if peer_state(p.get("handshake_age")) == "stale")
     out.update(peers=len(peers), live=live, stale_peers=stalep)
-    if age > MESH_STALE_AFTER:
+    stale = age > MESH_STALE_AFTER
+    # DEC-PHASE13-217: `active` is read before the age. leave writes
+    # active:false and then stops the snapshot timer, so that snapshot only
+    # gets older; it still means "not joined". The one exception is wg0 up
+    # under an old active:false snapshot: the deck re-joined and the timer is
+    # not refreshing, which is genuinely unknown, so it stays "stale".
+    if not snap.get("active") and not (stale and wg_up):
+        out.update(state="down", short="—",
+                   text="Mesh: not joined — press Start Mesh (or: sudo orionx-mesh join)")
+        return out
+    if stale:
         out.update(state="stale", short=f"◆ stale ({age:.0f} s)",
                    text=f"Mesh: snapshot stale ({age:.0f} s old) — the state below may be wrong. "
                         f"Is the snapshot timer running? {_TIMER_HINT}")
-        return out
-    if not snap.get("active"):
-        out.update(state="down", short="—",
-                   text="Mesh: not joined — press Start Mesh (or: sudo orionx-mesh join)")
         return out
     out.update(state="active", short=f"◆ {live} peer{'s' if live != 1 else ''}",
                text=f"Mesh: active — {len(peers)} node(s) known, {live} live"
