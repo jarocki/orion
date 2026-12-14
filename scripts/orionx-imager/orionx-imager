@@ -609,6 +609,23 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _tk_missing_hint(exc: BaseException) -> str:
+    """How to get Tk for *this* interpreter. On macOS, Homebrew ships Tk per
+    Python minor version (python-tk@3.N), so a Homebrew upgrade that moves
+    `python3` to a new minor version leaves the GUI without Tk until the
+    matching formula is installed."""
+    ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+    if sys.platform == "darwin":
+        how = (f"On macOS with Homebrew (this is Python {ver} at {sys.executable}):\n"
+               f"  brew install python-tk@{ver}\n"
+               "or run the imager with a Python that already has Tk, e.g.:\n"
+               "  python3.14 scripts/orionx-imager/orionx-imager")
+    else:
+        how = "On Linux, install it with:  sudo apt install python3-tk"
+    return (f"ERROR: Cannot import tkinter ({exc}).\n{how}\n"
+            "Then re-run, or use CLI mode: --list-devices / --iso / --target")
+
+
 def main() -> int:
     parser = _build_parser()
     args = parser.parse_args()
@@ -647,12 +664,7 @@ def main() -> int:
         import tkinter as tk
         from tkinter import simpledialog  # noqa: F401 — pre-import to catch missing tk early
     except ImportError as exc:
-        print(
-            f"ERROR: Cannot import tkinter ({exc}).\n"
-            "On Linux, install it with:  sudo apt install python3-tk\n"
-            "Then re-run, or use CLI mode: --list-devices / --iso / --target",
-            file=sys.stderr,
-        )
+        print(_tk_missing_hint(exc), file=sys.stderr)
         return 1
 
     try:
