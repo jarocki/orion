@@ -307,6 +307,28 @@ else
          "User Guide missing from staged ISO docs"
 fi
 
+# The Orion handbook (#258, DEC-PHASE13-214): built by hook 0815 from the
+# guide above. It must exist, be read-only, and record the SHA-256 of the
+# guide that ships beside it, so a guide edit that did not reach the index
+# fails here.
+HB="$SQF/opt/orionx/nebula/handbook.sqlite"
+if [[ -f "$HB" ]]; then
+    pass "/opt/orionx/nebula/handbook.sqlite present"
+    if python3 -I "$REPO_ROOT/scripts/nebula/handbook.py" check "$HB" "$SQF/usr/share/doc/orionx/User_Guide.md" >/dev/null 2>&1; then
+        pass "handbook index was built from the shipped User Guide"
+    else
+        fail "handbook index was built from the shipped User Guide" \
+             "guide_sha256 in the index differs from the shipped User_Guide.md (stale index)"
+    fi
+    if [[ "$(stat -c %a "$HB" 2>/dev/null || stat -f %Lp "$HB")" == "444" ]]; then
+        pass "handbook index is read-only (0444)"
+    else
+        fail "handbook index is read-only (0444)" "mode $(stat -c %a "$HB" 2>/dev/null || stat -f %Lp "$HB")"
+    fi
+else
+    fail "/opt/orionx/nebula/handbook.sqlite present" "hook 0815-nebula-handbook did not build the index"
+fi
+
 # ===========================================================================
 # 6. PATH symlinks (created by 0700-orionx-setup.hook.chroot)
 # ===========================================================================
