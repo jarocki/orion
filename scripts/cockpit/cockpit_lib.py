@@ -1756,6 +1756,10 @@ def deck_health(posture: dict[str, str] | None, status: dict[str, Any] | None, f
 #   runs is the task, not a warning: BUSY "cpu 91% · installing clamav". The
 #   header's tier pill shows the ENFORCED tier and a pending request as
 #   "TIER 0 · PASSIVE → 1 requested" (posture_header).
+#   Amended 2026-12-13 (#222): READING… (dim) sits above all of these until
+#   the first status probe returns, outranked only by UNDER ATTACK; a sensor
+#   stopped by hand under Tier 1/2 is WATCH ("zeek stopped by hand"), amber
+#   in the tier pill, never BLIND or DEGRADED.
 def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, tasks: list[dict],
                  pressure_delta: float | None = None,
                  health: dict[str, Any] | None = None) -> tuple[str, str, tuple[float, float, float]]:

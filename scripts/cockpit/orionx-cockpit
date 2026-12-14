@@ -75,6 +75,10 @@ FPS_MS = 160          # ~6 fps redraw
 POLL_EVENTS_MS = 500
 POLL_NET_MS = 1000
 POLL_SYS_MS = 5000
+# #222: how long the first status probe may take before "reading…" becomes
+# UNKNOWN. QA measured ~25 s at autologin; past 60 s a probe that never
+# returns must not keep the header calm.
+FIRST_READ_MAX_S = 60.0
 POLL_VITALS_MS = 2000      # deck vitals (DEC-PHASE12-049): two /proc/stat samples apart
 # The window wears the same gauge as its launcher (#103), so the tasklist and
 # Alt-Tab match the menu. The Phoenix PNG is the fallback for a session whose
@@ -428,7 +432,7 @@ class Cockpit(Gtk.Window):
         """The tier pill (F3): posture_header() over postured's status, with
         posture_data's own words for the request in 'text'."""
         now = time.time()
-        if not self._sys_read:
+        if self._first_reading():
             # #222: neither the request file nor postured's status is read yet;
             # the initial "0" would draw TIER 0 · PASSIVE as if it were known.
             return {"label": "TIER · reading…", "state": "ok", "enforced": "", "requested": "",
@@ -439,10 +443,16 @@ class Cockpit(Gtk.Window):
         hdr["text"], hdr["fresh"] = rv["text"], PD.is_fresh(st, now)
         return hdr
 
+    def _first_reading(self) -> bool:
+        """True while the first sys probe is pending and still inside FIRST_READ_MAX_S (#222)."""
+        return not self._sys_read and time.time() - self.t0 < FIRST_READ_MAX_S
+
     def verdict(self) -> tuple:
+        if not self._sys_read and not self._first_reading():
+            return "UNKNOWN", f"status probe has not returned in {FIRST_READ_MAX_S:.0f} s", L.AMBER
         hdr = self.posture_view()
         health = L.deck_health(hdr, self.posture_status, hdr["fresh"], self.systems, self.heal)
-        health["reading"] = not self._sys_read
+        health["reading"] = self._first_reading()
         return L.deck_verdict(self.pressure_target, V.sustained_levels(self.vitals or {}, self.crossings), self.glance["src"],
                               self.tasks, self.glance["p_delta"], health=health)
 
@@ -1558,6 +1568,8 @@ class Cockpit(Gtk.Window):
         # SYSTEMS_MIN_H floor (they used to sit 13 px below its bottom edge).
         ly = cy + max(14.0, ch / 2)
         for i, (name, ok) in enumerate(items):
+            if ok == L.READING and not self._first_reading():
+                ok = None                  # #222: past FIRST_READ_MAX_S it is UNKNOWN, not "reading…"
             lx = cx + col_w * i + 14
             # DEC-PHASE13-094: word and colour from STATE_WORDS; a state that
             # is off on purpose (STOPPED, NOT JOINED) is a grey word on the OFF LED.

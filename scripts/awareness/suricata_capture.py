@@ -164,9 +164,9 @@ ENGINE_BANNER = "This is Suricata version"
 #   is reported at once; an unreadable log or a wedged start is reported at
 #   the 180 s ceiling. Not done here: the tier still reads "enforced" while
 #   the engine loads (header semantics, #222 follow-up).
-# Written once per run, after rules are loaded and the capture threads are up
-# (measured on Suricata 7: "Threads created -> W: 1 FM: 1 FR: 1   Engine
-# started."). The readiness signal verification waits for (#222).
+# Written once per run, after rules are loaded and the capture threads are up;
+# the module docstring records the engine reporting "Engine started." with
+# distinct cluster ids. The readiness signal verification waits for (#222).
 ENGINE_READY = "Engine started"
 
 SURICATA_BIN = "suricata"

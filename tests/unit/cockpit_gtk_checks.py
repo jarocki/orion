@@ -375,6 +375,11 @@ ck(all(w == ("reading…", "dim") for w in _first), f"and draws a dim 'reading�
 _v = cw.verdict()
 ck(_v[0] == "READING…" and "firewall" not in _v[1] and _v[2] == CK.L.DIM, f"the verdict reads, it does not alarm ({_v[:2]})")
 ck(cw.posture_view()["label"] == "TIER · reading…", f"the tier pill claims no tier yet ({cw.posture_view()['label']})")
+_t0 = cw.t0
+cw.t0 -= CK.FIRST_READ_MAX_S + 1
+_v = cw.verdict()
+ck(_v[0] == "UNKNOWN" and _v[2] == CK.L.AMBER, f"a probe that never returns is UNKNOWN (amber) after {CK.FIRST_READ_MAX_S:.0f} s, not calm ({_v[:2]})")
+cw.t0 = _t0
 ck(build_s < 2.0, f"window built in {build_s:.2f} s with a 3 s systemctl (was serial, 30 s+ with Matrix unreachable)")
 ticks = {"n": 0}
 from gi.repository import GLib  # noqa: E402
