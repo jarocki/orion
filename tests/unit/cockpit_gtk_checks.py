@@ -1815,13 +1815,35 @@ _sent = [r for r in _kv if any(isinstance(c, Gtk.Label) and "M-SEARCH" in c.get_
 ck(_sent and all(any(isinstance(c, Gtk.Button) and c.get_label() == "copy" for c in r.get_children()) for r in _kv),
    f"each probe result is its own row with a copy button ({len(_kv)} rows)")
 if _sent:
-    _val = [c.get_text() for c in walk(_sent[0]) if isinstance(c, Gtk.Label)][-1]
+    _val = _sent[0].get_children()[1].get_text()   # [label, value, copy]
     _copied = NPS.copy_text(_val, "Sent")
     ck(_copied == _val and "M-SEARCH" in _val, f"copy puts the value alone on the clipboard ({_val[:50]!r})")
 _y = NP_PANEL.cards["gateway"]["gb"].translate_coordinates(net_page.get_child(), 0, 0)
 if _y:
     _adj.set_value(max(0, _y[1] - 60))
 shot(cw, "cockpit-network-probes")
+# #232: a finished upstream probe with filtering and blocking, drawn into the
+# card from a fixture result (nothing transmits), so its rows can be checked.
+_UP = {"id": "outbound", "state": "ok", "generated": 1790658600.0, "result": {
+    "dns": {"verdict": "filtered", "rows": [
+        {"name": "example.com", "system": ["93.184.215.14"], "system_verdict": "ok",
+         "direct": ["93.184.215.14"], "direct_verdict": "ok"},
+        {"name": "blocked.example", "system": [], "system_verdict": "blocked",
+         "direct": ["192.0.2.7"], "direct_verdict": "ok"}],
+        "nxdomain": {"name": "nx.invalid", "verdict": "honest"}},
+    "ports": {"verdict": "some blocked", "rows": [
+        {"port": 443, "host": "example.com", "service": "https", "result": "open"},
+        {"port": 853, "host": "dns.example", "service": "dns-over-tls", "result": "blocked"},
+        {"port": 22, "host": "ssh.example", "service": "ssh", "result": "open"}]},
+    "errors": [], "sent": "4 DNS queries, 3 TCP connects", "elapsed_ms": 12}}
+NP_PANEL.entries["outbound"] = _UP
+NP_PANEL._draw_card("outbound")
+pump(0.4)
+_ups = [r for r in NP_PANEL.cards["outbound"]["result"].get_children() if isinstance(r, Gtk.Box)]
+_upv = {r.get_children()[0].get_text(): r.get_children()[1].get_text() for r in _ups}
+ck(_upv.get("blocked.example · system resolver") == "— (blocked)" and _upv.get("853 dns.example (dns-over-tls)") == "blocked"
+   and all(isinstance(r.get_children()[-1], Gtk.Button) for r in _ups),
+   f"each filtered or blocked item is its own label/value row with copy ({len(_ups)} rows)")
 net_min = net_page.get_preferred_width()[0]
 ck(net_min <= 754, f"the Network tab can shrink to {net_min} px (<= 754, the Orion Tools tab's minimum)")
 # QA (v3.2.0 candidate): the Interfaces columns shifted ~32 px as the rates
