@@ -189,6 +189,14 @@ class F3Verdict(unittest.TestCase):
         self.assertEqual(self.v(reading=False, degraded=["firewall down"])[0], "DEGRADED")
         self.assertEqual(L.deck_health({}, {}, False, dict.fromkeys(("FIREWALL", "NEBULA"), L.READING), {})["degraded"], [])
 
+    def test_stalled_probe_is_unknown_but_never_hides_an_attack(self):
+        # #222 + security review: a first probe that never returns reads
+        # UNKNOWN (amber), but it is ranked, so UNDER ATTACK still wins.
+        u = self.v(probe_stalled_s=60.0, blind="orionx-postured is not reporting")
+        self.assertEqual(u, ("UNKNOWN", "status probe has not returned in 60 s", L.AMBER))
+        self.assertEqual(self.v(72, probe_stalled_s=60.0)[0], "UNDER ATTACK")
+        self.assertEqual(self.v(probe_stalled_s=0, degraded=["firewall down"])[0], "DEGRADED")
+
     def test_cpu_amber_during_a_task_is_busy(self):
         cpu = {"cpu": {"pct": 91.0, "level": "amber"}}
         self.assertEqual(self.v(levels=cpu, tasks=[{"name": "install clamav"}])[:2], ("BUSY", "cpu 91% · installing clamav"))

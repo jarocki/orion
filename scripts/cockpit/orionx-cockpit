@@ -448,11 +448,12 @@ class Cockpit(Gtk.Window):
         return not self._sys_read and time.time() - self.t0 < FIRST_READ_MAX_S
 
     def verdict(self) -> tuple:
-        if not self._sys_read and not self._first_reading():
-            return "UNKNOWN", f"status probe has not returned in {FIRST_READ_MAX_S:.0f} s", L.AMBER
         hdr = self.posture_view()
         health = L.deck_health(hdr, self.posture_status, hdr["fresh"], self.systems, self.heal)
         health["reading"] = self._first_reading()
+        # #222: a probe that never returns is UNKNOWN, but deck_verdict ranks
+        # it, so UNDER ATTACK (from the event bus) still outranks it.
+        health["probe_stalled_s"] = FIRST_READ_MAX_S if (not self._sys_read and not health["reading"]) else 0
         return L.deck_verdict(self.pressure_target, V.sustained_levels(self.vitals or {}, self.crossings), self.glance["src"],
                               self.tasks, self.glance["p_delta"], health=health)
 

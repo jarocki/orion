@@ -1777,12 +1777,17 @@ def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, 
     degraded = list(health.get("degraded") or [])
     approvals = int(health.get("approvals") or 0)
     parts = []
-    if health.get("reading") and not (pressure_value >= 60 or (sources.get("new", 0) >= 2 and (pressure_delta or 0) > 10)):
+    under_attack = pressure_value >= 60 or (sources.get("new", 0) >= 2 and (pressure_delta or 0) > 10)
+    if health.get("reading") and not under_attack:
         # #222: before the first status probe returns, an empty posture status
         # and unread SYSTEMS would say BLIND or DEGRADED ("firewall down")
         # about a deck nobody has looked at yet. Only an attack, which comes
         # from the event bus and not from the probe, outranks "reading".
         return "READING…", "first status read in progress", DIM
+    if health.get("probe_stalled_s") and not under_attack:
+        # #222: the first probe never returned. Say so (amber), but rank it
+        # below an attack so a stalled probe cannot hide UNDER ATTACK.
+        return "UNKNOWN", f"status probe has not returned in {health['probe_stalled_s']:.0f} s", AMBER
     if pressure_value >= 60 or (sources.get("new", 0) >= 2 and (pressure_delta or 0) > 10):
         word, col = "UNDER ATTACK", RED
         parts.append(f"threat {pressure_value:.0f}" + (f" ({pressure_delta:+.0f})" if pressure_delta else ""))
