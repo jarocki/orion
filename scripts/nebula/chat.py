@@ -1,7 +1,7 @@
 """
 nebula chat — local, private forensic-assistant chat (W10-2).
 
-Streams completions from the on-box ollama model (Qwen2.5-3B) via
+Streams completions from the on-box ollama model (Qwen3.5-2B) via
 helpers.runtime_client.chat_stream. stdlib-only; nothing leaves the host
 (DEC-006 LOCAL-ONLY). Per-session history is persisted as JSON under
 helpers.paths.SESSIONS_DIR so a conversation survives across invocations and
@@ -52,9 +52,10 @@ SYSTEM_PROMPT = (
     "for authorized defensive and investigative work."
 )
 
-# Fallback model tag if ollama has not registered one yet (matches the model
-# staged by the build's Modelfile).
-_DEFAULT_MODEL = "qwen2.5:3b-instruct-q4_K_M"
+# Fallback model tag if ollama has not registered one yet. A derived copy of
+# ollama_model_tag in iso/config/nebula-model-manifest.json (the authority);
+# tests/unit/test_nebula_think_off.sh fails if the two differ.
+_DEFAULT_MODEL = "qwen3.5:2b-q4_K_M"
 
 
 def resolve_model() -> Optional[str]:

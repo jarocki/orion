@@ -682,10 +682,10 @@ check_prerequisites() {
 # @decision DEC-PHASE10-008
 # @title Nebula model staging: HuggingFace download + SHA-256 verify + rsync into chroot
 # @status accepted
-# @rationale W11-1 swaps the bundled model to Qwen2.5-3B-Instruct Q4_K_M (~1.9 GB; licence: DEC-PHASE13-120)
+# @rationale W11-1 swapped the bundled model to Qwen2.5-3B-Instruct Q4_K_M; v3.5.0 bundles Qwen3.5-2B Q4_K_M (~1.4 GB, DEC-PHASE13-212)
 #   per DEC-PHASE11-002 (Mistral-7B-Instruct-v0.3 Q4_K_M retired). The model is bundled
 #   directly into the ISO so the system works fully offline on first boot (DEC-006 LOCAL-ONLY).
-#   The model is NOT committed to git (~1.9 GB would still bloat every clone); instead
+#   The model is NOT committed to git (~1.4 GB would still bloat every clone); instead
 #   this function downloads it from HuggingFace at build time, verifies SHA-256 against
 #   the pinned manifest, and rsyncs into includes.chroot so live-build picks it up.
 #   ORIONX_MODEL_LOCAL env var provides an air-gap-builder escape hatch: when set,
@@ -842,7 +842,7 @@ stage_nebula_model() {
     # @decision DEC-PHASE13-120
     # @title The bundled Qwen2.5-3B ships with its Qwen Research licence and
     #   NOTICE; labels say so; replaced in v3.5.0
-    # @status accepted
+    # @status superseded by DEC-PHASE13-212 (2026-12-13)
     # @date 2026-11-30
     # @category NEBULA
     # @rationale #224: Qwen2.5-3B-Instruct, bundled since W11-1
@@ -867,6 +867,30 @@ stage_nebula_model() {
     #   both files survive hook 0510 and do not affect the boot gate.
     #   tests/unit/test_nebula_model_manifest.sh T5 pins the repo side and
     #   test-iso-content-presence.sh section 15 checks the image.
+    # -----------------------------------------------------------------------
+
+    # -----------------------------------------------------------------------
+    # @decision DEC-PHASE13-212
+    # @category NEBULA
+    # @date 2026-12-13
+    # @title v3.5.0 bundles Qwen3.5-2B Q4_K_M (Apache-2.0) in place of
+    #   Qwen2.5-3B (Qwen Research licence); Ollama tag qwen3.5:2b-q4_K_M (#247)
+    # @status accepted
+    # @rationale Implements DEC-PHASE13-198 (owner, 2026-12-09) and the v3.5.0
+    #   replacement promised by DEC-PHASE13-120. The manifest pins
+    #   bartowski/Qwen_Qwen3.5-2B-GGUF at commit 7d266954 (Hugging Face's
+    #   X-Linked-Size 1,396,198,496 and X-Linked-ETag = the pinned SHA-256,
+    #   checked 2026-12-13). The LICENSE is upstream Qwen/Qwen3.5-2B's
+    #   Apache-2.0 text, read and vendored verbatim; NOTICE is ours and names
+    #   the source, quantisation and hash. The same staging code as
+    #   DEC-PHASE13-120 checks and ships both, so only the manifest and the
+    #   licence directory change here. Evidence the deck can run it: deck
+    #   check check-20261211T034426Z on Ollama 0.40.17 (the pin, unchanged):
+    #   import, load and think:false all OK; 24/30 handbook questions as on the
+    #   Mac; first word 14.1 s median at 1,317 prompt tokens against 31.5 s for
+    #   the old model; 1455 MB loaded against 2168 MB. The prompt-cache growth
+    #   found there is capped by DEC-PHASE13-211. Every caller must send
+    #   "think": false (DEC-PHASE13-213).
     # -----------------------------------------------------------------------
     local license_dir license_sha256 license_computed
     license_dir="$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['model_license_dir'])" "$manifest")"
@@ -1817,7 +1841,7 @@ fi
 prepare_build_env
 stage_build_env                 # W11-14: hand build metadata to the 0700 chroot hook via file, not env
 stage_application_content       # DEC-PHASE8-004: stage v2.0.0 app content (fix #43)
-stage_nebula_model              # DEC-PHASE10-008: stage Qwen2.5-3B + integrity chain
+stage_nebula_model              # DEC-PHASE10-008: stage the bundled model (manifest) + integrity chain
 generate_bootloader_configs     # DEC-PHASE11-012: write isolinux.cfg + grub.cfg from single --bootappend-live source (issue #64)
 configure_live_build
 build_iso

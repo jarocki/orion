@@ -319,7 +319,7 @@ written at build time by the `0700-orionx-setup.hook.chroot` hook from the
 | `BUILD_ORIGIN` | `ci run 47045734307` | The CI run that built the image, or `local build` (never a host name) |
 | `GIT_HEAD_SHA` | `32247dd2734f` | Short SHA of the commit built |
 | `GIT_HEAD_TITLE` | `fix(trim): …` | First line of that commit's message |
-| `NEBULA_MODEL_TAG` | `qwen2.5:3b-instruct-q4_K_M` | The Nebula model baked into the image |
+| `NEBULA_MODEL_TAG` | `qwen3.5:2b-q4_K_M` | The Nebula model baked into the image |
 
 `PHASE_11_SLICES` was retired in v3.5.0 (DEC-PHASE13-208). The file is parsed,
 never sourced: values are unquoted free text. Read it through

@@ -96,7 +96,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== W11-1 Nebula Runtime: End-to-End Integrity Integration Test (Qwen2.5-3B-Instruct Q4_K_M) ==="
+echo "=== Nebula Runtime: End-to-End Integrity Integration Test (bundled model from nebula-model-manifest.json) ==="
 echo "    ISO: $ISO_PATH"
 
 # ===========================================================================
@@ -189,15 +189,19 @@ MULTI_USER_WANTS="$SQF/etc/systemd/system/multi-user.target.wants"
 section "Model store layout (DEC-PHASE12-016)"
 
 BLOBS_DIR="$MODELS_DIR/blobs"
-# Tag is pinned in iso/config/nebula-model-manifest.json ("ollama_model_tag":
-# "qwen2.5:3b-instruct-q4_K_M"); ollama lays it out as library/<name>/<tag>.
+# Tag and file name are pinned in iso/config/nebula-model-manifest.json (the
+# authority, DEC-PHASE13-212); ollama lays the tag out as library/<name>/<tag>.
 # Ollama 0.40: manifests-v2/ollama.com/... (a link to a manifest blob); 0.30:
 # manifests/registry.ollama.ai/... (DEC-PHASE13-068). Take whichever exists.
-OLLAMA_MANIFEST="$MODELS_DIR/manifests-v2/ollama.com/library/qwen2.5/3b-instruct-q4_K_M"
-[[ -e "$OLLAMA_MANIFEST" ]] || OLLAMA_MANIFEST="$MODELS_DIR/manifests/registry.ollama.ai/library/qwen2.5/3b-instruct-q4_K_M"
-SOURCE_GGUF="$MODELS_DIR/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+_rt_manifest="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/iso/config/nebula-model-manifest.json"
+_rt_tag="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['ollama_model_tag'])" "$_rt_manifest")"
+_rt_file="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['model_filename'])" "$_rt_manifest")"
+_rt_tag_path="${_rt_tag%%:*}/${_rt_tag#*:}"
+OLLAMA_MANIFEST="$MODELS_DIR/manifests-v2/ollama.com/library/$_rt_tag_path"
+[[ -e "$OLLAMA_MANIFEST" ]] || OLLAMA_MANIFEST="$MODELS_DIR/manifests/registry.ollama.ai/library/$_rt_tag_path"
+SOURCE_GGUF="$MODELS_DIR/$_rt_file"
 
-# (a) exactly one blob larger than 1 GB (the Q4_K_M model layer is ~1.93 GB;
+# (a) exactly one blob larger than 1 GB (the Q4_K_M model layer is ~1.40 GB;
 #     a second one would mean the orphan-blob purge of DEC-PHASE12-016 regressed)
 LARGE_BLOB_COUNT=0
 if [[ -d "$BLOBS_DIR" ]]; then
@@ -212,9 +216,9 @@ fi
 
 # (b) ollama manifest for the pinned tag exists
 if [[ -f "$OLLAMA_MANIFEST" ]]; then
-    pass "ollama manifest present for qwen2.5:3b-instruct-q4_K_M (hook 0510 registration)"
+    pass "ollama manifest present for $_rt_tag (hook 0510 registration)"
 else
-    fail "ollama manifest present for qwen2.5:3b-instruct-q4_K_M" \
+    fail "ollama manifest present for $_rt_tag" \
          "Missing: ${OLLAMA_MANIFEST#"$SQF"} — 'ollama create' did not register the tag pinned in nebula-model-manifest.json"
 fi
 
@@ -223,7 +227,7 @@ if [[ ! -e "$SOURCE_GGUF" ]]; then
     pass "bare source GGUF absent (ollama blob store is the single copy — DEC-PHASE12-016)"
 else
     fail "bare source GGUF absent" \
-         "Qwen2.5-3B-Instruct-Q4_K_M.gguf still present next to blobs/ — two ~1.9 GB copies in the squashfs (DEC-PHASE12-016 regression)"
+         "$_rt_file still present next to blobs/ — two ~1.4 GB copies in the squashfs (DEC-PHASE12-016 regression)"
 fi
 
 section "DEFINITIVE: sha256sum -c MANIFEST.sha256 (end-to-end integrity proof)"
@@ -349,7 +353,7 @@ fi
 echo "${GREEN}PASS${NC}: Nebula runtime integration test passed — all $PASS assertions passed"
 echo ""
 echo "NOTE: The sha256sum PASS above is DEFINITIVE proof that:"
-echo "  - The Qwen2.5-3B-Instruct Q4_K_M model was imported into ollama's store and shipped as a single blob (DEC-PHASE11-002, DEC-PHASE12-016)"
+echo "  - The bundled Q4_K_M model was imported into ollama's store and shipped as a single blob (DEC-PHASE11-002, DEC-PHASE12-016)"
 echo "  - MANIFEST.sha256 records the live blob's content address for integrity.py to verify at boot"
 echo "  - The full staging + import + consolidation + integrity chain (DEC-PHASE10-008/009, DEC-PHASE11-021, DEC-PHASE12-016) is functional"
 exit 0

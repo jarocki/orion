@@ -66,8 +66,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 HARNESS="${REPO_ROOT}/scripts/qemu-boot-test.sh"
 INFERENCE_JSON="${REPO_ROOT}/tmp/nebula-first-inference-qwen3b.json"
 
-# T5 constants (DEC-PHASE11-002)
-OLLAMA_MODEL_TAG="qwen2.5:3b-instruct-q4_K_M"
+# T5 constants. The tag comes from nebula-model-manifest.json, the authority
+# (DEC-PHASE13-212).
+OLLAMA_MODEL_TAG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['ollama_model_tag'])" "${REPO_ROOT}/iso/config/nebula-model-manifest.json")"
 OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1}"
 OLLAMA_PORT="${OLLAMA_PORT:-11434}"
 INFERENCE_PROMPT="hello"
@@ -197,7 +198,7 @@ if ! _ollama_reachable; then
     echo "         is not responding. Possible causes:"
     echo "           1. QEMU user-mode port forward not configured (hostfwd=tcp::11434-:11434)"
     echo "           2. Ollama daemon not started inside the guest"
-    echo "           3. R2 risk: pinned Ollama version incompatible with Qwen2.5-3B (DEC-PHASE11-002)"
+    echo "           3. R2 risk: pinned Ollama version incompatible with the bundled model (DEC-PHASE13-212)"
     echo "         Check QEMU harness invocation in scripts/qemu-boot-test.sh."
     exit 1
 fi
@@ -255,7 +256,7 @@ for _run in 1 2 3; do
         ollama run "${OLLAMA_MODEL_TAG}" "${INFERENCE_PROMPT}" \
         >/dev/null 2>&1 || {
         echo "${RED}  FAIL${NC}: \`ollama run ${OLLAMA_MODEL_TAG} \"${INFERENCE_PROMPT}\"\` failed on run ${_run}"
-        echo "         This may indicate R2: pinned Ollama version incompatible with Qwen2.5-3B"
+        echo "         This may indicate R2: pinned Ollama version incompatible with the bundled model"
         echo "         (DEC-PHASE11-002 rollback boundary). Check Ollama daemon logs."
         exit 1
     }

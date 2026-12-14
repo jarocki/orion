@@ -653,7 +653,7 @@ fi
 # @title stage_nebula_model: HF download + SHA-256 verify + MANIFEST generation
 # @status accepted
 # @rationale stage_nebula_model() downloads the bundled model GGUF (W11-1:
-#   Qwen2.5-3B-Instruct Q4_K_M per DEC-PHASE11-002, swapped from Mistral-7B),
+#   Qwen3.5-2B Q4_K_M per DEC-PHASE13-212, earlier Qwen2.5-3B and Mistral-7B),
 #   verifies SHA-256 against nebula-model-manifest.json, and writes
 #   MANIFEST.sha256 into the chroot /opt/orionx/nebula/models/. This section
 #   asserts that the full staged artifact set is present in the squashfs.
@@ -689,11 +689,17 @@ section "15. Phase 11 W11-1 — Nebula runtime: model + manifest + ollama + unit
 # hooks/live/0510-register-nebula-model.hook.chroot after `ollama create`. It
 # verifies the live blobs, deletes orphan blobs AND the source GGUF, and rewrites
 # MANIFEST.sha256 to the blob(s). So there is NO bare
-# Qwen2.5-3B-Instruct-Q4_K_M.gguf in the image; the model is exactly one
-# content-addressed blob (~1.93 GB — DEC-PHASE11-002 Qwen2.5-3B Q4_K_M) under blobs/.
+# source GGUF in the image; the model is exactly one content-addressed blob
+# (~1.40 GB — DEC-PHASE13-212 Qwen3.5-2B Q4_K_M) under blobs/. File name, tag
+# and licence directory come from nebula-model-manifest.json, the authority.
+_nm_manifest="$REPO_ROOT/iso/config/nebula-model-manifest.json"
+_nm() { python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$_nm_manifest" "$1"; }
+NEBULA_MODEL_FILENAME="$(_nm model_filename)"
+NEBULA_MODEL_TAG_PIN="$(_nm ollama_model_tag)"
+NEBULA_LICENSE_DIR="$(_nm model_license_dir)"
 NEBULA_MODELS_DIR="$SQF/opt/orionx/nebula/models"
 NEBULA_BLOBS_DIR="$NEBULA_MODELS_DIR/blobs"
-NEBULA_SOURCE_GGUF="$NEBULA_MODELS_DIR/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+NEBULA_SOURCE_GGUF="$NEBULA_MODELS_DIR/$NEBULA_MODEL_FILENAME"
 LARGE_BLOB_COUNT=0
 if [[ -d "$NEBULA_BLOBS_DIR" ]]; then
     LARGE_BLOB_COUNT="$(find "$NEBULA_BLOBS_DIR" -maxdepth 1 -type f -name 'sha256-*' -size +1G 2>/dev/null | wc -l | tr -d ' ')"
@@ -705,9 +711,9 @@ if [[ "$LARGE_BLOB_COUNT" -eq 1 ]]; then
     # Mistral-regression guard retained from the GGUF era (DEC-PHASE11-002): a 7B Q4 would be ~4.4 GB.
     if [[ -n "$MODEL_SIZE" && "$MODEL_SIZE" -ge 3000000000 ]]; then
         fail "model blob size < 3.0 GB (ceiling, Mistral-regression guard)" \
-             "Got: $MODEL_SIZE bytes — exceeds Qwen-3B plausible ceiling; possible accidental Mistral-7B regression (DEC-PHASE11-002)"
+             "Got: $MODEL_SIZE bytes — exceeds the bundled model's plausible ceiling; possible accidental Mistral-7B regression (DEC-PHASE11-002)"
     else
-        pass "model blob size in Qwen-3B range (< 3.0 GB)"
+        pass "model blob size < 3.0 GB (Qwen3.5-2B is ~1.40 GB, DEC-PHASE13-212)"
     fi
 else
     fail "/opt/orionx/nebula/models/blobs/ holds exactly one blob > 1 GB" \
@@ -715,21 +721,22 @@ else
 fi
 
 if [[ ! -e "$NEBULA_SOURCE_GGUF" ]]; then
-    pass "bare Qwen2.5-3B-Instruct-Q4_K_M.gguf absent — ollama blob store is the only copy (DEC-PHASE12-016)"
+    pass "bare $NEBULA_MODEL_FILENAME absent — ollama blob store is the only copy (DEC-PHASE12-016)"
 else
-    fail "bare Qwen2.5-3B-Instruct-Q4_K_M.gguf absent" \
-         "Source GGUF survived consolidation — two ~1.9 GB copies in the squashfs (DEC-PHASE12-016 regression; hook 0510 should have hard-failed)"
+    fail "bare $NEBULA_MODEL_FILENAME absent" \
+         "Source GGUF survived consolidation — two ~1.4 GB copies in the squashfs (DEC-PHASE12-016 regression; hook 0510 should have hard-failed)"
 fi
 
-# Tag pinned in iso/config/nebula-model-manifest.json ("ollama_model_tag": "qwen2.5:3b-instruct-q4_K_M");
+# Tag pinned in iso/config/nebula-model-manifest.json (ollama_model_tag, e.g. "qwen3.5:2b-q4_K_M");
 # Ollama 0.40 lays it out as manifests-v2/ollama.com/library/<name>/<tag> (a
 # link to a manifest blob); 0.30 used manifests/registry.ollama.ai/... Either
 # registers the tag (DEC-PHASE13-068). 34k re-derives the tag from the JSON.
-_tag_files="$(find "$NEBULA_MODELS_DIR/manifests-v2" "$NEBULA_MODELS_DIR/manifests" \( -type f -o -type l \) -path '*/library/qwen2.5/3b-instruct-q4_K_M' 2>/dev/null)"
+_tag_path="${NEBULA_MODEL_TAG_PIN%%:*}/${NEBULA_MODEL_TAG_PIN#*:}"
+_tag_files="$(find "$NEBULA_MODELS_DIR/manifests-v2" "$NEBULA_MODELS_DIR/manifests" \( -type f -o -type l \) -path "*/library/$_tag_path" 2>/dev/null)"
 if [[ -n "$_tag_files" ]]; then
-    pass "ollama manifest for qwen2.5/3b-instruct-q4_K_M present (hook 0510 registration): ${_tag_files#"$NEBULA_MODELS_DIR/"}"
+    pass "ollama manifest for $_tag_path present (hook 0510 registration): ${_tag_files#"$NEBULA_MODELS_DIR/"}"
 else
-    fail "ollama manifest for qwen2.5/3b-instruct-q4_K_M present" \
+    fail "ollama manifest for $_tag_path present" \
          "Tag not registered — \`ollama create\` in hook 0510 did not run or used a different tag"
 fi
 
@@ -760,14 +767,17 @@ fi
 #      every redistributed copy. Both must sit next to the model and under
 #      /usr/share/doc/orionx/licenses/, byte-identical to the vendored files.
 # @decision DEC-PHASE13-120
-_lic_src="$REPO_ROOT/docs/licenses/Qwen2.5-3B-Instruct"
-for _lic_dst in "$NEBULA_MODELS_DIR" "$SQF/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct"; do
+# DEC-PHASE13-212: v3.5.0's model is Apache-2.0, whose section 4 also
+#      requires the licence text with every copy; the directory comes from
+#      the manifest.
+_lic_src="$REPO_ROOT/$NEBULA_LICENSE_DIR"
+for _lic_dst in "$NEBULA_MODELS_DIR" "$SQF/usr/share/doc/orionx/licenses/$(basename "$NEBULA_LICENSE_DIR")"; do
     for _lic_f in LICENSE NOTICE; do
         if [[ -f "$_lic_dst/$_lic_f" ]] && cmp -s "$_lic_src/$_lic_f" "$_lic_dst/$_lic_f"; then
-            pass "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file (DEC-PHASE13-120)"
+            pass "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored model licence file (DEC-PHASE13-212)"
         else
-            fail "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file" \
-                 "Missing or modified — the image redistributes Qwen2.5-3B without the licence its section 3 requires (#224)"
+            fail "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored model licence file" \
+                 "Missing or modified — the image redistributes the model without the licence text its licence requires (#247)"
         fi
     done
 done

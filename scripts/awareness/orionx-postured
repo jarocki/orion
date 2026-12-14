@@ -1565,6 +1565,7 @@ def ollama_generate(prompt: str, base_url: str = NEBULA_URL,
             "prompt": prompt,
             "system": NEBULA_SYSTEM,
             "stream": False,
+            "think": False,  # DEC-PHASE13-213: else it reasons inside the 120-token budget
             "options": {"temperature": 0.2, "num_predict": 120},
         }).encode("utf-8")
         req = urllib.request.Request(

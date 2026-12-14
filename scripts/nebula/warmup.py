@@ -84,6 +84,7 @@ def run_warmup() -> bool:
             "model": model_name,
             "prompt": _WARMUP_PROMPT,
             "stream": False,
+            "think": False,  # DEC-PHASE13-213
             "options": {"num_predict": 1},
         }
     ).encode("utf-8")
