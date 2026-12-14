@@ -153,7 +153,12 @@ def banners(pic: dict) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     z = pic.get("zeek") or {}
     degraded = [k.replace("sightings.", "") for k in pic.get("degraded") or []]
-    if z.get("state") != "ok":
+    if z.get("state") == "not running" and z.get("sources"):
+        # #222: a stopped sensor's leftover logs are history, not a live picture.
+        out.append(("info", f"Zeek is not running: the rows below come from the logs it left in "
+                    f"{', '.join(z['sources'])}; nothing newer is seen. Fix: raise the posture to Tier 1 "
+                    "(Zeek runs at Tier 1 and 2), or Orion Tools → Sensors → Start."))
+    elif z.get("state") != "ok":
         remedy = ("read the Zeek log directory as a user that can" if z.get("state") == "unreadable"
                   else "wait for its first logs; if this stays: journalctl -u 'orionx-zeek@*'"
                   if z.get("state") == "starting"

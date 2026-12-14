@@ -65,7 +65,11 @@ function renderStrip(p){
 function renderBanners(p){
   var box = $("banners"); clear(box);
   var z = p.zeek || {};
-  if (z.state !== "ok") {
+  if (z.state === "not running" && (z.sources || []).length) {
+    // #222: a stopped sensor's leftover logs are history, not a live picture.
+    box.appendChild(banner("warn", "Zeek is not running — rows below come from the logs it left",
+      (z.reason || ""), "Raise the posture to Tier 1 (Zeek runs at Tier 1 and 2), or Cockpit → Orion Tools → Sensors → Start"));
+  } else if (z.state !== "ok") {
     var rows = (p.degraded || []).map(function(k){ return k.replace("sightings.", ""); });
     box.appendChild(banner(
       z.state === "unreadable" ? "stop" : "warn",

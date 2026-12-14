@@ -2499,6 +2499,7 @@ class PostureDaemon:
         self.brake = capture.ReconfigureBrake(cooldown=args.reconfig_cooldown)
         self._last_heartbeat = 0.0
         self._verify_due = 0.0
+        self._suricata_started_at = 0.0   # when this daemon last started it (#222)
         # #202 (DEC-PHASE13-063): resource alarms, announced once per crossing.
         self.resources = deck_vitals.Crossings()
         self._res_due = 0.0
@@ -2695,6 +2696,7 @@ class PostureDaemon:
         finally:
             self._applying = False
         self._verify_due = now + capture.VERIFY_GRACE_SECONDS
+        self._suricata_started_at = now
 
     def _suricata_recovery_reset(self) -> None:
         """Called when the tier changes: a new posture earns a fresh attempt."""
@@ -2820,6 +2822,16 @@ class PostureDaemon:
             sev, msg, detail = capture.socket_error_message(res)
             self.announce_capture("capture-socket-error", sev, msg, detail,
                                   now)
+            self._attached_since = 0.0
+            return res
+
+        if (res["verified"] is None and not res.get("engine_started")
+                and now - self._suricata_started_at < capture.VERIFY_READY_CEILING):
+            # #222: every start posted "could NOT be verified" because the
+            # engine was still loading rules (~34 s) when the 20 s grace ran
+            # out. Until it logs ENGINE_READY, an unanswered socket is a
+            # start in progress, not a fault: ask again shortly, say nothing.
+            self._verify_due = now + capture.VERIFY_RETRY_SECONDS
             self._attached_since = 0.0
             return res
 
@@ -3079,6 +3091,7 @@ class PostureDaemon:
                     self._attached_since = 0.0
                     self._blind_announced = False
                     self._verify_due = now + capture.VERIFY_GRACE_SECONDS
+                    self._suricata_started_at = now
                 systemctl(action[1], action[2], dry_run=self.dry_run)
             elif kind == "zeek":
                 if action[1] == "start":

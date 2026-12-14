@@ -98,6 +98,74 @@ class Picture(unittest.TestCase):
         self.assertIn("Shown as unknown, not as zero", text)
 
 
+class ZeekSensorState(unittest.TestCase):
+    """#222: the two Network-tab states QA found wrong on a booted v3.2.0."""
+
+    def setUp(self):
+        import tempfile  # noqa: PLC0415
+        (ROOT / "tmp").mkdir(exist_ok=True)
+        self.tmp = Path(tempfile.mkdtemp(dir=str(ROOT / "tmp")))
+        self.saved = (N.NP.POSTURE_STATUS, N.NP.ZEEK_BINS)
+        zb = self.tmp / "zeek"
+        zb.write_text("#!/bin/sh\n")
+        zb.chmod(0o755)
+        N.NP.ZEEK_BINS = (zb,)
+        N.NP.POSTURE_STATUS = self.tmp / "posture-status.json"
+
+    def tearDown(self):
+        import shutil  # noqa: PLC0415
+        N.NP.POSTURE_STATUS, N.NP.ZEEK_BINS = self.saved
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _status(self, state):
+        N.NP.POSTURE_STATUS.write_text(json.dumps({"sensors": {"zeek": {"state": state,
+                                                                       "active": state == "active"}}}))
+
+    def test_tier1_running_with_an_empty_log_dir_is_starting_not_install(self):
+        self._status("active")
+        logdir = self.tmp / "current"          # Zeek made its directory, no log yet
+        logdir.mkdir()
+        p = N.NP.collect(now=NOW, log_dirs=[str(logdir)], run=_run, oui_paths=["/nonexistent"])
+        self.assertEqual(p["zeek"]["state"], "starting")
+        (level, text), = N.banners(p)
+        self.assertNotIn("install", text)
+        self.assertNotIn("raise the posture", text)
+        self.assertIn("wait for its first logs", text)
+
+    def test_tier1_running_but_binary_not_found_is_still_starting(self):
+        self._status("active")
+        N.NP.ZEEK_BINS = (self.tmp / "no-such-zeek",)
+        logdir = self.tmp / "current"
+        logdir.mkdir()
+        p = N.NP.collect(now=NOW, log_dirs=[str(logdir)], run=_run, oui_paths=["/nonexistent"])
+        self.assertEqual(p["zeek"]["state"], "starting")
+        self.assertNotIn("install", " ".join(t for _l, t in N.banners(p)))
+
+    def test_tier0_after_stop_leftover_logs_say_not_running(self):
+        self._status("inactive")
+        p = N.NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "network_picture")], run=_run,
+                         oui_paths=[str(FX / "oui" / "oui.txt")])
+        self.assertEqual(p["zeek"]["state"], "not running")
+        self.assertTrue(p["split"]["available"])          # the leftover history is still read
+        g = {t["name"]: t for t in N.glance(p)}
+        self.assertEqual(g["Zeek"]["word"], "NOT RUNNING")
+        self.assertNotEqual(g["Zeek"]["color"], N.GREEN)
+        self.assertNotIn("reading conn.log", g["Zeek"]["line"])
+        (level, text), = N.banners(p)
+        self.assertIn("Zeek is not running", text)
+        self.assertIn("logs it left", text)
+        self.assertNotIn("neighbour table and OUI only", text)
+
+    def test_no_status_file_leaves_live_logs_ok(self):
+        p = N.NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "network_picture")], run=_run,
+                         oui_paths=[str(FX / "oui" / "oui.txt")])
+        self.assertEqual(p["zeek"]["state"], "ok")      # unknown is not "stopped"
+        self._status("active")
+        p = N.NP.collect(now=NOW, log_dirs=[str(FX / "zeek" / "network_picture")], run=_run,
+                         oui_paths=[str(FX / "oui" / "oui.txt")])
+        self.assertEqual(p["zeek"]["state"], "ok")
+
+
 class Probes(unittest.TestCase):
     def setUp(self):
         import osint_server as S  # noqa: PLC0415  (netpic_view put scripts/osint on the path)
