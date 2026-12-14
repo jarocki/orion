@@ -149,6 +149,25 @@ STOCK_COMMAND_SOCKET = Path("/var/run/suricata-command.socket")
 ENGINE_LOG = Path("/var/log/suricata/suricata.log")
 ENGINE_LOG_TAIL = 65536
 ENGINE_BANNER = "This is Suricata version"
+# @decision DEC-PHASE13-221
+# @category Resilience
+# @date 2026-12-13
+# @title Capture verification waits for the engine's "Engine started" line,
+#   bounded by VERIFY_READY_CEILING, before calling it unverified (#222)
+# @status accepted
+# @rationale Claude, fixing a v3.2.0 QA finding (#222): every Suricata start
+#   posted "could NOT be verified" because the 20 s grace was shorter than
+#   rule loading (~34 s measured). A bigger number would be wrong on the next
+#   ruleset, so the wait keys off the engine's own readiness line in this
+#   run's suricata.log. Until it appears, an unanswered socket re-checks every
+#   VERIFY_RETRY_SECONDS and says nothing. A READY engine that does not answer
+#   is reported at once; an unreadable log or a wedged start is reported at
+#   the 180 s ceiling. Not done here: the tier still reads "enforced" while
+#   the engine loads (header semantics, #222 follow-up).
+# Written once per run, after rules are loaded and the capture threads are up;
+# the module docstring records the engine reporting "Engine started." with
+# distinct cluster ids. The readiness signal verification waits for (#222).
+ENGINE_READY = "Engine started"
 
 SURICATA_BIN = "suricata"
 SURICATA_UNIT_NAME = "suricata.service"
@@ -164,6 +183,12 @@ RECONFIG_COOLDOWN = 120.0      # minimum seconds between Suricata reconfigures
 MAX_CAPTURE_IFACES = 4         # bound the thread count on a multi-NIC deck
 CLUSTER_ID_BASE = 90           # distinct af-packet fanout group per interface
 VERIFY_GRACE_SECONDS = 20.0    # how long the engine gets before we ask it
+VERIFY_RETRY_SECONDS = 5.0     # re-ask this often while the engine is loading rules
+# Upper bound on waiting for ENGINE_READY before "could NOT be verified" is
+# said anyway (an unreadable log, or an engine wedged in startup). #222 measured
+# ~34 s of rule loading on the deck; 180 s is >5x that, and stays well inside
+# the 900 s CAPTURE_REANNOUNCE so a wedged start is still reported promptly.
+VERIFY_READY_CEILING = 180.0
 CAPTURE_BLIND_SECONDS = 300.0  # attached, zero packets, for this long = blind
 
 # ARPHRD_LOOPBACK. Loopback is excluded by TYPE rather than by the name "lo",
@@ -761,6 +786,13 @@ def current_run_lines(text: str | None) -> list[str]:
     return lines[last:] if last >= 0 else []
 
 
+def engine_started(text: str | None) -> bool | None:
+    """Has the CURRENT engine run logged ENGINE_READY? None if the log is unreadable."""
+    if text is None:
+        return None
+    return any(ENGINE_READY in line for line in current_run_lines(text))
+
+
 def socket_errors(text: str | None) -> dict[str, str]:
     """{interface: error} for capture sockets that failed in this run.
 
@@ -851,7 +883,11 @@ def verify_capture(desired, socket_path: Path | None = None,
            "missing": want, "extra": [], "packets": {}, "total_packets": 0,
            "socket_errors": {},
            "socket": str(socket_path) if socket_path else None,
-           "reason": None}
+           "reason": None, "engine_started": None}
+    # Read first, so an engine still loading rules (no socket yet, or
+    # iface-list unanswered) can be told from one that never will (#222).
+    log_text = read_engine_log(engine_log)
+    out["engine_started"] = engine_started(log_text)
     if socket_path is None:
         socket_path = command_socket()
         out["socket"] = str(socket_path) if socket_path else None
@@ -881,7 +917,7 @@ def verify_capture(desired, socket_path: Path | None = None,
 
     # The engine's own verdict on its capture sockets, which iface-list does
     # not give us.
-    out["socket_errors"] = socket_errors(read_engine_log(engine_log))
+    out["socket_errors"] = socket_errors(log_text)
 
     out["verified"] = bool(out["configured"]) and not out["socket_errors"]
     if out["socket_errors"]:

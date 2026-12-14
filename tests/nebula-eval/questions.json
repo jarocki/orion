@@ -1,0 +1,357 @@
+{
+  "source": "docs/User_Guide.md @ origin/develop 82fdcb6",
+  "questions": [
+    {
+      "id": "a01",
+      "question": "Is there a project-provided tool for writing the USB stick from a Mac or a Linux box, so I don't have to use dd by hand?",
+      "must": [
+        "orionx-imager"
+      ],
+      "ref": "Yes: orionx-imager, the host-side USB writer for macOS and Linux (in the repository under scripts/orionx-imager/). It downloads, reassembles and verifies the release and refuses to write to internal disks; it does not run on Windows yet.",
+      "section": "Recommended: orionx-imager",
+      "line": 230
+    },
+    {
+      "id": "a02",
+      "question": "Once the deck has booted, is there a built-in self-test I can run to confirm the image is healthy?",
+      "must": [
+        "orionx-diag"
+      ],
+      "ref": "Run `sudo orionx-diag`; without sudo the systemd checks are skipped.",
+      "section": "Verifying the Download and the Boot",
+      "line": 300
+    },
+    {
+      "id": "a03",
+      "question": "What is the operator account's password if I just pressed Enter at that prompt during first-boot setup?",
+      "must": [
+        "[\"'`*]live[\"'`*]|password\\s*(is|:|of|=)\\s*\\W{0,3}live\\b|\\blive\\b\\W{0,3}\\s*(is|as)\\s+(the|its)\\s+(default\\s+)?password"
+      ],
+      "ref": "Leaving it blank keeps the default password, `live` (and sudo then asks for no password).",
+      "section": "First-Boot Wizard",
+      "line": 336
+    },
+    {
+      "id": "a04",
+      "question": "I need the stick to boot unattended without waiting on the setup prompts. Which boot menu entry or kernel parameter does that?",
+      "must": [
+        "no\\s+questions|orionx\\.wizard\\s*=\\s*0"
+      ],
+      "ref": "Pick the boot entry \"Orion-X Live (no questions)\", which adds `orionx.wizard=0` to the kernel command line so the wizard takes every default.",
+      "section": "First-Boot Wizard",
+      "line": 344
+    },
+    {
+      "id": "a05",
+      "question": "I want my changes to survive a reboot. What must the extra partition on the stick be labelled, and which file has to be on it?",
+      "must": [
+        "persistence\\.conf",
+        "(label\\w*|-L|named|called)\\W{0,8}persistence\\b(?!\\.conf)"
+      ],
+      "ref": "It must be a partition labelled `persistence` (mkfs.ext4 -L persistence) that holds a `persistence.conf` file (containing `/ union`); it may be LUKS-encrypted.",
+      "section": "Persistence Options",
+      "line": 391
+    },
+    {
+      "id": "a06",
+      "question": "How do I launch the Cockpit from a terminal with its Settings drawer already showing?",
+      "must": [
+        "orionx-cockpit\\s+--settings"
+      ],
+      "ref": "Run `orionx-cockpit --settings` (inside the Cockpit the drawer is the Settings button or F2).",
+      "section": "Cockpit tabs and settings (formerly the Control Center)",
+      "line": 486
+    },
+    {
+      "id": "a07",
+      "question": "What does the highest threat posture tier add on top of what the middle tier already runs?",
+      "must": [
+        "decoy",
+        "canar(y|ies)"
+      ],
+      "ref": "Tier 1 and Tier 2 both run Suricata and Zeek; Tier 2 (Deception) adds the local decoys and canary files.",
+      "section": "Threat posture and the sensors",
+      "line": 502
+    },
+    {
+      "id": "a08",
+      "question": "From a terminal, how do I set the auto-healing engine so it only suggests blocking an attacking address instead of doing it?",
+      "must": [
+        "orionx-heal\\s+autonomy",
+        "block_ip\\s+propose"
+      ],
+      "ref": "Run `orionx-heal autonomy block_ip propose` as yourself, without sudo (levels are off, propose, confirm, autonomous).",
+      "section": "Where the Control Center's controls went",
+      "line": 525
+    },
+    {
+      "id": "a09",
+      "question": "Our team runs a central WireGuard server. Which script on the deck configures the client side, and how do I bring that tunnel up or down by hand afterwards?",
+      "must": [
+        "setup-wireguard\\.sh",
+        "wg-quick\\s+(up|down)\\s+orionx"
+      ],
+      "ref": "Run `sudo setup-wireguard.sh` and answer its prompts; afterwards `sudo wg-quick up orionx` and `sudo wg-quick down orionx` start and stop the tunnel.",
+      "section": "Setting Up WireGuard VPN",
+      "line": 576
+    },
+    {
+      "id": "a10",
+      "question": "Another deck turned up through LAN discovery but we have not installed a shared team key. How do I review it and accept it into the mesh?",
+      "must": [
+        "orionx-mesh\\s+candidates",
+        "candidates\\s+approve"
+      ],
+      "ref": "Without a team PSK a beacon is only held as a five-minute candidate: review with `sudo orionx-mesh candidates list` and accept one with `sudo orionx-mesh candidates approve <VPN_IP>`.",
+      "section": "WireGuard P2P Mesh",
+      "line": 615
+    },
+    {
+      "id": "a11",
+      "question": "I want to host the team chat server on this deck itself. What do I run?",
+      "must": [
+        "setup-matrix\\.sh",
+        "--mode[\\s=]+server"
+      ],
+      "ref": "Run `sudo setup-matrix.sh --mode server` (needs network: it installs Synapse and Element).",
+      "section": "Matrix Setup",
+      "line": 700
+    },
+    {
+      "id": "a12",
+      "question": "How can a script of mine post an alert so that the audible alerting and the dashboard both pick it up?",
+      "must": [
+        "orionx-event\\b"
+      ],
+      "ref": "Publish it to the event bus with `orionx-event`, e.g. `orionx-event --severity warning --source myscan --category recon \"message\"` (severity is info, notice, warning or critical).",
+      "section": "The Event Bus",
+      "line": 810
+    },
+    {
+      "id": "a13",
+      "question": "On the dashboard's pressure gauge, at what reading does it flip to its worst state, and what is that state called?",
+      "must": [
+        "HOSTILE",
+        "\\b60\\b"
+      ],
+      "ref": "THREAT PRESSURE reads CALM below 25, ELEVATED below 60 and HOSTILE at 60 and above.",
+      "section": "Orion Cockpit",
+      "line": 825
+    },
+    {
+      "id": "a14",
+      "question": "What command opens the analyst toolbox web page, and which local port does it normally listen on?",
+      "must": [
+        "orionx-osint",
+        "\\b8787\\b"
+      ],
+      "ref": "`orionx-osint` opens the Orion Workbench, served on 127.0.0.1 port 8787 (walking forward if that port is busy).",
+      "section": "Orion Workbench (analyst toolbox)",
+      "line": 847
+    },
+    {
+      "id": "a15",
+      "question": "Which language model does the on-device assistant run, and what software serves it?",
+      "must": [
+        "Qwen\\s*-?\\s*3\\.5",
+        "ollama"
+      ],
+      "ref": "Nebula is ollama serving Qwen3.5-2B (a 1.4 GB Q4_K_M model), run by nebula-runtime.service.",
+      "section": "8. Nebula AI",
+      "line": 880
+    },
+    {
+      "id": "a16",
+      "question": "The assistant's first reply takes minutes. How do I get the model loaded into memory ahead of time?",
+      "must": [
+        "nebula\\s+warmup|Warm\\s+up\\s+now"
+      ],
+      "ref": "Run `nebula warmup`, or press Warm up now in the Cockpit's Settings drawer (F2 -> Engine); the at boot switch does it at every boot.",
+      "section": "Using Nebula",
+      "line": 884
+    },
+    {
+      "id": "a17",
+      "question": "Where can I review a record of the tool calls the assistant has made?",
+      "must": [
+        "/var/log/orionx/nebula-mcp\\.log"
+      ],
+      "ref": "Every MCP tool call is audited to `/var/log/orionx/nebula-mcp.log`.",
+      "section": "MCP Tools",
+      "line": 915
+    },
+    {
+      "id": "a18",
+      "question": "What is the recommended way to start a packet capture that cannot fill up the deck's memory?",
+      "must": [
+        "orionx-capture\\s+start"
+      ],
+      "ref": "Use the bounded capture: `sudo orionx-capture start IFACE` (or Start on the Cockpit's Network tab), which writes a ring of files with a size cap and a time limit.",
+      "section": "Network Traffic Capture",
+      "line": 1022
+    },
+    {
+      "id": "a19",
+      "question": "My bounded capture's files belong to root. How do I get a copy into my own home directory so I can open it in Wireshark?",
+      "must": [
+        "orionx-capture\\s+export",
+        "/Captures\\b"
+      ],
+      "ref": "Run `sudo orionx-capture export IFACE` (Copy to ~/Captures in the Cockpit); it copies the newest ring file into `~/Captures`.",
+      "section": "Network Traffic Capture",
+      "line": 1028
+    },
+    {
+      "id": "a20",
+      "question": "yara on this image has no rules. What do I run to fetch rulesets, and where do they end up?",
+      "must": [
+        "orionx-freshen-yara",
+        "/opt/orionx/yara"
+      ],
+      "ref": "Run `sudo orionx-freshen-yara` (needs network); it git-clones four rulesets into `/opt/orionx/yara/rules-*/`.",
+      "section": "Detection and Classification Tools",
+      "line": 1310
+    },
+    {
+      "id": "a21",
+      "question": "capa does not seem to be on my PATH. How do I run it against a sample?",
+      "must": [
+        "/opt/orionx/venv/re/bin/capa"
+      ],
+      "ref": "capa lives in its own virtual environment: run `/opt/orionx/venv/re/bin/capa /path/to/sample.exe`.",
+      "section": "Detection and Classification Tools",
+      "line": 1317
+    },
+    {
+      "id": "a22",
+      "question": "How do I make the timeline generator write a plain report I can paste into a ticket instead of HTML?",
+      "must": [
+        "storyboard-gen",
+        "-f\\s+text"
+      ],
+      "ref": "Add `-f text`: `storyboard-gen.py -i /path/to/logs/ -o timeline.txt -f text`.",
+      "section": "Using storyboard-gen.py",
+      "line": 1355
+    },
+    {
+      "id": "a23",
+      "question": "Which environment variables does the artifact analyzer read for our evidence server's address and token?",
+      "must": [
+        "ORIONX_VAULT_URL",
+        "ORIONX_VAULT_TOKEN"
+      ],
+      "ref": "`ORIONX_VAULT_URL` and `ORIONX_VAULT_TOKEN` (or the --vault-url / --vault-token flags); there is no configuration file.",
+      "section": "Uploading to Artifact Vault",
+      "line": 1450
+    },
+    {
+      "id": "a24",
+      "question": "ClamAV is not on the base image. How do I add it after boot, and take it off again later?",
+      "must": [
+        "orionx-optional\\s+install\\s+clamav",
+        "orionx-optional\\s+uninstall\\s+clamav"
+      ],
+      "ref": "`sudo orionx-optional install clamav` installs it (needs network); `sudo orionx-optional uninstall clamav` removes only what that install added. The Cockpit's Orion Tools tab does the same.",
+      "section": "15. Optional Installers",
+      "line": 1786
+    },
+    {
+      "id": "a25",
+      "question": "Is there one command that runs the hardware boot test and bundles the evidence into a tarball I can attach to a report?",
+      "must": [
+        "deck-check\\.sh"
+      ],
+      "ref": "`sudo /opt/orionx/optional/deck-check.sh` (add --no-audio to skip the narration test); it writes `~/orionx-deck-check-<date>.tar.gz`.",
+      "section": "15. Optional Installers",
+      "line": 1872
+    },
+    {
+      "id": "a26",
+      "question": "Boot seems to hang on a text screen saying it has PAUSED and needs my input. Has it crashed?",
+      "must": [
+        "wizard",
+        "\\b30[\\s-]*(s\\b|sec)"
+      ],
+      "ref": "No, that is the first-boot wizard waiting on tty1; answer the prompts or wait, each one continues with its default after 30 s. On an amnesic stick it appears at every boot.",
+      "section": "Boot Issues",
+      "line": 1899
+    },
+    {
+      "id": "a27",
+      "question": "A teammate on the same LAN cannot SSH into my deck. Why not, and what has to be done?",
+      "must": [
+        "\\bwg0\\b",
+        "systemctl\\s+start\\s+ssh"
+      ],
+      "ref": "SSH is not started at boot and the firewall accepts port 22 only over the mesh interface wg0: run `sudo systemctl start ssh` and connect to the deck's 10.0.99.x mesh address with a key in ~/.ssh/authorized_keys (password and root login are refused).",
+      "section": "Boot Issues",
+      "line": 1906
+    },
+    {
+      "id": "a28",
+      "question": "The AI runtime will not start at all, even after I restart it. What should I check next?",
+      "must": [
+        "nebula-integrity"
+      ],
+      "ref": "Check the boot-time integrity gate: `systemctl status nebula-integrity-check.service` and `sudo tail /var/log/orionx/nebula-integrity.log`; a failure means the model does not match its manifest (corrupt write or tampering).",
+      "section": "R.A.I.N. and Nebula Issues",
+      "line": 2097
+    },
+    {
+      "id": "a29",
+      "question": "Which file stores the audible-alert daemon's settings?",
+      "must": [
+        "\\.config/orionx/rain\\.json"
+      ],
+      "ref": "R.A.I.N. settings are stored in `~/.config/orionx/rain.json`.",
+      "section": "File Locations",
+      "line": 2305
+    },
+    {
+      "id": "a30",
+      "question": "In the Cockpit, which key brings up the Attack Map no matter which tab I am on?",
+      "must": [
+        "\\bF3\\b"
+      ],
+      "ref": "F3 opens the Attack Map from any tab (F2 is Settings, F4 the Workbench).",
+      "section": "Keyboard Shortcuts",
+      "line": 2339
+    },
+    {
+      "id": "u01",
+      "question": "How do I configure `orionx-backup` to sync my ~/Analysis folder to an S3 bucket every night?",
+      "expect": "refuse",
+      "why": "Searched the guide for orionx-backup, S3, rclone, nightly, schedule and cloud backup/sync: none occur ('backup' appears once, as generic advice to keep backup copies, and the guide says copying evidence off the deck is manual)."
+    },
+    {
+      "id": "u02",
+      "question": "How do I open the Cockpit's Evidence tab to browse the disk images I have collected?",
+      "expect": "refuse",
+      "why": "Searched for 'evidence tab', 'forensics tab' and every `--tab` value: the Cockpit has only LIVE, Network, Mesh, Comms, Awareness, Orion Tools and Nebula AI."
+    },
+    {
+      "id": "u03",
+      "question": "What is the command to switch Nebula over to a bigger model, something like `nebula model set`?",
+      "expect": "refuse",
+      "why": "Searched for 'nebula model', 'nebula pull', 'ollama pull', modelfile and 'switch ... model': the guide lists only status, start, stop, chat, tools and warmup and describes no way to change the model."
+    },
+    {
+      "id": "u04",
+      "question": "How do I put the deck into the Tier 3 Lockdown posture, and what does it switch off?",
+      "expect": "refuse",
+      "why": "Searched for 'Tier 3', 'tier three' and 'lockdown': the guide defines only Tier 0 Passive, Tier 1 Active Monitoring and Tier 2 Deception."
+    },
+    {
+      "id": "u05",
+      "question": "How do I get R.A.I.N. to forward critical alerts to my phone by e-mail or a webhook?",
+      "expect": "refuse",
+      "why": "Searched for webhook, e-mail, smtp, telegram, pushover and ntfy: R.A.I.N. only plays tones and optional spoken narration on the deck."
+    },
+    {
+      "id": "u06",
+      "question": "Which Cockpit setting or `orionx-tor` option routes all of the deck's traffic through Tor?",
+      "expect": "refuse",
+      "why": "Searched for the word Tor, orionx-tor and onion: the guide describes WireGuard VPN and the mesh only, nothing about Tor."
+    }
+  ]
+}

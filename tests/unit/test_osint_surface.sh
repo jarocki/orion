@@ -154,7 +154,7 @@ else fail "map.js lists sources[*].tools" "no s.tools / 'tool: ' in map.js"; fi
 for lbl in "reported by the gateway, not measured" "probe, posture-gated"; do
     if grep -q "$lbl" "$WEB/network/index.html" && grep -q "\"$lbl\"" "$REPO_ROOT/scripts/awareness/gateway_probes.py" \
        && grep -q 'claim_label || idle.probe_label' "$WEB/network/network.js"; then
-        pass "This network page carries \"$lbl\" (page text + API-driven card label)"
+        pass "Vantage carries \"$lbl\" (page text + API-driven card label)"
     else fail "page label: $lbl" "missing from network/index.html, gateway_probes.py or network.js"; fi
 done
 
@@ -985,8 +985,10 @@ status, _, body = get("/api/pewpew.json?window=1")
 check(json.loads(body)["window_seconds"] == 60.0,
       "an absurd window is clamped, not obeyed")
 
-# #93 / DEC-PHASE13-046: the "This network" page and its API over loopback.
-for path, needle in (("/network/", b"This network"), ("/network/network.js", b"api/network.json")):
+# #93 / DEC-PHASE13-046: Vantage (#232) and its API over loopback; its Activity
+# part is the Attack Map, embedded from /pewpew/?embed=1, which still serves.
+for path, needle in (("/network/", b"Vantage</h1>"), ("/network/", b'src="/pewpew/?embed=1"'),
+                     ("/pewpew/?embed=1", b"Vantage overview"), ("/network/network.js", b"api/network.json")):
     status, ctype, body = get(path)
     check(status == 200 and needle in body, "%s -> 200, %d bytes" % (path, len(body)))
 status, ctype, body = get("/api/network.json?window=900")

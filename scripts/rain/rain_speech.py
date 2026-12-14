@@ -5,7 +5,7 @@ R.A.I.N. plays four fixed tones. A tone tells the operator's 3am self that
 SOMETHING happened. It cannot say *what*. "Port scan from 192.168.4.77, 900
 distinct ports in 11 seconds" is a different product from a warning beep.
 
-Nebula is Qwen2.5-3B-Instruct. It is a TEXT model: it cannot synthesise audio,
+Nebula is Qwen3.5-2B (DEC-PHASE13-212). It is used as a TEXT model: it cannot synthesise audio,
 and nothing in this module pretends otherwise. The split is:
 
     event  ->  Nebula writes one sentence  ->  validator  ->  TTS speaks it
@@ -79,7 +79,8 @@ import rain_lib  # noqa: E402
 # Bounds. Every number here is load-bearing; the comment is the justification.
 # ---------------------------------------------------------------------------
 
-# Model generation budget. Qwen2.5-3B on CPU emits roughly 15-25 tok/s; the
+# Model generation budget. Qwen3.5-2B on the deck's CPU generates ~10 tok/s
+# (deck check 2026-12-11; the old Qwen2.5-3B managed 7); the
 # prompt caps output at NEBULA_NUM_PREDICT tokens, so a healthy call lands well
 # inside this. Past ~6s the operator has already looked at the screen and the
 # sentence is narrating something they can see, so a slower answer is worth
@@ -515,6 +516,7 @@ def ollama_generate(prompt: str, base_url: str = NEBULA_URL,
         payload = _json.dumps({
             "model": model, "prompt": prompt, "system": SPEECH_SYSTEM,
             "stream": False,
+            "think": False,  # DEC-PHASE13-213
             "options": {"temperature": 0.1, "num_predict": NEBULA_NUM_PREDICT},
         }).encode("utf-8")
         req = urllib.request.Request(

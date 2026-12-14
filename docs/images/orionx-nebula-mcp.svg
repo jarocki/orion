@@ -15,7 +15,7 @@
 
     <rect x="290" y="130" width="190" height="100" rx="8" fill="#0d1017" stroke="#ff6a13" stroke-width="1.8" filter="url(#glow)"/>
     <text x="385" y="158" fill="#ff6a13" font-weight="bold" letter-spacing="1">NEBULA RUNTIME</text>
-    <text x="385" y="178" fill="#f0f0f0" font-size="11">ollama · Qwen2.5-3B-Instruct</text>
+    <text x="385" y="178" fill="#f0f0f0" font-size="11">ollama · Qwen3.5-2B</text>
     <text x="385" y="195" fill="#8a919b" font-size="10.5">Q4_K_M · localhost:11434</text>
     <text x="385" y="212" fill="#8a919b" font-size="10.5">nebula-runtime.service</text>
 

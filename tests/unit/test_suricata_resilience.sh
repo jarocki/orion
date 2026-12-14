@@ -380,6 +380,15 @@ ck(sev == "critical", f"an up-but-blind engine is critical -> {sev}")
 ck("fanout" in msg and "cluster-id" in msg, "the message names the usual cause")
 os.unlink(logp)
 
+# #222: readiness is the engine's own "Engine started" line, for THIS run.
+LOADING = "[10 - Suricata-Main] 2026-10-02 05:00:00 Notice: suricata: This is Suricata version 7.0.10 RELEASE running in SYSTEM mode\n[10 - Suricata-Main] 2026-10-02 05:00:02 Info: detect: Loading rule file\n"
+READY = LOADING + "[10 - Suricata-Main] 2026-10-02 05:00:36 Notice: threads: Threads created -> W: 1 FM: 1 FR: 1   Engine started.\n"
+ck(m.engine_started(LOADING) is False, "an engine still loading rules has not started")
+ck(m.engine_started(READY) is True, "'Engine started.' after the latest banner is readiness")
+ck(m.engine_started(READY + LOADING) is False, "a previous run's 'Engine started' does not count for a restart")
+ck(m.engine_started(None) is None, "an unreadable log is unknown, not ready")
+ck(v4["engine_started"] is None, "verify_capture reports readiness as its own fact (unknown without a log)")
+
 # A zero packet count is NOT by itself a failure: a quiet network is real.
 v6 = m.verify_capture(("eth0", "dummy0"), sock, runner=Fake(stat='{"message": {"pkts": 0, "drop": 0}, "return": "OK"}'), engine_log="/definitely/absent")
 ck(v6["capturing"] is False, "zero packets is reported as not-yet-capturing")
@@ -647,6 +656,7 @@ pd.capture.verify_capture = lambda *a, **k: {
     "missing": ["enp2s0"], "packets": {}, "total_packets": 0,
     "socket_errors": {}, "reason": "suricatasc could not read iface-list"}
 d._capture_announced = {}
+d._suricata_started_at = 0.0    # not a start in progress (#222 covers that below)
 out2 = bus(lambda: d.verify_capture(time.time()))
 ck("could NOT be verified" in out2, f"an unanswerable engine is reported as unverified -> {out2[:90]!r}")
 ck("[notice]" not in out2, "and never as success")
@@ -661,6 +671,32 @@ ck("is capturing on enp2s0" in out3 and "4242" in out3, f"a confirmed capture is
 # ...once. A working IDS that says so every cycle buries the one time it stops.
 out4 = bus(lambda: d.verify_capture(time.time()))
 ck(out4.strip() == "", f"and is not repeated on every cycle -> {out4!r}")
+
+# #222: the engine is up as a process but still loading rules (~34 s
+# measured, longer than the 20 s grace). Its socket does not answer yet; that
+# is a start in progress, not a fault, so nothing reaches the bus until it
+# logs "Engine started" or VERIFY_READY_CEILING passes.
+pd.capture.verify_capture = lambda *a, **k: {
+    "verified": None, "configured": None, "capturing": None, "attached": [],
+    "missing": ["enp2s0"], "packets": {}, "total_packets": 0, "engine_started": False,
+    "socket_errors": {}, "reason": "no suricata command socket exists"}
+t0 = time.time()
+d._suricata_started_at = t0 - pd.capture.VERIFY_GRACE_SECONDS
+d._capture_announced = {}
+out5 = bus(lambda: d.verify_capture(t0))
+ck(out5.strip() == "", f"no 'could NOT be verified' while the engine is loading rules -> {out5[:90]!r}")
+ck(abs(d._verify_due - (t0 + pd.capture.VERIFY_RETRY_SECONDS)) < 0.01, "and it is asked again shortly, not in 60 s")
+out6 = bus(lambda: d.verify_capture(t0 - pd.capture.VERIFY_GRACE_SECONDS + pd.capture.VERIFY_READY_CEILING + 1))
+ck("could NOT be verified" in out6, f"an engine that never becomes ready is still reported, after the ceiling -> {out6[:90]!r}")
+pd.capture.verify_capture = lambda *a, **k: {
+    "verified": None, "configured": None, "capturing": None, "attached": [],
+    "missing": ["enp2s0"], "packets": {}, "total_packets": 0, "engine_started": True,
+    "socket_errors": {}, "reason": "no suricata command socket exists"}
+d._suricata_started_at = t0
+d._capture_announced = {}
+out7 = bus(lambda: d.verify_capture(t0 + 1))
+ck("could NOT be verified" in out7, f"a READY engine that does not answer is reported at once -> {out7[:90]!r}")
+ck(pd.capture.VERIFY_READY_CEILING > 34 * 3, "the ceiling leaves room for the measured 34 s of rule loading")
 
 # The engine is not running at all: that is the recovery path's business,
 # and verify must not claim anything about capture.

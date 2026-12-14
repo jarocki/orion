@@ -365,6 +365,21 @@ cw = CK.Cockpit(tab="live")
 build_s = time.time() - t0
 cw.set_default_size(1366, 701)
 cw.show_all()
+# #222: first paint, before the (3 s) systemctl probe returns: nothing is
+# claimed. QA saw DEGRADED "firewall down", NEBULA FAILED and FIREWALL/MESH/
+# R.A.I.N. DOWN in red for ~25 s at launch.
+ck(not cw._sys_read and set(cw.systems.values()) == {CK.L.READING},
+   f"before the first probe every SYSTEMS value is reading ({cw.systems})")
+_first = [CK.L.state_look("service", CK.L.led_state(n, v)) for n, v in cw.systems.items()]
+ck(all(w == ("reading…", "dim") for w in _first), f"and draws a dim 'reading…', not DOWN/FAILED ({_first})")
+_v = cw.verdict()
+ck(_v[0] == "READING…" and "firewall" not in _v[1] and _v[2] == CK.L.DIM, f"the verdict reads, it does not alarm ({_v[:2]})")
+ck(cw.posture_view()["label"] == "TIER · reading…", f"the tier pill claims no tier yet ({cw.posture_view()['label']})")
+_t0 = cw.t0
+cw.t0 -= CK.FIRST_READ_MAX_S + 1
+_v = cw.verdict()
+ck(_v[0] == "UNKNOWN" and _v[2] == CK.L.AMBER, f"a probe that never returns is UNKNOWN (amber) after {CK.FIRST_READ_MAX_S:.0f} s, not calm ({_v[:2]})")
+cw.t0 = _t0
 ck(build_s < 2.0, f"window built in {build_s:.2f} s with a 3 s systemctl (was serial, 30 s+ with Matrix unreachable)")
 ticks = {"n": 0}
 from gi.repository import GLib  # noqa: E402
@@ -491,9 +506,9 @@ for key, label, _icon, _b in CCAPP.SECTIONS:
        f"tab '{label}' is an orionx-page titled by an orionx-panel-title")
 net_box = cw.nb.get_nth_page(cw._pages["network"]).get_child().get_child()
 net_heads = [w.get_text() for w in walk(net_box) if isinstance(w, Gtk.Label) and w.get_style_context().has_class("orionx-heading")]
-ck(net_heads == ["Interfaces", "This network", "Neighbours (ARP / NDP)", "Gateway and upstream probes",
+ck(net_heads == ["Interfaces", "Vantage", "Neighbours (ARP / NDP)", "Gateway and upstream probes",
                  "Traffic by protocol", "VPN", "Packet capture"],
-   f"Network tab has interfaces, the This network picture, neighbours, probes, protocol traffic, VPN and capture "
+   f"Network tab has interfaces, the Vantage terrain picture, neighbours, probes, protocol traffic, VPN and capture "
    f"(#107-#109, DEC-PHASE13-086): {net_heads}")
 net_buttons = [w.get_label() for w in walk(net_box) if isinstance(w, Gtk.Button)]
 ck("Import WireGuard .conf…" in net_buttons and "Open Network Manager" in net_buttons,
@@ -546,6 +561,7 @@ cw.heal = {"readable": True, "chain_ok": True, "pending": [{"id": "p1", "action"
                          "reason": "a host that swept our ports is scanning us; drop it", "event_id": "e1"}],
            "proposed_window": 1800.0, "autonomy": {"block_ip": "propose"}}
 cw.systems = {"NEBULA": True, "FIREWALL": False, "MESH": None, "R.A.I.N.": True}
+cw._sys_read = True            # the values below stand in for a probe that returned
 long = "ET SCAN Potential SSH Scan OUTBOUND from 192.168.4.57 to 203.0.113.9 port 22 — repeated 41 times in 60 s by the same source"
 for i, sev in enumerate(("info", "notice", "warning", "critical") * 6):
     cw.tail.events.append({"ts": time.time() - i * 90, "severity": sev, "source": "suricata", "category": "ids",
@@ -971,6 +987,7 @@ cw.vitals = {"hostname": "orionx-deck", "primary_ipv4": "10.0.2.15", "gateway": 
              "mem": {"used_pct": 40.0, "total_kib": 8000000, "available_kib": 4800000},
              "disk": {"used_pct": 30.0, "free_bytes": 1, "path": "/"}, "cpu_pct": 10.0}
 cw.systems = {"NEBULA": True, "FIREWALL": True, "MESH": "not_joined", "R.A.I.N.": True}
+cw._sys_read = True
 cw.heal = {"readable": True, "chain_ok": True, "pending": [], "active": [], "proposed": []}
 cw.tasks, cw.pressure_target = [], 0.0
 cw.glance = {"src": {"active": 0, "new": 0, "top": None}, "net": {"new_hosts": [], "gateway_change": None}, "p_delta": None}
@@ -1724,11 +1741,12 @@ pump(0.3)
 tab_min = cw.nb.get_nth_page(cw._pages["tools"]).get_child().get_preferred_width()[0]
 ck(tab_min <= 1366 - 2 * 24, f"the rebuilt Orion Tools tab still fits a 1366 px deck (minimum {tab_min} px)")
 
-# ---------------------------------------------------------------- Network tab: This network (DEC-PHASE13-086)
-print("[network tab: the whole This network picture and its two probes, from network_picture (DEC-PHASE13-086)]")
+# ---------------------------------------------------------------- Network tab: Vantage's terrain (DEC-PHASE13-086, -218)
+print("[network tab: the whole Vantage terrain picture and its two probes, from network_picture (DEC-PHASE13-086)]")
 import json as _json  # noqa: E402
 
 NPV = sys.modules["cockpit_tabs.helpers.netpic_view"]
+NPS = sys.modules["cockpit_tabs.sections.net_picture"]
 GP = NPV.GP
 FXD = ROOT / "tests" / "fixtures"
 _NEIGH = ("192.168.4.1 dev wlan0 lladdr 3c:37:86:aa:bb:cc router REACHABLE\n"
@@ -1793,21 +1811,56 @@ if _y:
 shot(cw, "cockpit-network-neighbours")
 g_btn.clicked()
 ck(wait_for(lambda: "outbound" in NP_PANEL.entries, 6.0), "Probe upstream returns")
-ob = [w.get_text() for w in NP_PANEL.cards["outbound"]["result"].get_children()]
-ck(ob and "Tier 2 · Deception" in ob[0] and any(t.startswith("What was not sent:") for t in ob),
+ob = [w.get_text() for w in walk(NP_PANEL.cards["outbound"]["result"]) if isinstance(w, Gtk.Label)]
+ck(ob and "Tier 2 · Deception" in ob[0] and "What was not sent" in ob,
    f"at Tier 2 the upstream probe shows the gate's refusal ({ob[:2]})")
 ck(probe_calls["run_outbound"] == 1 and probe_calls["transmit"] == 0,
    f"through gateway_probes.run_outbound once, and nothing was transmitted ({probe_calls})")
 NP_PANEL.cards["gateway"]["button"].clicked()
 ck(wait_for(lambda: "gateway" in NP_PANEL.entries, 8.0), "Ask the gateway returns")
-gw_ = " | ".join(w.get_text() for w in NP_PANEL.cards["gateway"]["result"].get_children())
+gw_ = " | ".join(w.get_text() for w in walk(NP_PANEL.cards["gateway"]["result"]) if isinstance(w, Gtk.Label))
 ck("did not answer" in gw_ and "M-SEARCH" in gw_ and probe_calls["run_gateway"] == 1,
    f"the gateway card says what it sent and that nobody answered ({gw_[:90]!r})")
 ck(NP_PANEL.cards["outbound"]["button"].get_label() == "Run again", "a finished probe offers Run again")
+# #232 / DEC-PHASE13-218: the page has one name, and every result row is a
+# label/value row with its own copy button.
+ck(any(isinstance(w, Gtk.Button) and w.get_label() == "Open Vantage" for w in walk(NP_PANEL.box))
+   and not any(isinstance(w, Gtk.Button) and w.get_label() == "Open the page" for w in walk(NP_PANEL.box)),
+   "the Network tab's page button reads 'Open Vantage' (#232)")
+_kv = [w for w in NP_PANEL.cards["gateway"]["result"].get_children() if isinstance(w, Gtk.Box)]
+_sent = [r for r in _kv if any(isinstance(c, Gtk.Label) and "M-SEARCH" in c.get_text() for c in walk(r))]
+ck(_sent and all(any(isinstance(c, Gtk.Button) and c.get_label() == "copy" for c in r.get_children()) for r in _kv),
+   f"each probe result is its own row with a copy button ({len(_kv)} rows)")
+if _sent:
+    _val = _sent[0].get_children()[1].get_text()   # [label, value, copy]
+    _copied = NPS.copy_text(_val, "Sent")
+    ck(_copied == _val and "M-SEARCH" in _val, f"copy puts the value alone on the clipboard ({_val[:50]!r})")
 _y = NP_PANEL.cards["gateway"]["gb"].translate_coordinates(net_page.get_child(), 0, 0)
 if _y:
     _adj.set_value(max(0, _y[1] - 60))
 shot(cw, "cockpit-network-probes")
+# #232: a finished upstream probe with filtering and blocking, drawn into the
+# card from a fixture result (nothing transmits), so its rows can be checked.
+_UP = {"id": "outbound", "state": "ok", "generated": 1790658600.0, "result": {
+    "dns": {"verdict": "filtered", "rows": [
+        {"name": "example.com", "system": ["93.184.215.14"], "system_verdict": "ok",
+         "direct": ["93.184.215.14"], "direct_verdict": "ok"},
+        {"name": "blocked.example", "system": [], "system_verdict": "blocked",
+         "direct": ["192.0.2.7"], "direct_verdict": "ok"}],
+        "nxdomain": {"name": "nx.invalid", "verdict": "honest"}},
+    "ports": {"verdict": "some blocked", "rows": [
+        {"port": 443, "host": "example.com", "service": "https", "result": "open"},
+        {"port": 853, "host": "dns.example", "service": "dns-over-tls", "result": "blocked"},
+        {"port": 22, "host": "ssh.example", "service": "ssh", "result": "open"}]},
+    "errors": [], "sent": "4 DNS queries, 3 TCP connects", "elapsed_ms": 12}}
+NP_PANEL.entries["outbound"] = _UP
+NP_PANEL._draw_card("outbound")
+pump(0.4)
+_ups = [r for r in NP_PANEL.cards["outbound"]["result"].get_children() if isinstance(r, Gtk.Box)]
+_upv = {r.get_children()[0].get_text(): r.get_children()[1].get_text() for r in _ups}
+ck(_upv.get("blocked.example · system resolver") == "— (blocked)" and _upv.get("853 dns.example (dns-over-tls)") == "blocked"
+   and all(isinstance(r.get_children()[-1], Gtk.Button) for r in _ups),
+   f"each filtered or blocked item is its own label/value row with copy ({len(_ups)} rows)")
 net_min = net_page.get_preferred_width()[0]
 ck(net_min <= 754, f"the Network tab can shrink to {net_min} px (<= 754, the Orion Tools tab's minimum)")
 # QA (v3.2.0 candidate): the Interfaces columns shifted ~32 px as the rates

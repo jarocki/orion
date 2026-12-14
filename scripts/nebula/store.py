@@ -8,7 +8,7 @@ bytes ollama actually loads.
 
 Usage:
     python3 store.py consolidate --models-dir /opt/orionx/nebula/models \
-        --source-gguf /opt/orionx/nebula/models/Qwen2.5-3B-Instruct-Q4_K_M.gguf
+        --source-gguf /opt/orionx/nebula/models/Qwen_Qwen3.5-2B-Q4_K_M.gguf
     python3 store.py consolidate ... --dry-run      # report only, delete nothing
 
 Exit codes:

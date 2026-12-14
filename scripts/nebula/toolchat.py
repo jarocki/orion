@@ -415,7 +415,7 @@ def run_cli(
     allow_active: bool = False,
 ) -> int:
     """Run one tool-assisted question, or one operator-invoked tool directly."""
-    from .chat import SYSTEM_PROMPT, resolve_model  # noqa: PLC0415
+    from .chat import SYSTEM_PROMPT, resolve_model, with_handbook  # noqa: PLC0415
     from .helpers import runtime_client  # noqa: PLC0415
 
     try:
@@ -442,9 +442,12 @@ def run_cli(
                     print(f"  [tool {kind}] {detail.get('reason') or detail.get('error')}",
                           file=sys.stderr, flush=True)
 
+            # The handbook step (DEC-PHASE13-215): the same lookup as chat.
+            grounded = with_handbook([{"role": "system", "content": SYSTEM_PROMPT},
+                                      {"role": "user", "content": prompt}])
             answer = run_agent(
-                prompt, client, chat_fn,
-                system_prompt=SYSTEM_PROMPT,
+                grounded[-1]["content"], client, chat_fn,
+                system_prompt=grounded[0]["content"],
                 max_steps=max_steps,
                 on_event=on_event,
             )

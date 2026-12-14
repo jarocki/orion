@@ -474,6 +474,17 @@ function poll(){
 }
 
 function boot(){
+  // #232 / DEC-PHASE13-218: Vantage's Overview embeds this page as its
+  // Activity part (/pewpew/?embed=1). Embedded, the page drops its own header
+  // and footer (Vantage's header carries the name, the way home and the
+  // release tag) and takes the look-back window Vantage passes in ?window=.
+  // Standalone, /pewpew/ is unchanged: the full-size Activity view.
+  var q = new URLSearchParams(window.location.search);
+  if (q.get("embed") === "1") document.documentElement.classList.add("embed");
+  var asked = q.get("window");
+  if (asked && Array.prototype.some.call($("window").options, function(o){ return o.value === asked; })) {
+    $("window").value = asked;
+  }
   $("pause").addEventListener("click", function(){
     PAUSED = !PAUSED;
     this.setAttribute("aria-pressed", String(PAUSED));

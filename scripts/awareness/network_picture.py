@@ -3,7 +3,7 @@
 
 One reader, two surfaces (DEC-PHASE12-049 pattern, as deck_vitals.py): the
 Cockpit NETWORK panel draws the headline from collect(); the Workbench
-"This network" page renders the whole dict from /api/network.json. Neither
+Vantage page renders the whole dict from /api/network.json. Neither
 surface reads `ip neigh`, a Zeek log or the OUI table itself, so the two
 cannot disagree about what was seen.
 
@@ -93,14 +93,39 @@ ZEEK_BINS = zeek_logs.ZEEK_BIN_CANDIDATES   # tests point this at a temporary tr
 POSTURE_STATUS = Path("/run/orionx/posture-status.json")   # orionx-postured's runtime truth
 
 
-def zeek_running(path: Path = POSTURE_STATUS) -> bool:
-    """Does orionx-postured report the Zeek sensor active or activating? False when unknown."""
+# @decision DEC-PHASE13-220
+# @category UX
+# @date 2026-12-13
+# @title The Network picture's Zeek state follows orionx-postured's sensor
+#   state, not the presence of a log directory (#222)
+# @status accepted
+# @rationale Claude, fixing two v3.2.0 QA findings (#222). At Tier 1 with Zeek
+#   running and no log written yet, the log directory existed but was empty,
+#   so the picture fell through to "install zeek, or raise the posture"; at
+#   Tier 0 after Zeek stopped, its leftover logs read as "Zeek OK". The
+#   sensor's running state has one authority, /run/orionx/posture-status.json
+#   (sensors.zeek.state); the log assessment only says what can be read.
+#   running -> "starting" until a log exists; reported stopped -> "not
+#   running", and leftover logs are still read as history with a banner that
+#   says so. No status file (not a deck, or the daemon is down) is unknown and
+#   leaves the log assessment as it was.
+def zeek_status(path: Path = POSTURE_STATUS) -> bool | None:
+    """Does orionx-postured report the Zeek sensor active or activating?
+    True/False when its status file says so; None when there is no status
+    file or no Zeek entry in it (unknown is not "stopped")."""
     try:
         st = json.loads(Path(path).read_text(encoding="utf-8"))
-        z = ((st.get("sensors") or {}).get("zeek") or {}) if isinstance(st, dict) else {}
+        z = ((st.get("sensors") or {}).get("zeek")) if isinstance(st, dict) else None
+        if not isinstance(z, dict):
+            return None
         return str(z.get("state") or ("active" if z.get("active") else "")) in ("active", "activating", "reloading")
     except (OSError, ValueError, AttributeError):
-        return False
+        return None
+
+
+def zeek_running(path: Path = POSTURE_STATUS) -> bool:
+    """zeek_status() with unknown read as not running."""
+    return bool(zeek_status(path))
 
 NETBIOS_UDP = frozenset({137, 138})
 NETBIOS_TCP = frozenset({139, 445})
@@ -482,6 +507,13 @@ def zeek_reason(assessment: dict[str, Any]) -> str:
         return ("Zeek log directory %s exists but this user cannot read it; the picture is "
                 "neighbour-table only until it can (sudo usermod -aG adm, or read as root)"
                 % assessment.get("dir"))
+    if state == "not running" and assessment.get("sources"):
+        # #222: at Tier 0 after Zeek stopped, the page said "Zeek OK — reading
+        # conn.log" from the logs the stopped sensor left behind.
+        return ("Zeek is not running (orionx-postured reports it stopped); the rows below come from the "
+                "logs it left in %s, so nothing after its last record is seen. It runs at Tier 1 and 2: "
+                "raise the posture (Settings, F2), or start it alone from Orion Tools → Sensors"
+                % ", ".join(s["dir"] for s in assessment["sources"]))
     if state == "empty":
         return ("Zeek log directory %s holds no conn/dns/dhcp/ssdp log yet; Zeek may be "
                 "starting, or capturing an idle interface" % assessment.get("dir"))
@@ -879,11 +911,21 @@ def collect(window: float = WINDOW_SECONDS, now: float | None = None,
     except Exception as exc:  # noqa: BLE001
         assessment = {"state": "absent", "dir": "", "logs": [], "considered": [], "sources": [],
                       "unreadable": [], "error": str(exc)}
-    if assessment.get("state") == "absent":
+    # #222: the sensor's state comes from orionx-postured, not from whether a
+    # log directory happens to exist. "empty" (Zeek made its directory but has
+    # not written a log yet) at Tier 1 used to fall through to "install zeek";
+    # "ok" from a stopped sensor's leftover logs used to read "Zeek OK".
+    state = assessment.get("state")
+    if state in ("absent", "empty", "ok"):
         assessment["installed"] = zeek_logs.installed_zeek(ZEEK_BINS)
-        if assessment["installed"]:
-            assessment["running"] = zeek_running(POSTURE_STATUS)
-            assessment["state"] = "starting" if assessment["running"] else "not running"
+        running = zeek_status(POSTURE_STATUS)
+        assessment["running"] = bool(running)
+        if state in ("absent", "empty") and (running or (assessment["installed"] and state == "absent")):
+            assessment["state"] = "starting" if running else "not running"
+        elif state == "empty" and assessment["installed"] and running is False:
+            assessment["state"] = "not running"
+        elif state == "ok" and running is False:
+            assessment["state"] = "not running"
     zeek: dict[str, Any] = {"state": assessment.get("state"), "dir": assessment.get("dir", ""),
                             "installed": assessment.get("installed", ""),
                             "logs": list(assessment.get("logs") or []),

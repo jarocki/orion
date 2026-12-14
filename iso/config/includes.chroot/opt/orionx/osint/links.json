@@ -34,19 +34,10 @@
       "runtime_path": "/opt/orionx/osint/cyberchef/index.html"
     },
     {
-      "id": "pewpew",
-      "name": "Orion-X Attack Map",
-      "category": "visualise",
-      "blurb": "Live tracers from this deck's own event bus. Sources it cannot locate are labelled UNLOCATED, never placed.",
-      "kind": "page",
-      "launch": "/pewpew/",
-      "runtime_path": "/opt/orionx/osint/pewpew/index.html"
-    },
-    {
       "id": "network",
-      "name": "This network",
+      "name": "Vantage",
       "category": "visualise",
-      "blurb": "What this deck has passively observed on its segment: active hosts, local vs internet split, the neighbour table with OUI vendors, and WPAD / NetBIOS / LLMNR / mDNS / LDAP / DHCP / SSDP / IoT sightings. Every count is observed by this deck inside a window; no geolocation. Without Zeek it says which rows are degraded.",
+      "blurb": "Network Terrain & Activity Explorer. Terrain: what this deck has passively observed on its segment (active hosts, local vs internet split, the neighbour table with OUI vendors, WPAD / NetBIOS / LLMNR / mDNS / LDAP / DHCP / SSDP / IoT sightings), every count observed inside a window. Activity: the Attack Map's live tracers from this deck's own event bus, with sources it cannot locate labelled UNLOCATED, never placed. Without Zeek it says which rows are degraded.",
       "kind": "page",
       "launch": "/network/",
       "runtime_path": "/opt/orionx/osint/network/index.html"

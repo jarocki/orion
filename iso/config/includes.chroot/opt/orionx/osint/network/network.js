@@ -1,4 +1,4 @@
-/* Orion-X "This network" page (#93). @decision DEC-PHASE12-043, DEC-PHASE13-046
+/* Orion-X Vantage, Network Terrain & Activity Explorer (#93, #232: DEC-PHASE13-218). @decision DEC-PHASE12-043, DEC-PHASE13-046
  *
  * Renders /api/network.json and computes nothing of its own: every number,
  * every state word and the two headline lines come from
@@ -65,7 +65,11 @@ function renderStrip(p){
 function renderBanners(p){
   var box = $("banners"); clear(box);
   var z = p.zeek || {};
-  if (z.state !== "ok") {
+  if (z.state === "not running" && (z.sources || []).length) {
+    // #222: a stopped sensor's leftover logs are history, not a live picture.
+    box.appendChild(banner("warn", "Zeek is not running — rows below come from the logs it left",
+      (z.reason || ""), "Raise the posture to Tier 1 (Zeek runs at Tier 1 and 2), or Cockpit → Orion Tools → Sensors → Start"));
+  } else if (z.state !== "ok") {
     var rows = (p.degraded || []).map(function(k){ return k.replace("sightings.", ""); });
     box.appendChild(banner(
       z.state === "unreadable" ? "stop" : "warn",
@@ -380,12 +384,20 @@ function poll(){
 
 function boot(){
   // ?window=SECONDS (orionx-osint --page network --network-window, the Cockpit's
-  // "Open the page"): open at the window the Cockpit was showing.
+  // "Open Vantage"): open at the window the Cockpit was showing.
   var asked = new URLSearchParams(window.location.search).get("window");
   if (asked && Array.prototype.some.call($("window").options, function(o){ return o.value === asked; })) {
     $("window").value = asked;
   }
-  $("window").addEventListener("change", poll);
+  // #232 / DEC-PHASE13-218: the Activity part (the embedded Attack Map) shares
+  // this page's look-back window: it opens at it, and follows every change.
+  var frame = $("activity-frame");
+  function frameSrc(){ return "/pewpew/?embed=1&window=" + encodeURIComponent($("window").value); }
+  if (frame && $("window").value !== "900") frame.src = frameSrc();  // the HTML already loads the 15-min default
+  $("window").addEventListener("change", function(){
+    poll();
+    if (frame) frame.src = frameSrc();
+  });
   $("pause").addEventListener("click", function(){
     PAUSED = !PAUSED;
     this.setAttribute("aria-pressed", PAUSED ? "true" : "false");

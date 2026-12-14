@@ -95,6 +95,23 @@ def get_loaded_model_name() -> str | None:
 
 # ---------------------------------------------------------------------------
 # Inference (W10-2) — streaming chat completions via POST /api/chat.
+#
+# @decision DEC-PHASE13-213
+# @category NEBULA
+# @date 2026-12-13
+# @title Every prompt sent to the bundled model carries "think": false (#247)
+# @status accepted
+# @rationale Qwen3.5-2B (DEC-PHASE13-212) is a thinking model. Measured on the
+#   Mac 2026-12-13 (Ollama 0.40.21, /api/generate, orionx-postured's alert
+#   prompt, num_predict 120): without the field the reply began "Thinking
+#   Process: 1. **Analyze the Request:**..." inside `response` and spent the
+#   whole budget before answering; with "think": false it answered at once
+#   ("**Alert Summary:** Suricata detected..."). The eval and both deck checks
+#   ran with think false, so that is the measured behaviour. The five callers
+#   that send prompts set it: helpers/runtime_client.py (Nebula chat and
+#   toolchat), nebula/warmup.py, awareness/orionx-postured, rain/rain_speech.py
+#   and optional/deck-check.sh. runtime_ctl.py only unloads (keep_alive 0).
+#   tests/unit/test_nebula_think_off.sh fails if a caller drops it.
 # Still stdlib-only (urllib); ollama streams newline-delimited JSON objects.
 # DEC-006 LOCAL-ONLY: BASE_URL is 127.0.0.1 — no data leaves the host.
 # ---------------------------------------------------------------------------
@@ -122,7 +139,7 @@ def chat_stream(
     messages:
         List of ``{"role": "system"|"user"|"assistant", "content": str}``.
     model:
-        ollama model tag (e.g. ``qwen2.5:3b-instruct-q4_K_M``).
+        ollama model tag (e.g. ``qwen3.5:2b-q4_K_M``).
     on_token:
         Optional callback invoked with each streamed content delta as it
         arrives (for live UI/CLI rendering).
@@ -134,7 +151,9 @@ def chat_stream(
     Raises:
         InferenceError: if the daemon is unreachable or returns an error.
     """
-    payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True}
+    # DEC-PHASE13-213: the bundled Qwen3.5-2B thinks unless told not to.
+    payload: dict[str, Any] = {"model": model, "messages": messages, "stream": True,
+                               "think": False}
     if options:
         payload["options"] = options
     data = json.dumps(payload).encode("utf-8")

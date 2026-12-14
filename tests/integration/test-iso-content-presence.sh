@@ -307,6 +307,28 @@ else
          "User Guide missing from staged ISO docs"
 fi
 
+# The Orion handbook (#258, DEC-PHASE13-214): built by hook 0815 from the
+# guide above. It must exist, be read-only, and record the SHA-256 of the
+# guide that ships beside it, so a guide edit that did not reach the index
+# fails here.
+HB="$SQF/opt/orionx/nebula/handbook.sqlite"
+if [[ -f "$HB" ]]; then
+    pass "/opt/orionx/nebula/handbook.sqlite present"
+    if python3 -I "$REPO_ROOT/scripts/nebula/handbook.py" check "$HB" "$SQF/usr/share/doc/orionx/User_Guide.md" >/dev/null 2>&1; then
+        pass "handbook index was built from the shipped User Guide"
+    else
+        fail "handbook index was built from the shipped User Guide" \
+             "guide_sha256 in the index differs from the shipped User_Guide.md (stale index)"
+    fi
+    if [[ "$(stat -c %a "$HB" 2>/dev/null || stat -f %Lp "$HB")" == "444" ]]; then
+        pass "handbook index is read-only (0444)"
+    else
+        fail "handbook index is read-only (0444)" "mode $(stat -c %a "$HB" 2>/dev/null || stat -f %Lp "$HB")"
+    fi
+else
+    fail "/opt/orionx/nebula/handbook.sqlite present" "hook 0815-nebula-handbook did not build the index"
+fi
+
 # ===========================================================================
 # 6. PATH symlinks (created by 0700-orionx-setup.hook.chroot)
 # ===========================================================================
@@ -653,7 +675,7 @@ fi
 # @title stage_nebula_model: HF download + SHA-256 verify + MANIFEST generation
 # @status accepted
 # @rationale stage_nebula_model() downloads the bundled model GGUF (W11-1:
-#   Qwen2.5-3B-Instruct Q4_K_M per DEC-PHASE11-002, swapped from Mistral-7B),
+#   Qwen3.5-2B Q4_K_M per DEC-PHASE13-212, earlier Qwen2.5-3B and Mistral-7B),
 #   verifies SHA-256 against nebula-model-manifest.json, and writes
 #   MANIFEST.sha256 into the chroot /opt/orionx/nebula/models/. This section
 #   asserts that the full staged artifact set is present in the squashfs.
@@ -689,11 +711,17 @@ section "15. Phase 11 W11-1 — Nebula runtime: model + manifest + ollama + unit
 # hooks/live/0510-register-nebula-model.hook.chroot after `ollama create`. It
 # verifies the live blobs, deletes orphan blobs AND the source GGUF, and rewrites
 # MANIFEST.sha256 to the blob(s). So there is NO bare
-# Qwen2.5-3B-Instruct-Q4_K_M.gguf in the image; the model is exactly one
-# content-addressed blob (~1.93 GB — DEC-PHASE11-002 Qwen2.5-3B Q4_K_M) under blobs/.
+# source GGUF in the image; the model is exactly one content-addressed blob
+# (~1.40 GB — DEC-PHASE13-212 Qwen3.5-2B Q4_K_M) under blobs/. File name, tag
+# and licence directory come from nebula-model-manifest.json, the authority.
+_nm_manifest="$REPO_ROOT/iso/config/nebula-model-manifest.json"
+_nm() { python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$_nm_manifest" "$1"; }
+NEBULA_MODEL_FILENAME="$(_nm model_filename)"
+NEBULA_MODEL_TAG_PIN="$(_nm ollama_model_tag)"
+NEBULA_LICENSE_DIR="$(_nm model_license_dir)"
 NEBULA_MODELS_DIR="$SQF/opt/orionx/nebula/models"
 NEBULA_BLOBS_DIR="$NEBULA_MODELS_DIR/blobs"
-NEBULA_SOURCE_GGUF="$NEBULA_MODELS_DIR/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+NEBULA_SOURCE_GGUF="$NEBULA_MODELS_DIR/$NEBULA_MODEL_FILENAME"
 LARGE_BLOB_COUNT=0
 if [[ -d "$NEBULA_BLOBS_DIR" ]]; then
     LARGE_BLOB_COUNT="$(find "$NEBULA_BLOBS_DIR" -maxdepth 1 -type f -name 'sha256-*' -size +1G 2>/dev/null | wc -l | tr -d ' ')"
@@ -705,9 +733,9 @@ if [[ "$LARGE_BLOB_COUNT" -eq 1 ]]; then
     # Mistral-regression guard retained from the GGUF era (DEC-PHASE11-002): a 7B Q4 would be ~4.4 GB.
     if [[ -n "$MODEL_SIZE" && "$MODEL_SIZE" -ge 3000000000 ]]; then
         fail "model blob size < 3.0 GB (ceiling, Mistral-regression guard)" \
-             "Got: $MODEL_SIZE bytes — exceeds Qwen-3B plausible ceiling; possible accidental Mistral-7B regression (DEC-PHASE11-002)"
+             "Got: $MODEL_SIZE bytes — exceeds the bundled model's plausible ceiling; possible accidental Mistral-7B regression (DEC-PHASE11-002)"
     else
-        pass "model blob size in Qwen-3B range (< 3.0 GB)"
+        pass "model blob size < 3.0 GB (Qwen3.5-2B is ~1.40 GB, DEC-PHASE13-212)"
     fi
 else
     fail "/opt/orionx/nebula/models/blobs/ holds exactly one blob > 1 GB" \
@@ -715,21 +743,22 @@ else
 fi
 
 if [[ ! -e "$NEBULA_SOURCE_GGUF" ]]; then
-    pass "bare Qwen2.5-3B-Instruct-Q4_K_M.gguf absent — ollama blob store is the only copy (DEC-PHASE12-016)"
+    pass "bare $NEBULA_MODEL_FILENAME absent — ollama blob store is the only copy (DEC-PHASE12-016)"
 else
-    fail "bare Qwen2.5-3B-Instruct-Q4_K_M.gguf absent" \
-         "Source GGUF survived consolidation — two ~1.9 GB copies in the squashfs (DEC-PHASE12-016 regression; hook 0510 should have hard-failed)"
+    fail "bare $NEBULA_MODEL_FILENAME absent" \
+         "Source GGUF survived consolidation — two ~1.4 GB copies in the squashfs (DEC-PHASE12-016 regression; hook 0510 should have hard-failed)"
 fi
 
-# Tag pinned in iso/config/nebula-model-manifest.json ("ollama_model_tag": "qwen2.5:3b-instruct-q4_K_M");
+# Tag pinned in iso/config/nebula-model-manifest.json (ollama_model_tag, e.g. "qwen3.5:2b-q4_K_M");
 # Ollama 0.40 lays it out as manifests-v2/ollama.com/library/<name>/<tag> (a
 # link to a manifest blob); 0.30 used manifests/registry.ollama.ai/... Either
 # registers the tag (DEC-PHASE13-068). 34k re-derives the tag from the JSON.
-_tag_files="$(find "$NEBULA_MODELS_DIR/manifests-v2" "$NEBULA_MODELS_DIR/manifests" \( -type f -o -type l \) -path '*/library/qwen2.5/3b-instruct-q4_K_M' 2>/dev/null)"
+_tag_path="${NEBULA_MODEL_TAG_PIN%%:*}/${NEBULA_MODEL_TAG_PIN#*:}"
+_tag_files="$(find "$NEBULA_MODELS_DIR/manifests-v2" "$NEBULA_MODELS_DIR/manifests" \( -type f -o -type l \) -path "*/library/$_tag_path" 2>/dev/null)"
 if [[ -n "$_tag_files" ]]; then
-    pass "ollama manifest for qwen2.5/3b-instruct-q4_K_M present (hook 0510 registration): ${_tag_files#"$NEBULA_MODELS_DIR/"}"
+    pass "ollama manifest for $_tag_path present (hook 0510 registration): ${_tag_files#"$NEBULA_MODELS_DIR/"}"
 else
-    fail "ollama manifest for qwen2.5/3b-instruct-q4_K_M present" \
+    fail "ollama manifest for $_tag_path present" \
          "Tag not registered — \`ollama create\` in hook 0510 did not run or used a different tag"
 fi
 
@@ -760,14 +789,17 @@ fi
 #      every redistributed copy. Both must sit next to the model and under
 #      /usr/share/doc/orionx/licenses/, byte-identical to the vendored files.
 # @decision DEC-PHASE13-120
-_lic_src="$REPO_ROOT/docs/licenses/Qwen2.5-3B-Instruct"
-for _lic_dst in "$NEBULA_MODELS_DIR" "$SQF/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct"; do
+# DEC-PHASE13-212: v3.5.0's model is Apache-2.0, whose section 4 also
+#      requires the licence text with every copy; the directory comes from
+#      the manifest.
+_lic_src="$REPO_ROOT/$NEBULA_LICENSE_DIR"
+for _lic_dst in "$NEBULA_MODELS_DIR" "$SQF/usr/share/doc/orionx/licenses/$(basename "$NEBULA_LICENSE_DIR")"; do
     for _lic_f in LICENSE NOTICE; do
         if [[ -f "$_lic_dst/$_lic_f" ]] && cmp -s "$_lic_src/$_lic_f" "$_lic_dst/$_lic_f"; then
-            pass "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file (DEC-PHASE13-120)"
+            pass "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored model licence file (DEC-PHASE13-212)"
         else
-            fail "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored Qwen licence file" \
-                 "Missing or modified — the image redistributes Qwen2.5-3B without the licence its section 3 requires (#224)"
+            fail "${_lic_dst#"$SQF"}/$_lic_f present and identical to the vendored model licence file" \
+                 "Missing or modified — the image redistributes the model without the licence text its licence requires (#247)"
         fi
     done
 done
@@ -3919,6 +3951,64 @@ done < <(sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p' "$ISO_GRUB_CFG" 2>/de
 [[ "$_46_p" -gt 0 && "$_46_p" -eq "$_46_pfs" ]] \
     && pass "46j: every shipped persistence entry carries persistence-storage=filesystem ($_46_pfs lines): no host disk is mounted to look for a persistence file" \
     || fail "46j: persistence-storage=filesystem on every persistence entry (#223)" "$_46_pfs of $_46_p;${_46_bad:0:300}"
+
+# ===========================================================================
+# 47. User Guide desktop icon (DEC-PHASE13-219, #244): the orionx-manual glyph,
+#     the menu entry 0700 writes, its derived Desktop copy, and the rendered
+#     HTML it opens, with nothing in that HTML loading from the network.
+# ===========================================================================
+section "47. User Guide icon: glyph, menu entry, Desktop launcher, offline HTML (DEC-PHASE13-219, #244)"
+
+_47_svg="$SQF/usr/share/icons/Orion-X-Icons/scalable/orionx/orionx-manual.svg"
+_47_app="$SQF/usr/share/applications/orionx-guide.desktop"
+_47_desk="$SQF/etc/skel/Desktop/orionx-guide.desktop"
+_47_html="$SQF/usr/share/doc/orionx/User_Guide.html"
+if [[ -f "$_47_svg" ]] && head -c 256 "$_47_svg" | grep -q '<svg'; then
+    pass "47a: orionx-manual.svg in Orion-X-Icons, <svg in its first 256 bytes (gdk-pixbuf sniff)"
+else
+    fail "47a: orionx-manual.svg shipped and loadable" "missing, or <svg past byte 256"
+fi
+if [[ -f "$_47_app" ]] && grep -qxF 'Icon=orionx-manual' "$_47_app" \
+   && grep -qxF 'Exec=xdg-open /usr/share/doc/orionx/User_Guide.html' "$_47_app" \
+   && grep -qx 'Categories=X-Orion;' "$_47_app"; then
+    pass "47b: /usr/share/applications/orionx-guide.desktop: Orion menu, orionx-manual icon, opens User_Guide.html"
+else
+    fail "47b: User Guide menu entry" "missing, or Icon/Exec/Categories differ from the 0700 heredoc"
+fi
+if [[ -x "$_47_desk" ]] && cmp -s "$_47_desk" "$_47_app"; then
+    pass "47c: /etc/skel/Desktop/orionx-guide.desktop is the menu entry, byte-identical and +x (trusted by orionx-trust-launchers)"
+else
+    fail "47c: User Guide Desktop launcher" "missing, not +x, or differs from the menu entry (old 0100 copy?)"
+fi
+if [[ -s "$_47_html" ]] && grep -q '<title>Orion-X User Guide' "$_47_html" && grep -q '<h2' "$_47_html"; then
+    pass "47d: /usr/share/doc/orionx/User_Guide.html rendered ($(wc -c < "$_47_html" | tr -d ' ') bytes)"
+else
+    fail "47d: rendered User Guide HTML" "missing, untitled, or 0810 fell back to raw <pre> (python3-markdown absent?)"
+fi
+_47_remote="$(python3 - "$_47_html" 2>/dev/null <<'PY'
+import re, sys
+h = open(sys.argv[1], encoding="utf-8").read()
+remote = r"[\x22\x27]?(?:https?:)?//"
+bad = re.findall(r"<(?:script|link|img|iframe|source|video|audio|object|embed)\b[^>]*\b(?:src|href|data)\s*=\s*" + remote + r"[^\x22\x27\s>]+", h, re.I)
+bad += re.findall(r"(?:@import|url\()\s*" + remote + r"[^\x22\x27)\s]+", h, re.I)
+bad += re.findall(r"<script\b", h, re.I)
+print(len(bad), " ".join(b[:80] for b in bad[:3]))
+PY
+)"
+if [[ "$_47_remote" == "0 " ]]; then
+    pass "47e: User_Guide.html loads nothing from the network (opens offline)"
+else
+    fail "47e: User_Guide.html is offline-safe" "${_47_remote:-could not scan}"
+fi
+_47_img_missing=0
+while IFS= read -r _47_src; do
+    [[ -e "$SQF/usr/share/doc/orionx/$_47_src" ]] || { _47_img_missing=$((_47_img_missing + 1)); echo "        missing image: $_47_src"; }
+done < <(grep -oE '<img[^>]+src="[^"/:][^":]*"' "$_47_html" 2>/dev/null | sed -E 's/.*src="([^"]+)".*/\1/' | sort -u)
+if [[ $_47_img_missing -eq 0 ]]; then
+    pass "47f: every image the guide shows is shipped beside it under /usr/share/doc/orionx/"
+else
+    fail "47f: guide images shipped" "$_47_img_missing missing"
+fi
 
 # ===========================================================================
 # Summary

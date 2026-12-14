@@ -1,0 +1,38 @@
+#!/bin/bash
+# 0815-nebula-handbook.hook.chroot
+#
+# Build the Orion handbook index Nebula answers from (#258, DEC-PHASE13-214):
+# scripts/nebula/handbook.py over the User Guide baked into the image
+# (/usr/share/doc/orionx/User_Guide.md, staged by stage_application_content),
+# written to /opt/orionx/nebula/handbook.sqlite. The index is a derived file,
+# rebuilt on every build and never edited by hand; it records the guide's
+# SHA-256, and tests/integration/test-iso-content-presence.sh checks that the
+# shipped index was built from the shipped guide. It is read-only on the deck
+# (squashfs root; chat opens it with mode=ro).
+#
+# Unlike 0810 this hook fails the build when the guide is present and the
+# index cannot be built: a deck that silently ships without its handbook
+# answers Orion questions with invented commands (measured 0/30, #247).
+# A missing guide is a staging failure that section 5 of the content-presence
+# test reports; here it is a WARN and Nebula falls back loudly at runtime.
+# ORIONX_HANDBOOK_* variables exist so a unit test can run this on a scratch copy.
+set -euo pipefail
+
+GUIDE="${ORIONX_HANDBOOK_GUIDE:-/usr/share/doc/orionx/User_Guide.md}"
+OUT="${ORIONX_HANDBOOK_OUT:-/opt/orionx/nebula/handbook.sqlite}"
+GEN="${ORIONX_HANDBOOK_GEN:-/opt/orionx/scripts/nebula/handbook.py}"
+
+if [[ ! -f "$GUIDE" ]]; then
+    echo "[nebula-handbook] WARN: $GUIDE not found — no handbook index built"
+    exit 0
+fi
+if [[ ! -f "$GEN" ]]; then
+    echo "[nebula-handbook] ERROR: generator $GEN not staged" >&2
+    exit 1
+fi
+
+mkdir -p "$(dirname "$OUT")"
+python3 -I "$GEN" build "$GUIDE" "$OUT"
+python3 -I "$GEN" check "$OUT" "$GUIDE"
+chmod 0444 "$OUT"
+echo "[nebula-handbook] done: $OUT"

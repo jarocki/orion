@@ -125,16 +125,8 @@ Type=Application
 Categories=Network;Monitor;
 EOF
 
-cat > /etc/skel/Desktop/orionx-guide.desktop << EOF
-[Desktop Entry]
-Name=Orion-X User Guide
-Comment=Documentation for Orion-X Phoenix Edition
-Exec=sh -c "xdg-open /usr/share/doc/orionx/User_Guide.html 2>/dev/null || xdg-open /usr/share/doc/orionx/User_Guide.md"
-Icon=help-browser
-Terminal=false
-Type=Application
-Categories=Documentation;
-EOF
+# The User Guide launcher (orionx-guide.desktop) is not written here: 0700
+# writes its menu entry and derives this Desktop copy (DEC-PHASE13-219, #244).
 
 chmod +x /etc/skel/Desktop/*.desktop
 

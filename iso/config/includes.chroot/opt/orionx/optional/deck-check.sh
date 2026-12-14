@@ -96,9 +96,11 @@ def call(path, body=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request("http://127.0.0.1:11434" + path, data, {"Content-Type": "application/json"})
     return json.load(urllib.request.urlopen(req, timeout=580))
-print("tags:", [m["name"] for m in call("/api/tags")["models"]])
+tags = [m["name"] for m in call("/api/tags")["models"]]
+print("tags:", tags)
 t = time.time()
-r = call("/api/chat", {"model": "qwen2.5:3b-instruct-q4_K_M", "stream": False,
+# the bundled model, whatever its tag; think off (DEC-PHASE13-213)
+r = call("/api/chat", {"model": tags[0], "stream": False, "think": False,
                        "messages": [{"role": "user", "content": "Reply with the single word OK."}]})
 print("reply:", repr(r["message"]["content"][:60]), "done:", r["done"])
 print("total_duration_s: %.1f  load_duration_s: %.1f  wall_s: %.1f" % (r.get("total_duration", 0) / 1e9, r.get("load_duration", 0) / 1e9, time.time() - t))
@@ -150,8 +152,8 @@ file to the tarball, or write it on the issue.
     reboot (#95, #201).
 [ ] Workbench: optional tools show state; "Manage in Cockpit" opens the tab (#200).
 [ ] DEFENSIVE ACTIONS pane reads well at the deck's resolution (#126).
-[ ] Network panel / Workbench "This network": host count, local/internet split,
-    vendors (#93). Gateway probes against the home router (#94).
+[ ] Network panel / Workbench Vantage: host count, local/internet split,
+    vendors (#93); the embedded Activity part draws, follows the window (#232). Gateway probes against the home router (#94).
 [ ] From another host: `nmap <deck>`; then the scanner appears in the Cockpit
     and the Attack Map, and in logquery-scans (re-run this script) (#127/#128).
 [ ] Narration: spoken alerts arrive in time, not dropped (#96).

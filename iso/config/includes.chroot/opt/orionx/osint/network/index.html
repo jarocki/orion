@@ -3,10 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orion-X · This network</title>
+<title>Orion-X · Vantage — Network Terrain &amp; Activity Explorer</title>
 <!--
-  Orion-X Phoenix Edition — "This network": what this deck has passively observed
-  on the segment it sits on (#93).
+  Orion-X Phoenix Edition — Vantage, the Network Terrain & Activity Explorer:
+  what this deck has passively observed on the segment it sits on (#93), and
+  the live attack activity from its own event bus (the Attack Map), on one page.
+  @decision DEC-PHASE13-218 (the owner's name, Vantage, and one tool: this
+                             page's Overview holds the terrain and the Attack
+                             Map's activity together; /pewpew/ stays the
+                             full-size Activity view)
   @decision DEC-PHASE12-043 (served by orionx-osint, loopback only, nothing external)
   @decision DEC-PHASE13-046 (honesty labels: "observed by this deck", windowed,
                              no geolocation, degraded rows named)
@@ -38,6 +43,10 @@ header{
 header h1{margin:0;font-size:.85rem;letter-spacing:.2em;text-transform:uppercase;font-weight:700;white-space:nowrap}
 header h1 .x{color:var(--phoenix)}
 header .spacer{flex:1 1 auto}
+header .sub{font-size:.72rem;color:var(--faint);font-family:var(--mono)}
+nav.views{display:inline-flex;gap:6px}
+nav.views a.ctl{text-decoration:none}
+#activity-frame{display:block;width:100%;height:720px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg)}
 .ctl{
   background:var(--panel2);color:var(--dim);border:1px solid var(--line2);
   border-radius:7px;padding:5px 10px;font-size:.76rem;font-family:var(--mono);cursor:pointer;
@@ -108,7 +117,13 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:v
 <body>
 
 <header>
-  <h1>Orion&#8209;<span class="x">X</span> &middot; This network</h1>
+  <h1>Orion&#8209;<span class="x">X</span> &middot; Vantage</h1>
+  <span class="sub">Network Terrain &amp; Activity Explorer</span>
+  <nav class="views" aria-label="Vantage views">
+    <a class="ctl" href="#sec-headline" aria-current="true">Terrain</a>
+    <a class="ctl" href="#sec-activity">Activity</a>
+    <a class="ctl" href="/pewpew/" title="The Attack Map at full size, on its own page">Activity full view &nearr;</a>
+  </nav>
   <span class="chip"><span class="dot" id="d-hosts"></span>hosts <b id="v-hosts">&hellip;</b></span>
   <span class="chip"><span class="dot" id="d-zeek"></span>zeek <b id="v-zeek">&hellip;</b></span>
   <span class="chip"><span class="dot" id="d-oui"></span>oui <b id="v-oui">&hellip;</b></span>
@@ -126,14 +141,17 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:v
 
 <div class="wrap">
   <div class="banner info">
-    <h3>What this page is</h3>
-    <p>A <b>passive</b> picture: the kernel's neighbour table, the vendor registry
+    <h3>What Vantage is</h3>
+    <p><b>Terrain</b> is a <b>passive</b> picture: the kernel's neighbour table, the vendor registry
     for hardware addresses, and &mdash; when Zeek is running &mdash; its conn, dns,
-    dhcp and ssdp logs over the window you pick. Nothing here transmits a frame.
+    dhcp and ssdp logs over the window you pick. Nothing in it transmits a frame.
     Every count is <b>observed by this deck</b>, on the segment it is plugged
     into, inside that window. It is a sample of what spoke while we listened,
-    not an inventory. Addresses are classified local or internet by RFC&nbsp;1918
-    membership only; there is no geolocation on this page or in its data.</p>
+    not an inventory. Terrain addresses are classified local or internet by RFC&nbsp;1918
+    membership only, with no geolocation.
+    <b>Activity</b> is the Attack Map: the sources in this deck's own alert
+    events over the same window; a public source names a country only when the
+    offline GeoIP database is installed, and is otherwise labelled UNLOCATED.</p>
   </div>
   <div id="banners"></div>
 
@@ -141,6 +159,15 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:v
     <h2>Headline</h2>
     <p class="lede" id="headline-lede"></p>
     <div class="cards" id="cards"></div>
+  </section>
+
+  <section id="sec-activity">
+    <h2>Activity</h2>
+    <p class="lede">The Attack Map, live from this deck's own event bus, over the
+    same look-back window as the terrain above. Sources are placed by their
+    classification (private, CGNAT, public located or unlocated), never by a
+    guessed location. <a href="/pewpew/">Open it full size</a>.</p>
+    <iframe id="activity-frame" src="/pewpew/?embed=1" title="Vantage Activity: the Attack Map"></iframe>
   </section>
 
   <section id="sec-sightings">

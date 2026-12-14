@@ -1,7 +1,7 @@
 # Orion-X Phoenix Edition — Cyberdeck for the Good Guys
 
-**Source version:** v3.2.0 (the Cockpit installs and removes optional tools in place, and auto-healing consent and Nebula warm-up are Cockpit controls; resource alarms and where-it-is-heading trends on LIVE; Ollama 0.40.17; the QEMU job's in-guest checks gate again; a one-command hardware check, `deck-check.sh`; includes v3.0.1 through v3.1.6). **Latest ISO:** [v3.2.0](https://github.com/jarocki/orion/releases/tag/v3.2.0) — CI-built and gated from the tag, signed by the owner (2026-12-05), not yet booted on hardware; previous: [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) (2026-11-19, also not booted on hardware), [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
-**Base:** Debian 13 "trixie" live (kernel 6.12, Python 3.13, XFCE 4.20) | **Runtime:** Qwen2.5-3B-Instruct (Qwen Research License: research and evaluation use only)
+**Source version:** v3.5.0 (Nebula runs Qwen3.5-2B under Apache-2.0 and answers from an Orion handbook; Vantage joins the network page and the Attack Map; a User Guide desktop icon; the release tag on every UI; includes v3.0.1 through v3.2.0). **Latest ISO:** [v3.2.0](https://github.com/jarocki/orion/releases/tag/v3.2.0) — CI-built and gated from the tag, signed by the owner (2026-12-05), not yet booted on hardware; previous: [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) (2026-11-19, also not booted on hardware), [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
+**Base:** Debian 13 "trixie" live (kernel 6.12, Python 3.13, XFCE 4.20) | **Runtime:** Qwen3.5-2B (Apache-2.0)
 **Previous line:** v2.1.0-bullseye-rain (final Debian 11 build, kept as a known-good fallback)
 
 **In plain words:** Orion-X is a complete Linux system that you copy onto a USB
@@ -30,6 +30,14 @@ Mission verbs: **monitor** / **detect** / **defend** / **triage** / **timeline**
 > does **not** do: boot Apple-silicon Macs (x86-64 only), keep your changes
 > between reboots unless you set up persistence, or update itself. See
 > [Known issues](#known-issues).
+
+v3.5.0 gives Nebula a model you may use at work and the knowledge to answer
+questions about Orion-X. Qwen3.5-2B (Apache-2.0) replaces Qwen2.5-3B, whose
+licence allowed research and evaluation only, and Nebula answers from an Orion
+handbook built from this guide; on the reference deck the first word comes in
+about 14 s instead of 31 s. The network page becomes **Vantage** (Network
+Terrain & Activity Explorer), with the Attack Map inside it, and the User Guide
+has its own desktop icon.
 
 v3.2.0 makes the Cockpit the place to manage the deck. Its **Orion Tools** tab
 installs and removes the optional tools in place, with a live progress bar and
@@ -125,10 +133,10 @@ the supported reverse-engineering option and installs post-boot via
 
 ### AI Copilot — Nebula Runtime
 
-- **Ollama 0.40.17** serving **Qwen2.5-3B-Instruct Q4_K_M** locally (1.9 GB,
-  approximately 2-3x faster than Mistral-7B on CPU — see DEC-PHASE11-002).
-  The model is under the Qwen Research License: research and evaluation use
-  only (see [License and Attribution](#license-and-attribution))
+- **Ollama 0.40.17** serving **Qwen3.5-2B Q4_K_M** locally (1.4 GB; on the
+  reference deck's CPU the first word comes in ~14 s against 31 s for the
+  Qwen2.5-3B it replaces, DEC-PHASE13-212). Apache-2.0 (see
+  [License and Attribution](#license-and-attribution))
 - **Integrity check** — the model blob ollama loads is SHA-256-verified at every
   boot by `nebula-integrity-check.service`; on mismatch the runtime is not started
   (DEC-PHASE10-009, DEC-PHASE12-016)
@@ -494,15 +502,15 @@ fixed in v3.1.1 and v3.1.5.
 Orion-X Phoenix Edition is distributed under **GPL-3.0**. Third-party components
 carry their own licenses — see `manifest.json` for the full inventory.
 
-Bundled model (not a permissive licence):
-- Qwen2.5-3B-Instruct, Nebula's model, is under the **Qwen RESEARCH LICENSE
-  AGREEMENT**: use and redistribution for research or evaluation purposes
-  only. The agreement and its NOTICE ship next to the model
-  (`/opt/orionx/nebula/models/LICENSE`, `NOTICE`) and in
-  `/usr/share/doc/orionx/licenses/Qwen2.5-3B-Instruct/`; the repo copy is
-  [docs/licenses/Qwen2.5-3B-Instruct/](docs/licenses/Qwen2.5-3B-Instruct/).
-  v3.0.0 to v3.1.6 shipped the same model labelled Apache-2.0 and without
-  these files (#224). v3.5.0 replaces it with an Apache-2.0 model (#227).
+Bundled model:
+- Qwen3.5-2B, Nebula's model, is under the **Apache License, Version 2.0**.
+  The licence and a NOTICE naming the shipped file's source and SHA-256 sit
+  next to the model (`/opt/orionx/nebula/models/LICENSE`, `NOTICE`) and in
+  `/usr/share/doc/orionx/licenses/Qwen3.5-2B/`; the repo copy is
+  [docs/licenses/Qwen3.5-2B/](docs/licenses/Qwen3.5-2B/).
+  v3.0.0 to v3.2.0 shipped Qwen2.5-3B-Instruct, which is under the Qwen
+  Research License (research and evaluation use only, #224); v3.5.0
+  replaces it (#247).
 
 Key permissive dependencies:
 - Hack font (MIT/Expat + Bitstream Vera, per Debian's fonts-hack copyright)

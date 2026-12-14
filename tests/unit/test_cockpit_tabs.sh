@@ -163,6 +163,18 @@ ck(st["state"] == "stale" and "612 s" in st["text"] and "orionx-mesh-status.time
    f"stale snapshot says stale, not active: {st['text']}")
 ck(st["live"] == 0, "handshake ages measured against now: a frozen snapshot shows no live peers (UX-26)")
 ck(M.mesh_summary(M.load_snapshot(snap(3, active=False, peers=[]), now=now), now)["state"] == "down", "not joined")
+# #241 (DEC-PHASE13-217): leave writes active:false and stops the snapshot
+# timer, so the file only ages. "not joined" is read before "stale".
+left = snap(612, active=False, peers=[])
+for wg in (False, None):
+    lv = M.mesh_summary(M.load_snapshot(left, now=now), now, wg_up=wg)
+    ck(lv["state"] == "down" and lv["short"] == "—" and "timer" not in lv["text"] and "not joined" in lv["text"],
+       f"an old active:false snapshot is not joined, not stale (wg_up={wg}): {lv['text']}")
+rj = M.mesh_summary(M.load_snapshot(left, now=now), now, wg_up=True)
+ck(rj["state"] == "stale" and "orionx-mesh-status.timer" in rj["text"],
+   f"an old active:false snapshot while wg0 is up stays stale (re-join the timer missed): {rj['text']}")
+ck(M.mesh_summary(M.load_snapshot(snap(612), now=now), now, wg_up=False)["state"] == "stale",
+   "an old active:true snapshot is still stale")
 ns = M.mesh_summary(M.load_snapshot(td/"missing.json"), now, wg_up=True)
 ck(ns["state"] == "no-snapshot" and ns["short"] == "— (no snapshot)" and "wg0 is up" in ns["text"], f"no snapshot: {ns['text']}")
 bad = td/"bad.json"; bad.write_text(json.dumps({"ts": now, "active": True, "peers": [{"handshake": "x", "rx": "y"}, "junk", None]}))
@@ -175,6 +187,8 @@ ck(out.startswith("<txt>◆ 1 peer</txt>") and "<tool>Mesh: active" in out, f"pa
 ck(w.render(snap(95), now=now).startswith("<txt>◆ stale (95 s)</txt>"), "panel widget says stale past 30 s")
 _ns = "<txt>— (no snapshot)</txt>" if M.sysfs_bytes() is not None else "<txt>— (not joined)</txt>"
 ck(w.render(td/"none.json", now=now).startswith(_ns), f"panel widget: no snapshot ({_ns}: not joined when this host has no wg0, QA D11)")
+_lw = w.render(left, now=now)
+ck(_lw.startswith("<txt>—</txt>") and "not joined" in _lw, f"panel widget after leave: not joined, not stale: {_lw.splitlines()[0]}")
 nj = M.mesh_summary(None, now, wg_up=False)
 ck(nj["short"] == "— (not joined)" and "timer" not in nj["text"], f"no snapshot and no wg0 is not joined, not a fault (QA D11): {nj['text']}")
 PY
