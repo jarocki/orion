@@ -32,6 +32,8 @@ with fixtures (tests/unit/test_netpic_view.py).
       also shows what that gate says NOW, before anything is pressed;
     - the Workbench page stays; the tab's "Open the page" opens it.
 """
+# #232 / DEC-PHASE13-218: the page is now Vantage and the button "Open
+# Vantage"; the names quoted in DEC-PHASE13-086 are the names of the time.
 from __future__ import annotations
 
 import sys
@@ -283,7 +285,8 @@ def _gateway_lines(it: dict) -> list[tuple[str, str]]:
                 out.append(("kv", f"{lab}: {w[k]}"))
     out += [("error", f"Not answered: {e}") for e in r.get("errors") or []]
     out += [("dim", f"Not followed: {s.get('location')} — {s.get('why')}") for s in r.get("skipped") or []]
-    out.append(("dim", f"Sent ({r.get('elapsed_ms', 0)} ms): " + "; ".join(r.get("sent") or [])))
+    out.append(("dim", f"Sent ({r.get('elapsed_ms', 0)} ms):"))
+    out += [("kv", f"Sent: {x}") for x in r.get("sent") or []]
     return out
 
 
@@ -293,10 +296,13 @@ def _outbound_lines(it: dict) -> list[tuple[str, str]]:
     d = r.get("dns")
     if d:
         out.append(("head", f"DNS — {d.get('verdict')}"))
+        # #232: one label/value row per lookup, so each answer can be read and
+        # copied on its own instead of one run-together sentence per name.
         for row in d.get("rows") or []:
-            out.append(("kv", f"{row.get('name')}: system {', '.join(row.get('system') or []) or '—'} "
-                              f"({row.get('system_verdict')}); direct {', '.join(row.get('direct') or []) or '—'} "
-                              f"({row.get('direct_verdict')})"))
+            out.append(("kv", f"{row.get('name')} · system resolver: "
+                              f"{', '.join(row.get('system') or []) or '—'} ({row.get('system_verdict')})"))
+            out.append(("kv", f"{row.get('name')} · direct: "
+                              f"{', '.join(row.get('direct') or []) or '—'} ({row.get('direct_verdict')})"))
         nx = d.get("nxdomain") or {}
         if nx:
             out.append(("kv", f"{nx.get('name')} (must not exist): {nx.get('verdict')}"))
@@ -305,13 +311,20 @@ def _outbound_lines(it: dict) -> list[tuple[str, str]]:
     p = r.get("ports")
     if p:
         out.append(("head", f"Ports — {p.get('verdict')}"))
-        out.append(("kv", "; ".join(f"{row.get('port')} {row.get('host')} ({row.get('service')}): {row.get('result')}"
-                                     for row in p.get("rows") or [])))
+        out += [("kv", f"{row.get('port')} {row.get('host')} ({row.get('service')}): {row.get('result')}")
+                for row in p.get("rows") or []]
         if p.get("note"):
             out.append(("dim", p["note"]))
     out += [("error", e) for e in r.get("errors") or []]
     out.append(("dim", f"Sent ({r.get('elapsed_ms', 0)} ms): {r.get('sent') or ''}"))
     return out
+
+
+def split_kv(text: str) -> tuple[str, str]:
+    """(label, value) of a 'kv' line: split at the first ': ', so an IPv6
+    value (colons, no space) stays whole. No separator: ('', text)."""
+    label, sep, value = text.partition(": ")
+    return (label, value) if sep else ("", text)
 
 
 def footer(pic: dict) -> str:

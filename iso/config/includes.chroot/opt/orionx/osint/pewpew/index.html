@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orion-X Attack Map</title>
+<title>Orion-X · Vantage · Activity (Attack Map)</title>
 <!--
   Orion-X Phoenix Edition — local attack map.
   @decision DEC-PHASE12-043
@@ -45,6 +45,13 @@ header h1{
 }
 header h1 .x{color:var(--phoenix)}
 header .spacer{flex:1 1 auto}
+/* #232 / DEC-PHASE13-218: one tool, Vantage. This page is its Activity view;
+   embedded in Vantage's Overview (?embed=1, set by map.js) it drops its own
+   header and footer, which Vantage's page already carries. */
+header .sub{font-size:.72rem;color:var(--faint);font-family:var(--mono)}
+a.ctl.vlink{text-decoration:none;color:var(--phoenix-soft,#ffb15c)}
+.embed header,.embed footer{display:none}
+.embed aside{max-height:none}
 .ctl{
   background:var(--panel2);color:var(--dim);border:1px solid var(--line2);
   border-radius:7px;padding:5px 10px;font-size:.76rem;font-family:var(--mono);
@@ -128,7 +135,9 @@ footer a{color:var(--dim)}
 <body>
 
 <header>
-  <h1>Orion&#8209;<span class="x">X</span> &middot; Attack Map</h1>
+  <h1>Orion&#8209;<span class="x">X</span> &middot; Vantage &middot; Activity</h1>
+  <span class="sub">Attack Map &mdash; the full-size Activity view</span>
+  <a class="ctl vlink" href="/network/" title="Vantage — Network Terrain &amp; Activity Explorer: the terrain and this activity on one page">Vantage overview &rarr;</a>
   <span class="chip"><span class="dot" id="d-bus"></span>bus <b id="v-bus">&hellip;</b></span>
   <span class="chip"><span class="dot" id="d-src"></span>sources <b id="v-src">0</b></span>
   <span class="chip"><span class="dot warn" id="d-geo"></span>geoip <b id="v-geo">&hellip;</b></span>

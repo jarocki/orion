@@ -1,4 +1,4 @@
-/* Orion-X "This network" page (#93). @decision DEC-PHASE12-043, DEC-PHASE13-046
+/* Orion-X Vantage, Network Terrain & Activity Explorer (#93, #232: DEC-PHASE13-218). @decision DEC-PHASE12-043, DEC-PHASE13-046
  *
  * Renders /api/network.json and computes nothing of its own: every number,
  * every state word and the two headline lines come from
@@ -380,12 +380,20 @@ function poll(){
 
 function boot(){
   // ?window=SECONDS (orionx-osint --page network --network-window, the Cockpit's
-  // "Open the page"): open at the window the Cockpit was showing.
+  // "Open Vantage"): open at the window the Cockpit was showing.
   var asked = new URLSearchParams(window.location.search).get("window");
   if (asked && Array.prototype.some.call($("window").options, function(o){ return o.value === asked; })) {
     $("window").value = asked;
   }
-  $("window").addEventListener("change", poll);
+  // #232 / DEC-PHASE13-218: the Activity part (the embedded Attack Map) shares
+  // this page's look-back window: it opens at it, and follows every change.
+  var frame = $("activity-frame");
+  function frameSrc(){ return "/pewpew/?embed=1&window=" + encodeURIComponent($("window").value); }
+  if (frame && $("window").value !== "900") frame.src = frameSrc();  // the HTML already loads the 15-min default
+  $("window").addEventListener("change", function(){
+    poll();
+    if (frame) frame.src = frameSrc();
+  });
   $("pause").addEventListener("click", function(){
     PAUSED = !PAUSED;
     this.setAttribute("aria-pressed", PAUSED ? "true" : "false");

@@ -222,7 +222,7 @@ CAPTURE_STATE_DIR = Path("/run/orionx/capture")
 # others cover a hand-built install and a distro package, in case the install
 # path changes under us.
 # The tuple itself lives in zeek_logs.ZEEK_BIN_CANDIDATES (imported above), so
-# the This network picture tells "installed, not running" from "absent" with
+# the Vantage picture tells "installed, not running" from "absent" with
 # the same list (QA, v3.2.0 candidate).
 # The candidate log directories (ZEEK_LOG_DIRS) and log names are defined in
 # zeek_logs.py and imported above: all readable sources are ingested; they are

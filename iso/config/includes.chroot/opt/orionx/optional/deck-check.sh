@@ -152,8 +152,8 @@ file to the tarball, or write it on the issue.
     reboot (#95, #201).
 [ ] Workbench: optional tools show state; "Manage in Cockpit" opens the tab (#200).
 [ ] DEFENSIVE ACTIONS pane reads well at the deck's resolution (#126).
-[ ] Network panel / Workbench "This network": host count, local/internet split,
-    vendors (#93). Gateway probes against the home router (#94).
+[ ] Network panel / Workbench Vantage: host count, local/internet split,
+    vendors (#93); the embedded Activity part draws, follows the window (#232). Gateway probes against the home router (#94).
 [ ] From another host: `nmap <deck>`; then the scanner appears in the Cockpit
     and the Attack Map, and in logquery-scans (re-run this script) (#127/#128).
 [ ] Narration: spoken alerts arrive in time, not dropped (#96).

@@ -853,7 +853,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.headers.get(OPERATOR_HEADER) != "1":
             self._json_status(403, {"error": "not-operator-initiated", "route": path,
-                                    "detail": "Probes run only from the This network page's buttons "
+                                    "detail": "Probes run only from Vantage's buttons "
                                               "(header %s: 1)." % OPERATOR_HEADER})
             return
         if path == SETTINGS_ROUTE:
@@ -1092,7 +1092,7 @@ def page_url(port: int, page: str, network_window: float | None = None) -> str:
                                             "pewpew": "pewpew/",
                                             "godseye": "godseye/",
                                             "network": "network/"}.get(page, ""))
-    # QA (v3.2.0 candidate): the Cockpit's "Open the page" at 1 hour opened the
+    # QA (v3.2.0 candidate): the Cockpit's page button (now "Open Vantage") at 1 hour opened the
     # page at 15 min. The page reads ?window= and selects it (network.js boot()).
     if page == "network" and network_window:
         url += "?window=%d" % int(network_picture.clamp_window(network_window))
@@ -1155,10 +1155,11 @@ def check_root(root: Path) -> list[tuple[str, bool, str, str]]:
     else:
         row("CyberChef IR recipes", False, str(recipes), "")
 
-    row("pew-pew map", (root / "pewpew" / "index.html").is_file(),
+    # #232 / DEC-PHASE13-218: Vantage embeds this as its Activity part.
+    row("Vantage Activity (Attack Map)", (root / "pewpew" / "index.html").is_file(),
         str(root / "pewpew" / "index.html"), "")
     # #93: the passive network picture. The page is required; Zeek is not.
-    row("This network page", (root / "network" / "index.html").is_file(),
+    row("Vantage page", (root / "network" / "index.html").is_file(),
         str(root / "network" / "index.html"), "")
 
     # GODSEYE (DEC-PHASE12-045). Required: if the menu offers it, it ships.

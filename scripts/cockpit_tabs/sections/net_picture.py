@@ -1,7 +1,7 @@
 """The passive network picture and its two probes, on the Cockpit's Network tab (DEC-PHASE13-086).
 
 Words come from helpers/netpic_view.py, which reads network_picture.collect()
-(the reader LIVE's NETWORK panel and the Workbench "This network" page use)
+(the reader LIVE's NETWORK panel and the Workbench's Vantage page use)
 in a worker thread while the tab is visible (DEC-PHASE12-068). The two probes
 run only from their buttons, in a worker thread, through the same
 osint_server.run_active() the page's POST runs (DEC-PHASE13-047). Tiles are
@@ -15,7 +15,7 @@ from html import escape as _esc
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango  # type: ignore[import]  # noqa: E402
+from gi.repository import Gdk, Gtk, Pango  # type: ignore[import]  # noqa: E402
 
 from ..helpers import netpic_view as N  # noqa: E402
 from ..helpers import style, ux  # noqa: E402
@@ -28,6 +28,37 @@ ARP_H = 210              # px: the neighbour table scrolls inside this
 KIND_COLOR = {"head": N.CYAN, "claim": N.AMBER, "kv": "#c6ccd4", "warn": N.AMBER, "error": N.RED,
               "dim": N.DIM, "code": N.GREEN}
 LEVEL_COLOR = {"error": N.RED, "warn": N.AMBER, "info": N.CYAN}
+KV_LABEL_CHARS = 24      # the label column of a probe result row (#232)
+
+# @decision DEC-PHASE13-218
+# @category UX
+# @date 2026-12-13
+# @title The network page is Vantage, "Network Terrain & Activity Explorer",
+#   and one tool: its overview holds the network picture and the Attack Map
+# @status accepted
+# @rationale The owner, 2026-12-13, on #232: the "This Network" page is
+#   renamed "Vantage", subtitle "Network Terrain & Activity Explorer", and the
+#   tool should "combine the current Attack Map and the This Network details
+#   page into one tool", "with the same elements, just rearranged visually to
+#   make them fit together". ("Argus Panoptes" stays the separate geo/OSINT
+#   tool.) One name everywhere: the page's title and h1, the single Workbench
+#   tile (links.json "network"; the separate Attack Map tile is gone), this
+#   tab's heading and its button, "Open Vantage" (the deck test's complaint:
+#   "Open the page" was ambiguous). The combine, first step: /network/ keeps
+#   its URL and becomes Vantage's overview, the terrain sections with the
+#   Attack Map embedded as its Activity part (/pewpew/?embed=1, same origin,
+#   no external resource), following Vantage's look-back window. /pewpew/
+#   still serves on its own as the full-size Activity view, so
+#   `orionx-osint --page pewpew`, F3 and THREAT PRESSURE keep working, and it
+#   links back to the overview. The owner's longer design (Geographic,
+#   Topological, Activity, Temporal and Investigative perspectives as layout
+#   presets over shared components, with shared selection, filters and time
+#   range, and pivots to Argus Panoptes and R.A.I.N.) is a follow-up issue;
+#   cross-highlighting an address between the two parts waits for it, because
+#   the iframe boundary makes it a postMessage protocol rather than a shared
+#   selection. Same issue: the upstream probe's results were run-together
+#   sentences; each is now its own label/value row with a copy button.
+PAGE_BUTTON = "Open Vantage"   # #232 / DEC-PHASE13-218: the page's one name
 
 
 def _text(markup: str = "", selectable: bool = True) -> Gtk.Label:
@@ -43,13 +74,48 @@ def _dim(text: str) -> str:
     return f'<span foreground="{N.DIM}" size="small">{_esc(text)}</span>'
 
 
+def copy_text(text: str, what: str = "") -> str:
+    """Put `text` on the clipboard and say so (#232: every IP/host row is copyable)."""
+    Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
+    ux.notify(f"copied {what + ': ' if what else ''}{text}", ux.LEVEL_INFO)
+    return text
+
+
+def kv_row(text: str, colour: str) -> Gtk.Box:
+    """#232: one probe result as a label/value row with its own copy button.
+
+    The owner on the deck: the upstream filtering and blocking card was
+    "difficult to read (the text is somewhat run-together)". Each line is now
+    a dim label column, the value in monospace (selectable), and "copy",
+    which copies the value alone."""
+    label, value = N.split_kv(text)
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    row.set_margin_top(2)
+    row.set_margin_bottom(2)
+    lab = _text(_dim(label), selectable=False)
+    lab.set_width_chars(KV_LABEL_CHARS)
+    lab.set_max_width_chars(KV_LABEL_CHARS)
+    lab.set_valign(Gtk.Align.START)
+    row.pack_start(lab, False, False, 0)
+    val = _text(f'<span foreground="{colour}" font_family="monospace">{_esc(value)}</span>')
+    val.set_valign(Gtk.Align.START)
+    row.pack_start(val, True, True, 0)
+    btn = Gtk.Button(label="copy")
+    btn.set_relief(Gtk.ReliefStyle.NONE)
+    btn.set_valign(Gtk.Align.START)
+    btn.set_tooltip_text(f"Copy {value!s}")
+    btn.connect("clicked", lambda _b: copy_text(value, label))
+    row.pack_end(btn, False, False, 0)
+    return row
+
+
 def _clear(box: Gtk.Container) -> None:
     for ch in box.get_children():
         box.remove(ch)
 
 
 class NetPicturePanel:
-    """`box` holds three headed parts: This network, Neighbours, Gateway and upstream probes."""
+    """`box` holds three headed parts: Vantage (the terrain), Neighbours, Gateway and upstream probes."""
 
     def __init__(self) -> None:
         self.window = N.NP.WINDOW_SECONDS
@@ -61,8 +127,8 @@ class NetPicturePanel:
         self.sight_tiles: dict[str, dict] = {}
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
 
-        # --- This network -----------------------------------------------------
-        self.box.pack_start(style.heading("<b>This network</b>"), False, False, 2)
+        # --- Vantage: the terrain (#232, DEC-PHASE13-218) ----------------------
+        self.box.pack_start(style.heading("<b>Vantage</b>"), False, False, 2)
         ctl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         ctl.pack_start(_text(_dim("passive: what this deck heard on the segment it is plugged into; nothing "
                                   "here transmits. Every count is observed by this deck, in the window; "
@@ -75,14 +141,15 @@ class NetPicturePanel:
         self.win_combo.set_valign(Gtk.Align.CENTER)
         self.win_combo.connect("changed", self._on_window)
         ctl.pack_start(self.win_combo, False, False, 0)
-        page_btn = Gtk.Button(label="Open the page")
+        page_btn = Gtk.Button(label=PAGE_BUTTON)
         page_btn.get_style_context().add_class("orionx-tool")
-        page_btn.set_tooltip_text("The same picture as the Workbench's This network page (orionx-osint --page network)")
+        page_btn.set_tooltip_text("Vantage, the Network Terrain & Activity Explorer: this picture and the "
+                                  "Attack Map on one Workbench page (orionx-osint --page network)")
         page_btn.set_valign(Gtk.Align.CENTER)
         page_btn.connect("clicked", lambda _b: ux.launch_detached(["orionx-osint", "--page", "network",
                                                                     "--network-window", str(int(self.window))],
                                                                    needs="orionx-osint",
-                                                                   friendly="the Workbench This network page"))
+                                                                   friendly="Vantage in the Workbench"))
         ctl.pack_start(page_btn, False, False, 0)
         self.box.pack_start(ctl, False, False, 0)
         self.headline = _text(_dim("reading the network picture…"))
@@ -130,7 +197,7 @@ class NetPicturePanel:
             frame, gb = TL.group(idle["label"], idle.get("claim_label") or idle.get("probe_label") or "")
             card = {"idle": idle, "gb": gb, "what": _text(_dim(idle.get("what", ""))), "sends": _text(""),
                     "button": Gtk.Button(label=idle["button"]),
-                    "result": Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)}
+                    "result": Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)}
             card["button"].get_style_context().add_class("orionx-tool")
             card["button"].set_halign(Gtk.Align.START)
             card["button"].connect("clicked", lambda _b, pid=idle["id"]: self.run_probe(pid))
@@ -220,6 +287,14 @@ class NetPicturePanel:
         card["button"].set_sensitive(not running)
         _clear(card["result"])
         for kind, text in view["lines"]:
+            if kind == "kv":
+                card["result"].pack_start(kv_row(text, KIND_COLOR[kind]), False, False, 0)
+                continue
+            if kind == "head":
+                text_w = _text(f'<span foreground="{KIND_COLOR[kind]}"><b>{_esc(text)}</b></span>')
+                text_w.set_margin_top(8)
+                card["result"].pack_start(text_w, False, False, 0)
+                continue
             font = ' font_family="monospace"' if kind == "code" else ""
             card["result"].pack_start(_text(f'<span foreground="{KIND_COLOR[kind]}"{font}>{_esc(text)}</span>'),
                                       False, False, 0)

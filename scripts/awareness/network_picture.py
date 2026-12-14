@@ -3,7 +3,7 @@
 
 One reader, two surfaces (DEC-PHASE12-049 pattern, as deck_vitals.py): the
 Cockpit NETWORK panel draws the headline from collect(); the Workbench
-"This network" page renders the whole dict from /api/network.json. Neither
+Vantage page renders the whole dict from /api/network.json. Neither
 surface reads `ip neigh`, a Zeek log or the OUI table itself, so the two
 cannot disagree about what was seen.
 

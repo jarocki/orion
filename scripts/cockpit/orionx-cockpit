@@ -191,7 +191,7 @@ class Cockpit(Gtk.Window):
         for label, tip, cb in (
                 ("Attack Map", "Live tracers from this deck's event bus, in the browser (F3)",
                  lambda _b: self.open_attack_map()),
-                ("Workbench", "The analyst's toolbox: CyberChef, This network, GODSEYE, the tool catalogue (F4)",
+                ("Workbench", "The analyst's toolbox: CyberChef, Vantage, GODSEYE, the tool catalogue (F4)",
                  lambda _b: self.open_workbench())):
             b = Gtk.Button(label=label)
             b.get_style_context().add_class("orionx-tool")

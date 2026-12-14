@@ -235,8 +235,8 @@ if grep -qE 'ip["'"'"'], *"neigh"|"neigh"|zeek_record|oui_vendor|/usr/share/ieee
 else pass "neither surface reads ip neigh, Zeek logs or the OUI table itself"; fi
 grep -q '/api/network.json' "$SRV" && grep -q 'api/network.json' "$WEB/network/network.js" && pass "the page is fed by /api/network.json" || fail "api route" "missing"
 grep -q '"network": "network/"' "$SRV" && grep -q '"network"' "$SRV" && pass "orionx-osint --page network opens the page" || fail "--page network" "missing"
-grep -q 'This network page' "$SRV" && pass "orionx-osint --check lists the page" || fail "--check row" "missing"
-grep -q '"id": "network"' "$WEB/links.json" && pass "links.json lists This network as a local page" || fail "links.json" "no network entry"
+grep -q 'Vantage page' "$SRV" && pass "orionx-osint --check lists the page" || fail "--check row" "missing"
+grep -q '"id": "network"' "$WEB/links.json" && pass "links.json lists Vantage as a local page" || fail "links.json" "no network entry"
 # Cockpit edits stay inside the NETWORK panel + the sys poller (brief constraint).
 if python3 -I - "$CK" <<'PY'
 import sys, re
