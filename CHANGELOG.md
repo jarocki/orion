@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v3.5.0] — 2026-12-13 (Nebula knows Orion)
+
+Nebula changes model and learns the deck it runs on. Qwen3.5-2B (Apache-2.0)
+replaces Qwen2.5-3B, whose Qwen Research License allowed research and
+evaluation use only, and Nebula now answers Orion-X questions from an Orion
+handbook: the User Guide and its command reference, indexed at build time and
+searched on the deck with no network and no extra model. On the reference
+deck the new model gives its first word in about 14 s instead of 31 s and
+loads in 1.5 GB instead of 2.2 GB. The network page becomes **Vantage**
+(Network Terrain & Activity Explorer), with the Attack Map inside it. The
+User Guide gets its own desktop icon, every Orion-X window shows the release
+tag, and the release workflow no longer carries a signing path that could
+never run. Scope was cut on 2026-12-13 to ship tonight; the rest of the
+v3.5.0 plan moved to v3.6.0.
+
+### Nebula
+- **Qwen3.5-2B Q4_K_M replaces Qwen2.5-3B-Instruct** (#247, DEC-PHASE13-212). Pinned to `bartowski/Qwen_Qwen3.5-2B-GGUF` at commit `7d266954`, SHA-256 `57a10858…a1d8`, 1,396,198,496 bytes; Ollama tag `qwen3.5:2b-q4_K_M`. The Apache-2.0 LICENSE (verbatim) and a NOTICE naming the file ship next to the model and in `/usr/share/doc/orionx/licenses/Qwen3.5-2B/`; the Qwen Research licence files and every "research and evaluation use only" caveat are gone (DEC-PHASE13-120 superseded). Deck check on Ollama 0.40.17: 24/30 handbook questions right as on the Mac, first word 14.1 s median at ~1,300 prompt tokens (31.5 s before), 1455 MB loaded (2168 MB before).
+- **`"think": false` on every prompt** (DEC-PHASE13-213). Without it Qwen3.5-2B writes its reasoning into the answer; the alert explanations from `orionx-postured` spent their whole 120-token budget on it. Set in Nebula chat, warm-up, `orionx-postured`, R.A.I.N. speech and `deck-check.sh`; a unit test fails if a caller drops it.
+- **The Orion handbook** (#258, DEC-PHASE13-214/215). Hook 0815 builds `/opt/orionx/nebula/handbook.sqlite` (SQLite FTS5, BM25; 176 passages, 53 of them one per command) from the shipped User Guide on every build, read-only on the deck. `nebula chat`, the Ask Nebula pane and `nebula ask` put the top three passages before the question; for Orion-X questions the model answers from them or says "Not in the Orion handbook." With no index, chat still works and logs a warning. Retrieval on the merged guide: 29 of 30 test questions find their facts in the top three passages (a06 is a known miss, #272). The eval moves to `tests/nebula-eval/`. User Guide §8 says what Nebula knows; the guide now places the R.A.I.N. controls in the Settings drawer, where the code has them.
+- **The runner's prompt cache is capped at 512 MiB** (#265, DEC-PHASE13-211). Ollama started llama-server with an 8192 MiB cache; on the deck 30 prompts left 3.4 GiB cached and 668 MB free. Verified on the deck under the real unit.
+
+### Network
+- **Vantage — Network Terrain & Activity Explorer** (#232, DEC-PHASE13-218). The *This network* page is renamed and embeds the Attack Map as its Activity section, following Vantage's look-back window; `/pewpew/` stays as the full view. One Workbench tile; the Cockpit button reads **Open Vantage**. The upstream filtering card lists each DNS answer, port and frame on its own row with a copy button. The full design (layout presets, shared selection and time) is #266.
+
+### Desktop and docs
+- **User Guide icon** (#244, DEC-PHASE13-219): an Orion-X book icon on the desktop and under Applications → Orion opens the offline HTML guide. Hook 0700 is now its only writer.
+- **Release tag on every UI and `--version` on every orionx-* tool** (#242, DEC-PHASE13-208/210), from one reader of `/etc/orionx-version`.
+
+### Fixes from the v3.2.0 QA passes
+- Mesh reads "not joined" after `orionx-mesh leave` instead of "stale" (#241, DEC-PHASE13-217).
+- `orionx-freshen-yara`: the reversinglabs ruleset follows its real default branch (`develop`); one failed ruleset no longer stops the others, and each reports OK or FAILED (#241).
+- The CI probe judges a joined deck's beacon by how it joined (#241).
+- Network tab Zeek wording follows the sensor's state: "starting" at Tier 1 before the first log, "not running" at Tier 0 with old logs shown as history (#222, DEC-PHASE13-220).
+- Suricata verification waits for the engine's own `Engine started` line, so a normal start no longer posts a false warning (#222, DEC-PHASE13-221).
+- The Cockpit's first paint reads "reading…" until its first status probe returns, instead of DEGRADED and red DOWN states; a probe that never returns reads UNKNOWN after 60 s, ranked below UNDER ATTACK. A sensor stopped by hand at Tier 1/2 shows "ZEEK OFF" and WATCH (#222).
+- The Log Out dialog names the account after a rename in the first-boot wizard (#222).
+
+### Release pipeline
+- `release.yml` builds, gates and uploads the ISO and hands off to the owner; its dead CI signing path (GPG secrets, import and staging actions) is removed and its token is read-only (#240, DEC-PHASE13-216, supersedes DEC-PHASE13-029). Signing stays local. The previous workflow is kept at `docs/release/release.yml.pre-240`.
+
+### Moved to v3.6.0
+#146, #147, #221, #225, #226, #229, #230, #231, #237, #239, #243, #245, #246 (owner decision, 2026-12-13). Still open from #222: the checks that need a booted ISO and the remaining minor items; the see-through Cockpit behind modal dialogs stays (owner kept DEC-PHASE12-058).
+
+### Needs the real machine
+#242, #244, #247 and #258 close after a booted check: version labels, the guide icon opening offline, Nebula answering an Orion question from the handbook with the new model, and the RAM and first-word numbers.
+
 ## [v3.2.0] — 2026-11-27 (the Cockpit manages the deck)
 
 The Cockpit becomes the place to manage the deck. Optional tools install and

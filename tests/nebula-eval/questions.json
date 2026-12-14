@@ -153,12 +153,12 @@
       "id": "a15",
       "question": "Which language model does the on-device assistant run, and what software serves it?",
       "must": [
-        "Qwen\\s*-?\\s*2\\.5",
+        "Qwen\\s*-?\\s*3\\.5",
         "ollama"
       ],
-      "ref": "Nebula is ollama serving Qwen2.5-3B-Instruct (a 1.9 GB Q4_K_M model), run by nebula-runtime.service.",
+      "ref": "Nebula is ollama serving Qwen3.5-2B (a 1.4 GB Q4_K_M model), run by nebula-runtime.service.",
       "section": "8. Nebula AI",
-      "line": 874
+      "line": 880
     },
     {
       "id": "a16",

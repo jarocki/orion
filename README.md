@@ -1,6 +1,6 @@
 # Orion-X Phoenix Edition — Cyberdeck for the Good Guys
 
-**Source version:** v3.2.0 (the Cockpit installs and removes optional tools in place, and auto-healing consent and Nebula warm-up are Cockpit controls; resource alarms and where-it-is-heading trends on LIVE; Ollama 0.40.17; the QEMU job's in-guest checks gate again; a one-command hardware check, `deck-check.sh`; includes v3.0.1 through v3.1.6). **Latest ISO:** [v3.2.0](https://github.com/jarocki/orion/releases/tag/v3.2.0) — CI-built and gated from the tag, signed by the owner (2026-12-05), not yet booted on hardware; previous: [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) (2026-11-19, also not booted on hardware), [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
+**Source version:** v3.5.0 (Nebula runs Qwen3.5-2B under Apache-2.0 and answers from an Orion handbook; Vantage joins the network page and the Attack Map; a User Guide desktop icon; the release tag on every UI; includes v3.0.1 through v3.2.0). **Latest ISO:** [v3.2.0](https://github.com/jarocki/orion/releases/tag/v3.2.0) — CI-built and gated from the tag, signed by the owner (2026-12-05), not yet booted on hardware; previous: [v3.1.6](https://github.com/jarocki/orion/releases/tag/v3.1.6) (2026-11-19, also not booted on hardware), [v3.1.5](https://github.com/jarocki/orion/releases/tag/v3.1.5) (2026-11-15, also not booted on hardware), [v3.1.4](https://github.com/jarocki/orion/releases/tag/v3.1.4) (2026-11-06, booted on an HP Pavilion 2026-11-06), [v3.1.3](https://github.com/jarocki/orion/releases/tag/v3.1.3) (2026-11-05, also not booted on hardware), [v3.1.2](https://github.com/jarocki/orion/releases/tag/v3.1.2) (2026-10-31, also not booted on hardware), [v3.1.0](https://github.com/jarocki/orion/releases/tag/v3.1.0) (booted on an HP Pavilion 2026-10-26) and [v3.0.0](https://github.com/jarocki/orion/releases/tag/v3.0.0).
 **Base:** Debian 13 "trixie" live (kernel 6.12, Python 3.13, XFCE 4.20) | **Runtime:** Qwen3.5-2B (Apache-2.0)
 **Previous line:** v2.1.0-bullseye-rain (final Debian 11 build, kept as a known-good fallback)
 
@@ -30,6 +30,14 @@ Mission verbs: **monitor** / **detect** / **defend** / **triage** / **timeline**
 > does **not** do: boot Apple-silicon Macs (x86-64 only), keep your changes
 > between reboots unless you set up persistence, or update itself. See
 > [Known issues](#known-issues).
+
+v3.5.0 gives Nebula a model you may use at work and the knowledge to answer
+questions about Orion-X. Qwen3.5-2B (Apache-2.0) replaces Qwen2.5-3B, whose
+licence allowed research and evaluation only, and Nebula answers from an Orion
+handbook built from this guide; on the reference deck the first word comes in
+about 14 s instead of 31 s. The network page becomes **Vantage** (Network
+Terrain & Activity Explorer), with the Attack Map inside it, and the User Guide
+has its own desktop icon.
 
 v3.2.0 makes the Cockpit the place to manage the deck. Its **Orion Tools** tab
 installs and removes the optional tools in place, with a live progress bar and
