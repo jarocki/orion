@@ -3953,6 +3953,64 @@ done < <(sed -n 's/^[[:space:]]*linux \/live\/vmlinuz //p' "$ISO_GRUB_CFG" 2>/de
     || fail "46j: persistence-storage=filesystem on every persistence entry (#223)" "$_46_pfs of $_46_p;${_46_bad:0:300}"
 
 # ===========================================================================
+# 47. User Guide desktop icon (DEC-PHASE13-219, #244): the orionx-manual glyph,
+#     the menu entry 0700 writes, its derived Desktop copy, and the rendered
+#     HTML it opens, with nothing in that HTML loading from the network.
+# ===========================================================================
+section "47. User Guide icon: glyph, menu entry, Desktop launcher, offline HTML (DEC-PHASE13-219, #244)"
+
+_47_svg="$SQF/usr/share/icons/Orion-X-Icons/scalable/orionx/orionx-manual.svg"
+_47_app="$SQF/usr/share/applications/orionx-guide.desktop"
+_47_desk="$SQF/etc/skel/Desktop/orionx-guide.desktop"
+_47_html="$SQF/usr/share/doc/orionx/User_Guide.html"
+if [[ -f "$_47_svg" ]] && head -c 256 "$_47_svg" | grep -q '<svg'; then
+    pass "47a: orionx-manual.svg in Orion-X-Icons, <svg in its first 256 bytes (gdk-pixbuf sniff)"
+else
+    fail "47a: orionx-manual.svg shipped and loadable" "missing, or <svg past byte 256"
+fi
+if [[ -f "$_47_app" ]] && grep -qxF 'Icon=orionx-manual' "$_47_app" \
+   && grep -qxF 'Exec=xdg-open /usr/share/doc/orionx/User_Guide.html' "$_47_app" \
+   && grep -qx 'Categories=X-Orion;' "$_47_app"; then
+    pass "47b: /usr/share/applications/orionx-guide.desktop: Orion menu, orionx-manual icon, opens User_Guide.html"
+else
+    fail "47b: User Guide menu entry" "missing, or Icon/Exec/Categories differ from the 0700 heredoc"
+fi
+if [[ -x "$_47_desk" ]] && cmp -s "$_47_desk" "$_47_app"; then
+    pass "47c: /etc/skel/Desktop/orionx-guide.desktop is the menu entry, byte-identical and +x (trusted by orionx-trust-launchers)"
+else
+    fail "47c: User Guide Desktop launcher" "missing, not +x, or differs from the menu entry (old 0100 copy?)"
+fi
+if [[ -s "$_47_html" ]] && grep -q '<title>Orion-X User Guide' "$_47_html" && grep -q '<h2' "$_47_html"; then
+    pass "47d: /usr/share/doc/orionx/User_Guide.html rendered ($(wc -c < "$_47_html" | tr -d ' ') bytes)"
+else
+    fail "47d: rendered User Guide HTML" "missing, untitled, or 0810 fell back to raw <pre> (python3-markdown absent?)"
+fi
+_47_remote="$(python3 - "$_47_html" 2>/dev/null <<'PY'
+import re, sys
+h = open(sys.argv[1], encoding="utf-8").read()
+remote = r"[\x22\x27]?(?:https?:)?//"
+bad = re.findall(r"<(?:script|link|img|iframe|source|video|audio|object|embed)\b[^>]*\b(?:src|href|data)\s*=\s*" + remote + r"[^\x22\x27\s>]+", h, re.I)
+bad += re.findall(r"(?:@import|url\()\s*" + remote + r"[^\x22\x27)\s]+", h, re.I)
+bad += re.findall(r"<script\b", h, re.I)
+print(len(bad), " ".join(b[:80] for b in bad[:3]))
+PY
+)"
+if [[ "$_47_remote" == "0 " ]]; then
+    pass "47e: User_Guide.html loads nothing from the network (opens offline)"
+else
+    fail "47e: User_Guide.html is offline-safe" "${_47_remote:-could not scan}"
+fi
+_47_img_missing=0
+while IFS= read -r _47_src; do
+    [[ -e "$SQF/usr/share/doc/orionx/$_47_src" ]] || { _47_img_missing=$((_47_img_missing + 1)); echo "        missing image: $_47_src"; }
+done < <(grep -oE '<img[^>]+src="[^"/:][^":]*"' "$_47_html" 2>/dev/null | sed -E 's/.*src="([^"]+)".*/\1/' | sort -u)
+if [[ $_47_img_missing -eq 0 ]]; then
+    pass "47f: every image the guide shows is shipped beside it under /usr/share/doc/orionx/"
+else
+    fail "47f: guide images shipped" "$_47_img_missing missing"
+fi
+
+# ===========================================================================
 # Summary
 # ===========================================================================
 echo ""

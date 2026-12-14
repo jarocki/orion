@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Orion-X Phoenix Edition — User Guide icon (an open book) -->
+  <!-- @decision DEC-PHASE13-219 — the offline manual gets its own Orion-X glyph (#244) -->
+  <!-- License: GPL-3.0+ (Orion-X project, original work) -->
+  <circle cx="24" cy="24" r="23" fill="#1a1a1a" stroke="#FF5722" stroke-width="1"/>
+  <!-- two pages, open -->
+  <path d="M24 15 C20 12.5 14.5 12 10 13 L10 34 C14.5 33 20 33.5 24 36 Z" fill="#2a2a2a" stroke="#e6e6e6" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M24 15 C28 12.5 33.5 12 38 13 L38 34 C33.5 33 28 33.5 24 36 Z" fill="#2a2a2a" stroke="#e6e6e6" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- text lines: a heading in amber, body in cyan, a code line in green -->
+  <path d="M13.5 18 L20.5 19.2" stroke="#ffb15c" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M13.5 22.5 L20.5 23.5 M13.5 26.5 L20.5 27.5" stroke="#33d9ff" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M27.5 19.2 L34.5 18 M27.5 23.5 L34.5 22.5" stroke="#33d9ff" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M27.5 27.5 L31.5 26.8" stroke="#34ff9e" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- spine bookmark -->
+  <path d="M24 15 L24 36" stroke="#FF5722" stroke-width="1.5"/>
+  <path d="M30.5 12.6 L30.5 17 L32.3 15.6 L34.1 17 L34.1 12.3" fill="#FF5722"/>
+</svg>

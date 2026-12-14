@@ -31,9 +31,11 @@ icons = os.path.join(inc, "usr/share/icons/Orion-X-Icons/scalable/orionx")
 RETIRED = re.compile(r"Control Center|Investigation Surface|IR Tools", re.I)
 JARGON = re.compile(r"\bPhase \d+\b|DEC-PHASE|\bW\d+-\d+\b")
 # Programs Debian packages provide (not Orion-X scripts).
-SYSTEM = {"xfce4-terminal", "wireshark", "matrix-commander", "sh", "bash"}
+# xdg-open comes from xdg-utils (orionx.list.chroot); the User Guide entry uses it.
+SYSTEM = {"xfce4-terminal", "wireshark", "matrix-commander", "sh", "bash", "xdg-open"}
 # The surfaces an operator must tell apart at a glance in the menu (UX-44).
-PRIMARY = {"orionx-cockpit.desktop", "orionx-osint.desktop"}
+# The User Guide is one too: its icon must be Orion-X, not help-browser (#244).
+PRIMARY = {"orionx-cockpit.desktop", "orionx-osint.desktop", "orionx-guide.desktop"}
 out, names = [], {}
 
 
