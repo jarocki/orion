@@ -47,6 +47,7 @@ Source version: **<!--orionx:release-->v3.2.0<!--/orionx:release-->** — Debian
    - [DJ Deck (optional music)](#dj-deck-optional-music)
 
 8. [Nebula AI](#8-nebula-ai)
+   - [What Nebula knows](#what-nebula-knows)
    - [Using Nebula](#using-nebula)
    - [MCP Tools](#mcp-tools)
    - [go-roast: OAST Triage](#go-roast-oast-triage)
@@ -769,7 +770,7 @@ Orion-X publishes everything noteworthy — detections, mesh changes, scan resul
 
 R.A.I.N. lets you hear intrusions without watching the screen. The `orionx-rain` daemon starts automatically with the desktop session, watches the event bus, and plays a tone for each event at or above your chosen severity. Tones escalate with severity, and cues are throttled: each severity has its own cooldown and no two cues are ever played less than 1.5 s apart.
 
-Configure it in the Cockpit → **Awareness** tab → **Audible alerts · R.A.I.N.** panel (enable, alert-from severity, volume, spoken voice cue, Test alert). Settings are stored in `~/.config/orionx/rain.json`.
+Configure it in the Cockpit's **Settings** drawer (**F2** on any tab, or the **⚙ Settings** button) → **Audible alerts · R.A.I.N.** (enable, alert-from severity, volume, spoken voice cue, Test alert); the Awareness tab no longer holds these controls (see [Where the Control Center's controls went](#where-the-control-centers-controls-went)). Settings are stored in `~/.config/orionx/rain.json`.
 
 From a terminal:
 
@@ -878,6 +879,17 @@ Nebula is Orion-X's on-device assistant: ollama serving **Qwen2.5-3B-Instruct** 
 **What "local" means here.** The model and everything you type stay on this machine: ollama listens on `127.0.0.1:11434` only, `nebula-runtime.service` pins it to loopback at the kernel (`IPAddressDeny=any`, `IPAddressAllow=localhost`), and its AppArmor profile confines what it can touch on disk (model files read-only, no writes to your home directory, no launching of system programs). Nebula never needs the internet. Network egress is **not** blocked by policy, though — on a disconnected deck nothing can leave; on a connected deck treat ollama like any other local service.
 
 **When it starts.** `nebula-runtime.service` is enabled at boot, after `nebula-integrity-check.service` has verified the model's SHA-256 against `MANIFEST.sha256`. The model itself is loaded into memory on the first question (or when you warm it up: **Warm up now** in the Cockpit's **Settings → Engine**, or `nebula warmup`), which can take a few minutes on a 4 GB machine — a red or amber Nebula light before you have asked anything is normal.
+
+### What Nebula knows
+
+The model on its own knows general forensics, but nothing about Orion-X: measured on 2026-12-07, every candidate model answered 0 of 30 questions this guide answers, and invented commands instead. So Nebula answers Orion-X questions from the **Orion handbook**, an index of this guide built when the image is built:
+
+- **Where it comes from.** `/opt/orionx/nebula/handbook.sqlite` is made from this guide (`/usr/share/doc/orionx/User_Guide.md`) by `scripts/nebula/handbook.py` during the ISO build. Every section becomes one or more passages, and every command in the [Command Reference](#command-reference) becomes its own passage together with the sentences of this guide that describe it. It is rebuilt on every build, never edited by hand, and read-only on the deck; it records which guide it was built from, and the image's content check fails if the two disagree.
+- **How it is used.** For each question you ask (`nebula chat`, the Cockpit's **Ask Nebula** pane, `nebula ask`), Nebula looks up the three passages that best match your words and puts them in front of the model with an instruction: answer from them, copy commands exactly, name the section, and reply **"Not in the Orion handbook."** when they do not cover an Orion-X question. General forensics questions are still answered from the model's own knowledge. Three passages is a speed choice: on the reference deck reading them is most of the wait before the first word.
+- **What it does not know.** Anything not in this guide: the `--help` text of the tools, your evidence, or what happened on this deck (for that, Nebula calls its [MCP tools](#mcp-tools)). It is a small model and can still be wrong; check a command against this guide before running it as root.
+- **If the index is missing,** chat still works without it and says so: `nebula chat` prints a warning naming the reason.
+
+To see what the handbook returns for a question, without the model: `python3 /opt/orionx/scripts/nebula/handbook.py search /opt/orionx/nebula/handbook.sqlite "your question"`.
 
 ### Using Nebula
 

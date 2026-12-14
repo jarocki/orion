@@ -30,6 +30,13 @@ MODELS_DIR: Path = NEBULA_BASE / "models"
 # integrity.py verifies the model file against this manifest at boot.
 MANIFEST_FILE: Path = MODELS_DIR / "MANIFEST.sha256"
 
+# The Orion handbook (#258, DEC-PHASE13-214): FTS5 index of the User Guide,
+# built by hook 0815 from /usr/share/doc/orionx/User_Guide.md, read-only on the
+# deck. ORIONX_HANDBOOK_DB overrides it (tests, the eval harness).
+import os as _os
+
+HANDBOOK_DB: Path = Path(_os.environ.get("ORIONX_HANDBOOK_DB") or (NEBULA_BASE / "handbook.sqlite"))
+
 # Nebula scripts root (staged by stage_application_content via scripts/ rsync)
 SCRIPTS_ROOT: Path = Path("/opt/orionx/scripts/nebula")
 
