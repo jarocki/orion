@@ -88,7 +88,11 @@ from pathlib import Path
 SKIP_DIR_NAMES = {".git", "__pycache__", "node_modules", ".pytest_cache", "tmp",
                   "output", "screenshots", ".claude"}
 # This tool's own tests carry fixture blocks and fixture ids; they are not decisions.
-SKIP_FILES = {"tests/unit/test_decision_log.sh", "tests/unit/test_decision_log.py"}
+SKIP_FILES = {"tests/unit/test_decision_log.sh", "tests/unit/test_decision_log.py",
+              # #240's verbatim copy of release.yml before the change (the
+              # owner asked for it as a rollback source). Its blocks are the
+              # old text of ids whose authority is the live workflow.
+              "docs/release/release.yml.pre-240"}
 # Vendored or binary payloads under iso/ are large and never carry decisions.
 SKIP_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2", ".ttf", ".otf",

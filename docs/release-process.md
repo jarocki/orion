@@ -6,14 +6,23 @@ DEC-PHASE8-002) and the `scripts/release/extract-release-notes.sh` helper.
 
 The release asset set (split parts, checksums, signatures, reassembly text and
 release body) is produced by one script, `scripts/release/stage-split-release.sh`
-(DEC-PHASE12-115), which both CI and the manual path call.
+(DEC-PHASE12-115). `owner-release.sh` calls it on the owner's Mac; CI never
+does (DEC-PHASE13-216).
+
+**Signing is local only (DEC-PHASE13-216, #240).** The owner signs every release
+on his own Mac with his own key. The passphrase is never a repository secret,
+and `release.yml` has no signing path: no GPG secret, no key import, no staging,
+no draft. Do not add one.
 
 The pipeline is intentionally split into two halves:
 
-1. **Automated half (CI)** — build, checksum, sign, upload a **DRAFT** GitHub
-   Release on tag push.
-2. **Manual half (operator)** — review the draft, verify artifacts, and flip
-   `DRAFT → Published` (the W8-7 `approve` gate, per DEC-PHASE7-005).
+1. **Automated half (CI)** — on tag push, build the ISO, write its SHA-256
+   sidecar, run the release gate, upload the gated ISO as the
+   `release-artifacts-<run>` Actions artifact, and hand off to the owner.
+2. **Owner's half (Mac, `owner-release.sh`)** — download and verify that ISO,
+   split, checksum and sign it, create the **DRAFT** GitHub Release, upload,
+   verify, then flip `DRAFT → Published` after review (the W8-7 `approve`
+   gate, per DEC-PHASE7-005).
 
 The `DRAFT` boundary is non-negotiable. CI never publishes a release on its own.
 An annotated source tag is not proof that an ISO exists, boots, or is public.
@@ -31,7 +40,7 @@ run `scripts/release/stage-split-release.sh`:
 
 | Path | When | Asset set |
 |---|---|---|
-| Tag run builds and gates the ISO (§3); the owner stages, signs and drafts on the Mac with `owner-release.sh` (§10), verifies (§4) and publishes | Default for a pushed `v*` tag. CI holds no signing passphrase (DEC-PHASE13-029), so the tag run never drafts | `*.iso.part-*` (64 MiB, `owner-release.sh`'s default), `SHA256SUMS(.asc)`, `SHA512SUMS(.asc)`, `REASSEMBLE.txt`; body = CHANGELOG section + download/verify instructions |
+| Tag run builds and gates the ISO (§3); the owner stages, signs and drafts on the Mac with `owner-release.sh` (§10), verifies (§4) and publishes | Default for a pushed `v*` tag. CI has no signing path (DEC-PHASE13-216), so the tag run never drafts | `*.iso.part-*` (64 MiB, `owner-release.sh`'s default), `SHA256SUMS(.asc)`, `SHA512SUMS(.asc)`, `REASSEMBLE.txt`; body = CHANGELOG section + download/verify instructions |
 | Manual staging from the build host (§10, step 0) | CI cannot build (runner budget, outage), or the ISO was built and gated on the build host | Identical, staged locally and uploaded with `gh` |
 
 Use one path per tag. If both ran, delete the draft you will not publish
@@ -107,21 +116,22 @@ Before tagging:
   `git grep -n '<previous tag>'` that only historical references remain, and
   that no `<vX.Y.Z SHA-256 — filled at release>` placeholder is left
   (`git grep -n 'filled at release'` must be empty before the tag).
-- **GPG signing is the owner's step, not CI's (DEC-PHASE13-029).** The
-  repository holds `secrets.GPG_PRIVATE_KEY` (the owner added it 2026-10-26, so
-  the tag run can import the key and prove the fingerprint), but the key's
-  passphrase is **not** a repository secret and will not become one: the repo
-  has no branch or tag protection, a write-capable default token and
-  third-party actions on movable tags, so anything stored there is exposed to
-  any workflow push. Without the passphrase the tag run decides `can_sign=false` up front,
-  skips the tooling, import, staging and draft steps, uploads the gated ISO
-  as the `release-artifacts-<run>` Actions artifact, and ends green with a
-  "Hand off to the owner for signing" step that prints the §10 commands for
-  that run (the v3.1.2 run predates this and died at the signature with
-  `gpg: Sorry, we are in batchmode - can't get input`). That is the designed
-  end of the automated pipeline. Staging, signing and the
-  draft release are then done on the owner's Mac (§10). v3.1.2 was produced
-  exactly this way.
+- **GPG signing is local only (DEC-PHASE13-216, superseding DEC-PHASE13-029).**
+  The key and its passphrase stay on the owner's Mac. The passphrase is
+  **not** a repository secret and will not become one: the repo has no branch
+  or tag protection, a write-capable default token and third-party actions on
+  movable tags, so anything stored there is exposed to any workflow push.
+  `release.yml` reads no secret and runs with a read-only token. Every tag run
+  builds and gates the ISO, uploads it as the `release-artifacts-<run>`
+  Actions artifact, and ends green with a "Hand off to the owner for staging
+  and signing" step that prints the `owner-release.sh --from download`
+  command for that tag. That is the designed end of the automated pipeline.
+  Staging, signing and the draft release are done on the owner's Mac (§10).
+  Until #240 (v3.5.0) the workflow carried a CI signing path gated on
+  `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets. It never ran, because the
+  passphrase never existed, and it was removed. The pre-#240 workflow is kept
+  verbatim at `docs/release/release.yml.pre-240`. A `GPG_PRIVATE_KEY` secret
+  added on 2026-10-26 is no longer read by any workflow.
 
   The release signing identity is:
 
@@ -139,18 +149,19 @@ Before tagging:
 
   Note the expiry. Renew before 2027-09-28, or signing breaks mid-release.
 
-  **These steps now hard-fail if the key is missing (DEC-PHASE12-026).** They
-  previously ran with `continue-on-error: true`, which meant the pipeline
+  **Signing hard-fails if the key is missing (DEC-PHASE12-026).** The CI steps
+  that signed before #240 once ran with `continue-on-error: true`, which meant the pipeline
   happily produced a publishable draft with no signatures — and since the key
   was never provisioned, every release it could produce was silently unsigned.
   `SHA256SUMS` served from the same page as the ISO is not an integrity story:
   it proves only that the file matches what that page claims. Anyone who can
   replace the ISO can replace the checksum beside it.
 
-  The tag run is expected to end at the hand-off step (no passphrase in CI);
-  download its artifact and sign per §10. Do not re-add `continue-on-error`
-  to get a release out, and do not put the passphrase in a secret to make
-  the run go green.
+  The tag run is expected to end at the hand-off step; `owner-release.sh`
+  downloads its artifact and signs (§10). Do not add a signing step or a GPG
+  secret to `release.yml`, and do not re-add `continue-on-error` anywhere to
+  get a release out. `tests/unit/check_workflows.py` fails if the workflow
+  reads a GPG secret or uses a signing action.
 - **`CHANGELOG.md` is updated** with a section for the version you are about
   to tag, including its *Known issues* list. The section heading must match
   one of:
@@ -188,11 +199,10 @@ git push origin v2.2.0-rc1
 
 Tag push triggers `.github/workflows/release.yml`, which builds and gates
 the ISO and hands off to the owner (§3); the owner stages, signs and drafts
-the release on the Mac (§10). The workflow's own draft step, which flags
-`prerelease: true` when the tag contains `-rc`, `-beta` or `-alpha`, runs
-only in a run that can sign, which by design no run can. If a CI draft ever
-exists for a tag you publish from the Mac, delete it first (`gh release
-delete <tag>`, non-destructive while unpublished, see §6.1).
+the release on the Mac (§10). The workflow has no draft step
+(DEC-PHASE13-216). If a draft made some other way already exists for a tag
+you publish from the Mac, delete it first (`gh release delete <tag>`,
+non-destructive while unpublished, see §6.1).
 
 ---
 
@@ -219,34 +229,24 @@ Releases come only from `v*` tag pushes; `workflow_dispatch` is a build check
    `output/orionx-phoenix-edition-<version>.iso` and its `.sha256` must exist
    and match. Any other ISO in `output/` is ignored.
    Then **verify the shipped filesystem and the Debian security floors**
-   (the content-presence release gate). Before the build, the run has
-   decided whether it can sign: only when both the key and its passphrase
-   are repository secrets. By design the passphrase is not one (§1,
-   DEC-PHASE13-029), so steps 5–8 are skipped and step 10 runs instead.
-5. **Import the GPG key** (`crazy-max/ghaction-import-gpg@v6`). Hard-fail
-   with no `continue-on-error` (DEC-PHASE12-026): no key, no release.
-6. **Stage signed split release assets:**
-   `stage-split-release.sh output/<iso> <tag> --out output/release`. It
-   splits into 190 MiB parts, writes `SHA256SUMS` and `SHA512SUMS` (the
-   whole ISO under its published name, then every part), signs both
-   (`SHA256SUMS.asc`, `SHA512SUMS.asc`), renders `REASSEMBLE.txt` and
-   `RELEASE-NOTES.md` (the CHANGELOG section plus download and verify
-   instructions), and then proves its own output: the concatenated parts hash
-   to the ISO line, every part line verifies, both signatures verify, and no
-   file is 2 GiB or larger.
-7. **Assert every asset is under 2 GiB** (a second, independent check).
-8. **Create DRAFT GitHub Release** via `softprops/action-gh-release@v2`:
-   `draft: true` always; `prerelease` from the tag shape; `body_path:
-   output/release/RELEASE-NOTES.md`; `files:` the parts, both sums, both
-   signatures and `REASSEMBLE.txt`, with `fail_on_unmatched_files: true`.
-9. **Upload to Actions** (always): the ISO and sidecar, the sums,
-   `REASSEMBLE.txt`, `RELEASE-NOTES.md` and the build log, as
-   `release-artifacts-<run_id>`.
-10. **Hand off to the owner for signing** (when the run cannot sign): the
-    step summary prints the download, sidecar check, staging and upload
-    commands for this run, and the run ends green. Then a summary step lists
-    `output/`. `owner-release.sh` (§10) does what that hand-off lists, with
-    checks, retries and 64 MiB parts.
+   (the content-presence release gate).
+5. **Upload to Actions** (always): the ISO, its `.sha256` sidecar and the
+   build log, as `release-artifacts-<run_id>`, laid out as `output/<iso>`,
+   `output/<iso>.sha256` and `tmp/release-build-iso.log`. `owner-release.sh`'s
+   `download` step reads exactly this name and layout. (The step's path list
+   still names `output/release/*` from before #240; nothing writes there now,
+   so those entries match nothing. They were left byte-identical on purpose.)
+6. **Hand off to the owner for staging and signing** (tag runs only): the
+   step summary says that a running `owner-release.sh` continues by itself,
+   and otherwise prints `bash scripts/release/owner-release.sh --tag <tag>
+   --from download`, then `--from publish --publish` after the draft is
+   reviewed. The run ends green. Then a summary step lists `output/`.
+
+There is no import, staging, signing or draft step, and the job token is
+`contents: read` (DEC-PHASE13-216). Splitting (64 MiB parts), `SHA256SUMS`
+and `SHA512SUMS`, the signatures, `REASSEMBLE.txt`, `RELEASE-NOTES.md` and
+the DRAFT release are made on the owner's Mac by `owner-release.sh` (§10),
+through `stage-split-release.sh`.
 
 Expected wall-clock: the ISO build alone exceeds the 10–15 min it took
 before the model import/consolidation step (0510); the rc9 build took 35 min
@@ -290,11 +290,10 @@ Any other outcome is a stop-the-line event. The checksum manifests cover the
 whole ISO and every part, so signing them signs the release; there is no
 separate signature over the multi-GB ISO.
 
-A draft without `.asc` files cannot exist: the import and staging steps are
-hard-fail, and CI cannot sign at all because the passphrase is never a
-repository secret (DEC-PHASE13-029). The tag run therefore never creates the
-draft; the owner stages, signs and creates it from the run's artifact (§10).
-Never sign by hand into a CI-created draft, and never relax the hard-fail.
+A draft without `.asc` files cannot come from the normal path: signed staging
+is hard-fail, and `owner-release.sh` creates the draft only after it. CI has no
+signing path and never creates a draft (DEC-PHASE13-216); the owner stages,
+signs and creates it from the run's artifact (§10). Never relax the hard-fail.
 
 ### 4.3. Assert the image's identity matches the tag
 
@@ -408,8 +407,9 @@ DEC-PHASE7-008, retraction is an explicit user-decision boundary:
 
 `workflow_dispatch` runs `release.yml` as a **build check**: it builds the
 ISO under the development version `dev-dispatch-<run id>`, verifies it, and
-uploads it to the run's Actions artifacts. It never stages, signs or drafts
-a release (those steps are `if: startsWith(github.ref, 'refs/tags/v')`).
+uploads it to the run's Actions artifacts. No run of `release.yml` stages,
+signs or drafts a release (DEC-PHASE13-216). Only the hand-off step is
+`if: startsWith(github.ref, 'refs/tags/v')`, so a dispatch run skips it.
 
 CLI: `gh workflow run release.yml --ref <branch>`
 
@@ -535,9 +535,10 @@ resume script; this replaces those scripts.
 Used for `v2.1.0-bullseye-rain` (6.62 GB, 4 parts) and `v2.2.0-beta`
 (3.09 GB, 7 parts). Use it when the ISO that passed the gates was built on the
 build host, or when CI cannot build or upload. It publishes the same asset
-set as CI (§0), staged by the same script; only the upload is manual.
+set as the default path (§0), staged by the same script; only the source of
+the ISO differs.
 
-**When CI built the ISO but could not sign (v3.1.0, 2026-10-26):** skip step 0.
+**When CI built the ISO (every tag run; CI never signs, DEC-PHASE13-216):** skip step 0. `owner-release.sh --from download` does the following for you.
 Download the run's artifact (`gh run download <run-id> -n
 release-artifacts-<run-id> -D tmp/release-<tag>-ci`; it holds the ISO, its
 `.sha256` and the build log), verify the sidecar, run

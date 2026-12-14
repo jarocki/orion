@@ -5,6 +5,7 @@ GitHub Actions cannot be executed locally. Invoked by test_release_tooling.sh;
 prints one PASS/FAIL line per property and exits 1 if any failed.
 """
 import pathlib
+import re
 import sys
 
 import yaml
@@ -35,48 +36,53 @@ build = by_name["Build ISO in debian:trixie container"]["run"]
 first = [line for line in build.splitlines() if line.strip()][0].strip()
 check("release.yml build step starts with `set -o pipefail` (P2-5)", first == "set -o pipefail")
 
-gh = by_name["Create DRAFT GitHub Release"]["with"]
-files = [f.strip() for f in gh["files"].splitlines() if f.strip()]
-check("release upload never globs a whole ISO (P1-1)", not any(f.endswith(".iso") for f in files))
-check("release uploads parts + both sums + both signatures + REASSEMBLE.txt",
-      {"output/release/*.iso.part-*", "output/release/SHA256SUMS", "output/release/SHA256SUMS.asc",
-       "output/release/SHA512SUMS", "output/release/SHA512SUMS.asc", "output/release/REASSEMBLE.txt"} <= set(files))
-check("fail_on_unmatched_files is true (no silently missing asset)", gh.get("fail_on_unmatched_files") is True)
-check("release stays a DRAFT", gh.get("draft") is True)
-check("release body is the staged RELEASE-NOTES.md", gh.get("body_path") == "output/release/RELEASE-NOTES.md")
-stage = by_name.get("Stage signed split release assets", {}).get("run", "")
-check("assets are staged by scripts/release/stage-split-release.sh", "scripts/release/stage-split-release.sh" in stage)
-# Signed staging runs xorriso and unsquashfs ON THE RUNNER (not in the build
-# container); the v3.1.1 run failed with "xorriso is required" because nothing
-# installed them. The install step must exist and come before staging.
+# DEC-PHASE13-216 (#240): signing is local only. The passphrase is never a
+# repository secret, so release.yml has no signing path at all: it builds,
+# gates, uploads the ISO artifact and hands off to owner-release.sh. These
+# checks read the parsed YAML, so the decision-block comments that name the
+# removed steps do not count; only what the workflow would execute does.
 names = [s.get("name", "") for s in steps]
-tools = [s for s in steps if "xorriso" in s.get("run", "") and "squashfs-tools" in s.get("run", "")
-         and "apt-get install" in s.get("run", "") and "docker run" not in s.get("run", "")]
-check("release.yml installs xorriso + squashfs-tools on the runner (v3.1.1 staging failure)", bool(tools))
-check("the runner tooling step precedes signed staging",
-      bool(tools) and names.index(tools[0].get("name", "")) < names.index("Stage signed split release assets"))
-# DEC-PHASE13-029: CI builds and gates; the owner signs. The passphrase is never
-# a repository secret, so a tag run decides up front whether it can sign, and
-# when it cannot it skips signing/staging/draft and hands off to §10 — green,
-# with the gated ISO as the run artifact. An unsigned draft stays impossible.
-decide = by_name.get("Decide whether this run can sign (DEC-PHASE13-029)", {})
-decide_env = decide.get("env", {})
-check("release.yml decides can_sign from both secrets before the build (DEC-PHASE13-029)",
-      decide.get("id") == "signing"
-      and "secrets.GPG_PRIVATE_KEY" in str(decide_env.get("HAVE_KEY", ""))
-      and "secrets.GPG_PASSPHRASE" in str(decide_env.get("HAVE_PASSPHRASE", ""))
-      and "can_sign=false" in decide.get("run", "") and "can_sign=true" in decide.get("run", "")
-      and bool(decide) and names.index(decide["name"]) < names.index("Build ISO in debian:trixie container"))
-signing_steps = ["Install release tooling on the runner (xorriso, squashfs-tools)", "Import GPG signing key",
-                 "Stage signed split release assets", "Assert every release asset is under GitHub's 2 GiB cap",
-                 "Create DRAFT GitHub Release"]
-check("every signing/staging/draft step runs only when can_sign is true (no unsigned draft, DEC-PHASE12-026)",
-      all("steps.signing.outputs.can_sign == 'true'" in str(by_name.get(n, {}).get("if", "")) for n in signing_steps))
-handoff = by_name.get("Hand off to the owner for signing (release-process §10)", {})
-check("a tag run that cannot sign hands off to release-process §10 instead of failing",
-      "can_sign != 'true'" in str(handoff.get("if", ""))
-      and "release-artifacts-" in handoff.get("run", "") and "stage-split-release.sh" in handoff.get("run", "")
-      and "GITHUB_STEP_SUMMARY" in handoff.get("run", ""))
+executable = yaml.safe_dump(rel)
+check("release.yml reads no GPG secret (DEC-PHASE13-216)",
+      "GPG_" not in executable and "secrets.GPG" not in executable)
+check("release.yml reads no secret at all", "secrets." not in executable)
+signing_actions = ("ghaction-import-gpg", "action-gh-release", "import-gpg", "gpg-sign")
+check("release.yml uses no signing or release-drafting action",
+      not any(a in str(s.get("uses", "")) for s in steps for a in signing_actions))
+gpg_cmd = re.compile(r"^\s*(sudo\s+)?gpg2?\b", re.M)
+check("release.yml runs no gpg command and no stage-split-release.sh",
+      not any(gpg_cmd.search(s.get("run", "")) or "bash scripts/release/stage-split-release.sh" in s.get("run", "")
+              for s in steps))
+check("no step refers to the removed can_sign decision (steps.signing)",
+      "steps.signing" not in executable and "can_sign" not in executable)
+perms = rel["jobs"]["release"].get("permissions")
+check("release job token is read-only: permissions == {contents: read}", perms == {"contents": "read"})
+check("no `contents: write` anywhere in release.yml", "write" not in yaml.safe_dump(rel.get("permissions", {})) + yaml.safe_dump(perms or {}))
+# owner-release.sh's `download` step runs
+#   gh run download <run> -n release-artifacts-<run> -D <dir>
+# and reads <dir>/output/orionx-phoenix-edition-<tag>.iso(.sha256). upload-artifact
+# roots the artifact at the deepest folder all matched paths share; the build log
+# under tmp/ is what keeps that root at the workspace (so `output/` stays in the
+# artifact). Drop it and the download step breaks.
+up = by_name.get("Upload build artifacts to Actions", {})
+up_with = up.get("with", {})
+up_paths = [p.strip() for p in str(up_with.get("path", "")).splitlines() if p.strip()]
+check("artifact name is release-artifacts-${{ github.run_id }} (owner-release download contract)",
+      up_with.get("name") == "release-artifacts-${{ github.run_id }}")
+check("artifact carries output/*.iso + output/*.iso.sha256",
+      {"output/*.iso", "output/*.iso.sha256"} <= set(up_paths))
+check("artifact keeps tmp/release-build-iso.log (keeps output/ in the artifact layout)",
+      "tmp/release-build-iso.log" in up_paths)
+handoff = [s for s in steps if s.get("name", "").startswith("Hand off to the owner")]
+h = handoff[0] if handoff else {}
+hrun = h.get("run", "")
+check("a tag run ends with a hand-off naming owner-release.sh --from download",
+      len(handoff) == 1 and str(h.get("if", "")) == "startsWith(github.ref, 'refs/tags/v')"
+      and "scripts/release/owner-release.sh --tag ${GITHUB_REF_NAME} --from download" in hrun
+      and "release-artifacts-" in hrun and "GITHUB_STEP_SUMMARY" in hrun
+      and "stage-split-release.sh" not in hrun)
+check("the hand-off is the last step before the summary",
+      bool(handoff) and names.index(h["name"]) == len(names) - 2 and names[-1] == "Release summary")
 check("the ISO artifact upload still runs on every outcome", str(by_name["Upload build artifacts to Actions"].get("if", "")) == "always()")
 check("no step sets continue-on-error (signing is hard-fail)", not any("continue-on-error" in s for s in steps))
 check("the unreachable 'Report signing status' step is gone (P3-12)", "Report signing status" not in by_name)
