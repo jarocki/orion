@@ -187,6 +187,7 @@ jobs:
       # @category RELEASE
       # @title CI builds and gates; the owner signs. The passphrase is never a secret.
       # @status superseded by DEC-PHASE13-216 (2026-12-13)
+      # @date 2026-10-31
       # @rationale The signing key's passphrase stays on the owner's Mac. The
       #   v3.1.2 tag run (41248480723) built, gated and imported the key, then
       #   died at the signature with "gpg: Sorry, we are in batchmode - can't get
@@ -234,7 +235,7 @@ jobs:
       #   that no step sets continue-on-error and that release.yml has no
       #   signing path. Do not add a GPG secret to this repository to "restore"
       #   CI signing.
-      #
+      # ----------------------------------------------------------------------
       # Signing identity (publish this fingerprint anywhere users can check it
       # independently of this repository):
       #   4CB08BD1D0B3281613DD15DB1DCCDF47FEEDEEEF
