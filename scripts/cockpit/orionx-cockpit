@@ -75,6 +75,10 @@ FPS_MS = 160          # ~6 fps redraw
 POLL_EVENTS_MS = 500
 POLL_NET_MS = 1000
 POLL_SYS_MS = 5000
+# #222: how long the first status probe may take before "reading…" becomes
+# UNKNOWN. QA measured ~25 s at autologin; past 60 s a probe that never
+# returns must not keep the header calm.
+FIRST_READ_MAX_S = 60.0
 POLL_VITALS_MS = 2000      # deck vitals (DEC-PHASE12-049): two /proc/stat samples apart
 # The window wears the same gauge as its launcher (#103), so the tasklist and
 # Alt-Tab match the menu. The Phoenix PNG is the fallback for a session whose
@@ -231,7 +235,9 @@ class Cockpit(Gtk.Window):
         self.pressure_shown = 0.0
         self.flash = 0.0                    # 1.0 on a new threat warning/critical, decays
         self.pill_pulse = 0.0               # 1.0 on the deck's own warning: one amber pulse (F2)
-        self.systems = {"NEBULA": False, "FIREWALL": False, "MESH": False, "R.A.I.N.": False}
+        # #222: "reading…" until the first sys probe returns, never DOWN/FAILED.
+        self.systems = dict.fromkeys(("NEBULA", "FIREWALL", "MESH", "R.A.I.N."), L.READING)
+        self._sys_read = False             # the first _apply_sys has landed
         self.vitals: dict = {}
         self.crossings = V.Crossings()   # held levels, the bus alarm's rule (QA N6)
         self.net_picture: dict = {}    # network_picture.collect() (#93); {} until the first sys poll
@@ -394,6 +400,7 @@ class Cockpit(Gtk.Window):
             self._say(f"\u2717 status probes failed: {err}", "error")
             return
         self.systems.update(d["systems"])
+        self._sys_read = True
         self.posture, self.posture_status, self.heal = d["posture"], d["posture_status"], d["heal"]
         self.posture_req_at = d.get("posture_req_at", 0.0)
         self.net_picture = d.get("net_picture") or {}
@@ -425,15 +432,28 @@ class Cockpit(Gtk.Window):
         """The tier pill (F3): posture_header() over postured's status, with
         posture_data's own words for the request in 'text'."""
         now = time.time()
+        if self._first_reading():
+            # #222: neither the request file nor postured's status is read yet;
+            # the initial "0" would draw TIER 0 · PASSIVE as if it were known.
+            return {"label": "TIER · reading…", "state": "ok", "enforced": "", "requested": "",
+                    "why": "", "text": "first status read in progress", "fresh": False}
         st = self.posture_status or {}
         rv = PD.verdict(self.posture, st, self.posture_req_at, now)
         hdr = L.posture_header(self.posture, st, PD.is_fresh(st, now), rv["state"])
         hdr["text"], hdr["fresh"] = rv["text"], PD.is_fresh(st, now)
         return hdr
 
+    def _first_reading(self) -> bool:
+        """True while the first sys probe is pending and still inside FIRST_READ_MAX_S (#222)."""
+        return not self._sys_read and time.time() - self.t0 < FIRST_READ_MAX_S
+
     def verdict(self) -> tuple:
         hdr = self.posture_view()
         health = L.deck_health(hdr, self.posture_status, hdr["fresh"], self.systems, self.heal)
+        health["reading"] = self._first_reading()
+        # #222: a probe that never returns is UNKNOWN, but deck_verdict ranks
+        # it, so UNDER ATTACK (from the event bus) still outranks it.
+        health["probe_stalled_s"] = FIRST_READ_MAX_S if (not self._sys_read and not health["reading"]) else 0
         return L.deck_verdict(self.pressure_target, V.sustained_levels(self.vitals or {}, self.crossings), self.glance["src"],
                               self.tasks, self.glance["p_delta"], health=health)
 
@@ -1549,6 +1569,8 @@ class Cockpit(Gtk.Window):
         # SYSTEMS_MIN_H floor (they used to sit 13 px below its bottom edge).
         ly = cy + max(14.0, ch / 2)
         for i, (name, ok) in enumerate(items):
+            if ok == L.READING and not self._first_reading():
+                ok = None                  # #222: past FIRST_READ_MAX_S it is UNKNOWN, not "reading…"
             lx = cx + col_w * i + 14
             # DEC-PHASE13-094: word and colour from STATE_WORDS; a state that
             # is off on purpose (STOPPED, NOT JOINED) is a grey word on the OFF LED.

@@ -97,6 +97,7 @@ STATE_WORDS: dict[str, dict[str, tuple[str, str]]] = {
         "down": ("DOWN", "red"),               # must run and does not (firewall, R.A.I.N.)
         "failed": ("FAILED", "red"),
         "unknown": ("UNKNOWN", "amber"),
+        "reading": ("reading…", "dim"),        # before the first probe returns (#222)
     },
     "install": {
         "installed": ("INSTALLED", "green"),
@@ -553,6 +554,13 @@ def stream_title(view: StreamView, seq: int) -> tuple[str, str]:
     return counts, paused
 
 
+# #222: the SYSTEMS value before the first status probe has returned. Not
+# False (that is DOWN/FAILED) and not None (UNKNOWN, amber): nothing has been
+# read yet, so nothing is claimed. QA saw FIREWALL/MESH/R.A.I.N. DOWN and
+# NEBULA FAILED in red for ~25 s at launch from the old False defaults.
+READING = "reading"
+
+
 def led_state(name: str, value: Any) -> str:
     """STATE_WORDS['service'] key for a SYSTEMS LED value (True, False, None, "stopped", "not_joined").
 
@@ -560,7 +568,7 @@ def led_state(name: str, value: Any) -> str:
     for what must always run (the firewall, R.A.I.N.)."""
     if value is True:
         return "running"
-    if value in ("stopped", "not_joined"):
+    if value in ("stopped", "not_joined", READING):
         return str(value)
     if value is None:
         return "unknown"
@@ -765,6 +773,20 @@ def posture_status(path: Path = POSTURE_STATUS_FILE) -> dict[str, Any]:
         return {}
 
 
+def sensors_off_by_hand(status: dict[str, Any] | None) -> list[str]:
+    """Sensors the operator stopped by hand (Orion Tools) under a tier that runs them (#222).
+
+    orionx-postured publishes sensors.<name>.source "manual" and wanted False
+    for a hand stop (DEC-PHASE13-073). At Tier 0 nothing runs, so nothing is
+    "off by hand" there.
+    """
+    status = status or {}
+    if str(status.get("tier", "0")) == "0":
+        return []
+    return [name for name, sn in sorted((status.get("sensors") or {}).items())
+            if isinstance(sn, dict) and sn.get("source") == "manual" and not sn.get("wanted")]
+
+
 def posture_badge(tier: str, status: dict[str, Any] | None = None) -> tuple[str, str]:
     """(label, state) for the header badge, where state is ok|warn|blind.
 
@@ -793,6 +815,12 @@ def posture_badge(tier: str, status: dict[str, Any] | None = None) -> tuple[str,
         if status.get("applying"):
             return label + "  … ARMING DECOYS", "pending"
         return label + "  ⚠ DECEPTION NOT ARMED", "warn"
+    # #222: QA stopped a sensor by hand at Tier 1 and the pill still read
+    # "TIER 1 · ACTIVE". A hand stop is a choice, not a fault (DEC-PHASE13-075):
+    # amber, never red, and never BLIND.
+    off = sensors_off_by_hand(dict(status, tier=tier))
+    if off:
+        return label + "  · " + " ".join(n.upper() for n in off) + " OFF", "pending"
     return label, "ok"
 
 
@@ -1708,7 +1736,8 @@ def deck_health(posture: dict[str, str] | None, status: dict[str, Any] | None, f
     if heal.get("chain_ok") is False:
         degraded.append("healing audit chain does not verify")
     approvals = len(heal.get("pending") or []) if heal.get("readable") else 0
-    return {"blind": blind, "degraded": degraded, "approvals": approvals}
+    off = [f"{n} stopped by hand" for n in sensors_off_by_hand(status)] if fresh else []
+    return {"blind": blind, "degraded": degraded, "approvals": approvals, "off_by_hand": off}
 
 
 # @decision DEC-PHASE13-092
@@ -1727,6 +1756,10 @@ def deck_health(posture: dict[str, str] | None, status: dict[str, Any] | None, f
 #   runs is the task, not a warning: BUSY "cpu 91% · installing clamav". The
 #   header's tier pill shows the ENFORCED tier and a pending request as
 #   "TIER 0 · PASSIVE → 1 requested" (posture_header).
+#   Amended 2026-12-13 (#222): READING… (dim) sits above all of these until
+#   the first status probe returns, outranked only by UNDER ATTACK; a sensor
+#   stopped by hand under Tier 1/2 is WATCH ("zeek stopped by hand"), amber
+#   in the tier pill, never BLIND or DEGRADED.
 def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, tasks: list[dict],
                  pressure_delta: float | None = None,
                  health: dict[str, Any] | None = None) -> tuple[str, str, tuple[float, float, float]]:
@@ -1744,6 +1777,17 @@ def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, 
     degraded = list(health.get("degraded") or [])
     approvals = int(health.get("approvals") or 0)
     parts = []
+    under_attack = pressure_value >= 60 or (sources.get("new", 0) >= 2 and (pressure_delta or 0) > 10)
+    if health.get("reading") and not under_attack:
+        # #222: before the first status probe returns, an empty posture status
+        # and unread SYSTEMS would say BLIND or DEGRADED ("firewall down")
+        # about a deck nobody has looked at yet. Only an attack, which comes
+        # from the event bus and not from the probe, outranks "reading".
+        return "READING…", "first status read in progress", DIM
+    if health.get("probe_stalled_s") and not under_attack:
+        # #222: the first probe never returned. Say so (amber), but rank it
+        # below an attack so a stalled probe cannot hide UNDER ATTACK.
+        return "UNKNOWN", f"status probe has not returned in {health['probe_stalled_s']:.0f} s", AMBER
     if pressure_value >= 60 or (sources.get("new", 0) >= 2 and (pressure_delta or 0) > 10):
         word, col = "UNDER ATTACK", RED
         parts.append(f"threat {pressure_value:.0f}" + (f" ({pressure_delta:+.0f})" if pressure_delta else ""))
@@ -1756,13 +1800,14 @@ def deck_verdict(pressure_value: float, levels: dict[str, dict], sources: dict, 
         word, col = "DEGRADED", RED
     elif approvals:
         word, col = "ACTION NEEDED", AMBER
-    elif alarming_amber or pressure_value >= 25:
+    elif alarming_amber or pressure_value >= 25 or health.get("off_by_hand"):
         word, col = "WATCH", AMBER
     elif tasks:
         word, col = "BUSY", CYAN
     else:
         word, col = "NOMINAL", GREEN
     parts.extend(degraded)
+    parts.extend(health.get("off_by_hand") or [])
     if approvals:
         parts.append(f"{approvals} approval{'s' if approvals != 1 else ''} waiting")
     if word != "UNDER ATTACK" and pressure_value >= 25:

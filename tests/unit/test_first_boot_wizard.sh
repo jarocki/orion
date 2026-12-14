@@ -810,6 +810,19 @@ grep -qE '@decision DEC-PHASE13-032' "$WIZARD_SCRIPT" && pass "DEC-PHASE13-032 a
 # DEC-PHASE13-099: a rename repoints EVERY autologin line and nebula-mcp's
 # Analysis bind; the summary reports the hostname actually applied.
 # ===========================================================================
+section "#222: rename replaces live-config's default full name, and only that"
+fn_out="$(ORIONX_WIZARD_SOURCED=1 bash -c 'source "$1"
+    getent() { printf "%s\n" "jdoe:x:1000:1000:Debian Live user,,,:/home/jdoe:/bin/bash"; }
+    usermod() { echo "usermod $*"; }
+    _repoint_fullname jdoe' _ "$WIZARD_SCRIPT" 2>&1)"
+if printf '%s' "$fn_out" | grep -qx 'usermod -c jdoe jdoe'; then pass "the 'Debian Live user' GECOS becomes the new login name"; else fail "default full name replaced" "$fn_out"; fi
+fn_keep="$(ORIONX_WIZARD_SOURCED=1 bash -c 'source "$1"
+    getent() { printf "%s\n" "jdoe:x:1000:1000:Jane Doe,,,:/home/jdoe:/bin/bash"; }
+    usermod() { echo "usermod $*"; }
+    _repoint_fullname jdoe' _ "$WIZARD_SCRIPT" 2>&1)"
+if ! printf '%s' "$fn_keep" | grep -q 'usermod'; then pass "a full name the operator chose is kept"; else fail "custom full name kept" "$fn_keep"; fi
+if grep -qE '^ +_repoint_fullname "\$newuser"$' "$WIZARD_SCRIPT"; then pass "the rename step calls _repoint_fullname"; else fail "fullname wiring" "$(grep -n _repoint_fullname "$WIZARD_SCRIPT")"; fi
+
 section "DEC-PHASE13-099: rename keeps autologin and the MCP Analysis bind"
 R="$(mktemp -d)"
 mkdir -p "$R/lightdm.conf.d"
