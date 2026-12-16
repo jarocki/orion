@@ -139,6 +139,14 @@ class ImagerGUI:
         ttk.Entry(path_row, textvariable=self._local_path_var, width=24).pack(side="left")
         ttk.Button(path_row, text="Browse…", command=self._browse_iso).pack(side="left", padx=(4, 0))
 
+        # --- Persistence (DEC-PHASE13-222) ---
+        self._persist_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            root,
+            text="Add a persistence volume on the rest of the stick (keeps your changes between boots)",
+            variable=self._persist_var,
+        ).pack(pady=(2, 0))
+
         # --- Confirmation row ---
         confirm_frame = ttk.Frame(root)
         confirm_frame.pack(pady=(4, 0))
@@ -282,7 +290,8 @@ class ImagerGUI:
 
         self._write_thread = threading.Thread(
             target=self._write_worker,
-            args=(target, iso_source, tag, local_path, dry_run, password),
+            args=(target, iso_source, tag, local_path, dry_run, password,
+                  bool(self._persist_var.get()), self._selected_size()),
             daemon=True,
         )
         self._write_thread.start()
@@ -295,6 +304,8 @@ class ImagerGUI:
         local_path: str,
         dry_run: bool,
         password: str | None = None,
+        persistence: bool = False,
+        device_bytes: int | None = None,
     ) -> None:
         """Background thread: download (if needed), verify, write."""
         try:
@@ -331,6 +342,9 @@ class ImagerGUI:
                 progress_cb=None if dry_run else self._progress_cb,
                 dry_run=dry_run,
                 password=password,
+                persistence=persistence,
+                device_bytes=device_bytes,
+                step_cb=lambda m: self._log_q(f"Persistence: {m}"),
             )
 
             if dry_run:
@@ -338,7 +352,9 @@ class ImagerGUI:
             else:
                 self.root.after(0, lambda: self._progress.config(value=100))
                 self.root.after(0, lambda: self._status_var.set("Write complete ✓"))
-                self._log_q(f"Write complete. {target} is now bootable Orion-X media.")
+                self._log_q(f"Write complete. {target} is now bootable Orion-X media"
+                            + (" with a persistence volume." if persistence
+                               else " (amnesic: nothing is kept between boots)."))
         except _writer.WriteRefused as exc:
             self._log_q(f"REFUSED: {exc}")
         except Exception as exc:
@@ -395,6 +411,12 @@ class ImagerGUI:
             self._messagebox.showerror("No device selected", "Select a target device first.")
             return None
         return self._devices[idx]["path"]
+
+    def _selected_size(self) -> int | None:
+        idx = self._device_combo.current()
+        if 0 <= idx < len(self._devices):
+            return self._devices[idx].get("size_bytes") or None
+        return None
 
     def _log_q(self, msg: str) -> None:
         """Thread-safe: push a log message to the queue."""
@@ -499,7 +521,10 @@ def _cli_main(args: argparse.Namespace) -> int:
                 f"  1. Download  {src}\n"
                 f"  2. Verify    SHA256 against {sha_asset['browser_download_url'] if sha_asset else '(no SHA256SUMS in release)'}\n"
                 f"  3. Run:      sudo python3 raw_write.py <iso> {args.target}  (sector-aligned raw copy, reports exact progress)\n"
-                f"\nNo data written. Remove --dry-run to perform the actual write.\n"
+                + (f"  4. Run:      sudo python3 persistence.py {args.target} <iso_bytes> <mke2fs>  (persistence volume after the image)\n"
+                   if args.persistence else "")
+                + 
+                "\nNo data written. Remove --dry-run to perform the actual write.\n"
             )
             return 0
 
@@ -546,10 +571,15 @@ def _cli_main(args: argparse.Namespace) -> int:
             return 4
 
     # Write
+    device_bytes = next((d.get("size_bytes") for d in _safe_devices()
+                         if d.get("path") == args.target), None)
     try:
         _writer.write_iso(pathlib.Path(iso_path) if iso_path else pathlib.Path("/dev/null"),
                           args.target,
-                          dry_run=args.dry_run)
+                          dry_run=args.dry_run,
+                          persistence=args.persistence,
+                          device_bytes=device_bytes,
+                          step_cb=lambda m: print(f"  persistence: {m}", flush=True))
     except _writer.WriteRefused as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 3
@@ -560,8 +590,19 @@ def _cli_main(args: argparse.Namespace) -> int:
     if args.dry_run:
         print("[DRY RUN] Complete. No data was written.")
     else:
-        print(f"Write complete. {args.target} is now bootable Orion-X media.")
+        print(f"Write complete. {args.target} is now bootable Orion-X media"
+              + (" with a persistence volume: the default boot entry keeps your changes."
+                 if args.persistence else " (amnesic: nothing is kept between boots)."))
     return 0
+
+
+def _safe_devices() -> list[dict]:
+    try:
+        return _devices.list_usb_devices()
+    except RuntimeError:
+        # Only the size pre-check is lost; persistence.py re-checks the
+        # stick's real size before it touches the partition table.
+        return []
 
 
 # ===========================================================================
@@ -590,6 +631,10 @@ def _build_parser() -> argparse.ArgumentParser:
                              "GitHub's 'latest' otherwise skips them.")
     parser.add_argument("--target", metavar="DEVICE",
                         help="Target block device (e.g. /dev/disk4, /dev/sdb)")
+    parser.add_argument("--persistence", action="store_true",
+                        help="After the image, add a persistence volume on the rest of the stick "
+                             "(ext4 labelled 'persistence'; needs e2fsprogs, on macOS 'brew install "
+                             "e2fsprogs'). Without it the stick is amnesic.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print the intended plan without writing anything")
     parser.add_argument("--skip-verify", action="store_true",

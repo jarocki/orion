@@ -388,7 +388,7 @@ This is deliberate. Orion-X is a single-operator deck: the operator *is* the adm
 
 Orion-X runs in one of two ways, and the boot menu entry you pick decides which:
 
-- **Amnesic**: the system runs from the read-only image plus RAM. Every change is lost at power-off and nothing is written to the stick or to the computer's disks. A freshly written stick is always amnesic, whichever entry you pick, because it has no persistence volume yet.
+- **Amnesic**: the system runs from the read-only image plus RAM. Every change is lost at power-off and nothing is written to the stick or to the computer's disks. A stick written without a persistence volume is amnesic, whichever entry you pick.
 - **Persistent**: changes (settings, collected evidence, installed tools, the first-boot wizard's answers) are kept on a **persistence volume**, a partition on the stick labelled `persistence` that holds a `persistence.conf` file. It can be encrypted with LUKS.
 
 | Boot menu entry | No persistence volume | Unencrypted volume | Encrypted (LUKS) volume |
@@ -405,9 +405,11 @@ So persistence must be a **partition** labelled `persistence` with a `persistenc
 
 When a boot runs amnesic, the Cockpit's *survives reboot* line and `orionx-tune status` say so (`survives reboot: NO`).
 
-**Advanced — skip this on your first boot.** Forgetting everything at power-off is the safe default, and the steps below repartition the very stick you booted from. Before you start, copy anything you want to keep to a second USB drive (§12).
+**The simple way: let the imager make it.** When you write the stick, tick **Add a persistence volume** in `orionx-imager`, or add `--persistence` on its command line. After the image it adds a third partition on the rest of the stick, formats it ext4 with the label `persistence` and writes `persistence.conf`, so the default entry keeps your changes from the first boot. It needs e2fsprogs on the computer that writes the stick: on a Mac, `brew install e2fsprogs` once; Linux has it. The volume is unencrypted; for an encrypted one, write the stick without it and follow the steps below ([orionx-imager](orionx-imager.md#persistence-volume), DEC-PHASE13-222).
 
-A USB stick written with `dd` or `orionx-imager` contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition, which you create yourself in the free space after the image. Orion-X does not create it for you yet: one-step persistence from the Cockpit, including keeping the session you are running, is planned for v3.5.0 ([#225](https://github.com/jarocki/orion/issues/225)).
+**By hand on the deck — advanced, skip this on your first boot.** Forgetting everything at power-off is the safe default, and the steps below repartition the very stick you booted from. Before you start, copy anything you want to keep to a second USB drive (§12).
+
+A USB stick written with `dd`, or with `orionx-imager` without a persistence volume, contains **two** partitions (the live system and the EFI system partition). Persistence needs a **third** partition in the free space after the image. One-step persistence from the Cockpit, including keeping the session you are running and encryption, is planned ([#225](https://github.com/jarocki/orion/issues/225)).
 
 To set up encrypted persistence:
 

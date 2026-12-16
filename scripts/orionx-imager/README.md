@@ -35,6 +35,7 @@ prompt before any data is erased.
 - Python 3.9+ (bundled with macOS 12+; for older macOS download from python.org)
 - `tkinter` (bundled with the macOS Python installer from python.org)
 - `sudo` access for the write step
+- For `--persistence` only: e2fsprogs, `brew install e2fsprogs`
 
 ### Linux (Debian/Ubuntu)
 
@@ -184,6 +185,8 @@ SHA256 verification. To clear the cache:
 --iso-release <TAG|latest>   Download ISO from GitHub release
 --iso <PATH>                 Use a local ISO file
 --target <DEVICE>            Target block device (/dev/disk4, /dev/sdb, ...)
+--persistence                Add a persistence volume after the image (needs e2fsprogs;
+                             macOS: brew install e2fsprogs)
 --dry-run                    Preview plan without writing
 --skip-verify                Skip SHA256 (requires --yes-really-skip-verify)
 --yes-really-skip-verify     Second flag for skip-verify opt-out

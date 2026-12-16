@@ -278,6 +278,10 @@ scripts/orionx-imager/orionx-imager
 scripts/orionx-imager/orionx-imager-cli.sh --list-devices
 scripts/orionx-imager/orionx-imager-cli.sh --iso-release v3.0.0 --target /dev/disk4 --dry-run
 scripts/orionx-imager/orionx-imager-cli.sh --iso-release v3.0.0 --target /dev/disk4
+
+# Keep changes between boots: add a persistence volume on the rest of the stick
+# (macOS needs `brew install e2fsprogs` once)
+scripts/orionx-imager/orionx-imager-cli.sh --iso-release latest --target /dev/disk4 --persistence
 ```
 
 `--iso-release latest` means the latest *stable* release (GitHub's rule), so

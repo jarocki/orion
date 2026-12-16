@@ -73,6 +73,7 @@ scripts/orionx-imager/orionx-imager-cli.sh \
 | `--iso-release <tag>` | Download a specific release tag (e.g. `v3.0.0`, or a pre-release such as `v2.2.0-beta`) |
 | `--allow-prerelease` | With `--iso-release latest`: include pre-releases (betas) |
 | `--target <device>` | Write target (e.g., `/dev/disk4` macOS, `/dev/sdb` Linux) |
+| `--persistence` | After the image, add a persistence volume on the rest of the stick (ext4 labelled `persistence`, `persistence.conf` = `/ union`), so the default boot entry keeps your changes. Needs e2fsprogs: on macOS `brew install e2fsprogs` once; Linux has it. Refused before anything is written if mke2fs is missing or less than 1 GiB would be left after the image. GUI: the *Add a persistence volume* checkbox. |
 | `--dry-run` | Print the write plan without executing |
 | `--skip-verify` | Skip SHA256 verification (NOT recommended; CLI-only; needs `--yes-really-skip-verify` too) |
 | `--yes-really-skip-verify` | Second flag required before `--skip-verify` takes effect |
@@ -146,6 +147,29 @@ tkinter isn't available (rare on macOS/Linux system Python). Use the CLI instead
 
 **"Operation not permitted" during the write**
 The write needs root. The CLI runs the raw writer with `sudo` (be at the terminal to enter your password); the GUI asks for the password in a dialog.
+
+## Persistence volume
+
+Without `--persistence` the stick is amnesic: every boot starts from the image
+and nothing is kept. With it, the imager (DEC-PHASE13-222):
+
+1. writes the image exactly as without it;
+2. adds MBR partition 3, type 0x83, from the first 1 MiB boundary after the
+   image to the end of the stick (at most 2 TiB). The image's own entries
+   (the live system and its EFI partition) and its GPT are left unchanged,
+   so BIOS and UEFI boot as before;
+3. formats it ext4 with the label `persistence` and a `persistence.conf`
+   containing `/ union`, through `mke2fs -E offset=` on the whole device
+   (`lib/persistence.py`, run under `sudo` like the raw writer).
+
+The volume is unencrypted (macOS has no LUKS tools); for an encrypted volume
+follow the User Guide's *Persistence Options*. If step 2 or 3 fails, the
+stick still boots, amnesic, and the error says so.
+
+Tested 2026-12-15: a v3.5.0 image on an 8 GB stick image booted in QEMU
+under UEFI and then BIOS; live-boot mounted the volume on both boots
+(mount count 2) and kept the session's changes (`/rw/etc`, `/rw/home`,
+the journal) across the reboot.
 
 ## Post-Write
 
