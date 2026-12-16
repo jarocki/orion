@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Imager
+- **`orionx-imager` can add the persistence volume** (DEC-PHASE13-222). Tick *Add a persistence volume* in the GUI, or pass `--persistence`. After the image, the imager adds MBR partition 3 on the rest of the stick and formats it ext4 `persistence` with `persistence.conf` (`/ union`), so the default boot entry keeps changes from the first boot. The image's own partition entries and its GPT are unchanged. Needs e2fsprogs on the writing computer (macOS: `brew install e2fsprogs`). The imager checks for it and for at least 1 GiB of free space after the image before it erases anything. The volume is unencrypted; the encrypted path stays manual (#225). Tested in QEMU: a v3.5.0 stick image booted under UEFI, then BIOS, with live-boot mounting the volume and keeping the session across the reboot.
+- On macOS, a missing Tk now gets a Homebrew hint (`brew install python-tk@3.N`) instead of the Linux `apt` line.
+
 ## [v3.5.0] — 2026-12-13 (Nebula knows Orion)
 
 Nebula changes model and learns the deck it runs on. Qwen3.5-2B (Apache-2.0)

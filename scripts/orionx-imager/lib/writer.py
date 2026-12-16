@@ -93,8 +93,16 @@ def write_iso(
     progress_cb: ProgressCallback = None,
     dry_run: bool = False,
     password: Optional[str] = None,
+    persistence: bool = False,
+    device_bytes: Optional[int] = None,
+    step_cb: Optional[Callable[[str], None]] = None,
 ) -> None:
     """Write *iso_path* to *target* block device via dd.
+
+    With *persistence*, a persistence volume is added after the image
+    (lib/persistence.py, DEC-PHASE13-222). Everything that can refuse it
+    (no mke2fs, a stick too small for *device_bytes*) is checked before the
+    image is written; *step_cb* receives one line per persistence stage.
 
     Safety checks run before any I/O:
     - Calls ``devices.refuse_write(target)`` and raises WriteRefused if refused.
@@ -131,12 +139,35 @@ def write_iso(
     total_bytes = iso_path.stat().st_size
     system = platform.system()
 
+    mke2fs = None
+    if persistence:
+        from lib import persistence as _p  # type: ignore[import]
+        mke2fs = _p.find_mke2fs()
+        if mke2fs is None:
+            raise WriteRefused("cannot add a persistence volume: mke2fs not found.\n" + _p.mke2fs_missing_hint())
+        if device_bytes:
+            try:
+                _p.plan(total_bytes, device_bytes)
+            except _p.PersistenceError as exc:
+                raise WriteRefused(str(exc)) from exc
+
     if system == "Darwin":
         _write_macos(iso_path, target, total_bytes, progress_cb, dry_run, password)
     elif system == "Linux":
         _write_linux(iso_path, target, total_bytes, progress_cb, dry_run, password)
     else:
         raise RuntimeError(f"Unsupported platform: {system!r}. Only macOS and Linux are supported in Layer A.")
+
+    if persistence:
+        cmd = _sudo(["python3", _PERSIST_HELPER, target, str(total_bytes), str(mke2fs)], password)
+        if dry_run:
+            print(f"  then:  {' '.join(cmd)}\n"
+                  "         (MBR partition 3 after the image, ext4 labelled 'persistence', "
+                  "persistence.conf '/ union')\n", flush=True)
+            return
+        unmount_target(target, password)      # macOS remounts the new image's volumes
+        _run_persistence(cmd, password, step_cb)
+        _sync()
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +176,29 @@ def write_iso(
 
 # Absolute path to the elevated raw-device writer helper (DEC-PHASE11-038).
 _HELPER = str(pathlib.Path(__file__).resolve().parent / "raw_write.py")
+_PERSIST_HELPER = str(pathlib.Path(__file__).resolve().parent / "persistence.py")
+
+
+def _run_persistence(cmd: list[str], password: Optional[str],
+                     step_cb: Optional[Callable[[str], None]]) -> None:
+    """Run the elevated persistence helper, forwarding its STEP lines."""
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE if password is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    _feed_sudo_password(proc, password)
+    assert proc.stdout is not None
+    for raw_line in proc.stdout:
+        line = raw_line.decode("utf-8", errors="replace").strip()
+        if line.startswith("STEP ") and step_cb is not None:
+            step_cb(line[5:])
+    ret = proc.wait()
+    if ret != 0:
+        err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+        raise WriteError("the image was written, but adding the persistence volume failed "
+                         f"(exit {ret}); the stick boots amnesic:\n{err.strip()[-800:]}")
 
 
 def _write_macos(
