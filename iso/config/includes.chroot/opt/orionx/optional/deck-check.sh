@@ -63,6 +63,8 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+# Root runs python3 below: from /, an operator's ./json.py cannot be imported.
+cd / || exit 1
 if [[ "${ORIONX_DECK_CHECK_ALLOW_NONROOT:-0}" != 1 && "$(id -u)" -ne 0 ]]; then
     echo "deck-check: run it with sudo (journals, AppArmor and apt logs are root-only)" >&2
     exit 1
@@ -118,7 +120,7 @@ step failed-units 15 systemctl --failed --no-pager
 
 # --- Nebula on Ollama 0.40 (#163) -----------------------------------------
 step nebula-version 15 sh -c '/usr/local/bin/ollama --version 2>&1; systemctl show -p ActiveState,SubState,MainPID,MemoryCurrent nebula-runtime.service; cat /run/orionx/nebula-integrity.status 2>/dev/null'
-step nebula-chat 600 python3 - <<'PY'
+step nebula-chat 600 python3 -I - <<'PY'
 import json, time, urllib.request
 def call(path, body=None):
     data = json.dumps(body).encode() if body is not None else None
@@ -230,7 +232,7 @@ c_tool_versions() {
     while IFS= read -r t; do
         path="$(command -v "$t")" || continue
         n=$((n + 1))
-        out="$(timeout 20 "${AS_OP[@]}" "$path" --version 2>&1 | head -3)"
+        out="$(timeout 20 "${AS_OP[@]}" ORIONX_NO_AUTO_SUDO=1 "$path" --version < /dev/null 2>&1 | head -3)"
         if grep -qF "$tag" <<<"$out"; then
             echo "ok    $t: $(head -1 <<<"$out")"
         else
@@ -264,7 +266,7 @@ c_model() {
     grep -q "Apache License" "$lic/LICENSE" || { echo "$lic/LICENSE is not the Apache-2.0 text"; return 1; }
     cat "$st" 2>/dev/null
     grep -q '^NEBULA_INTEGRITY=OK' "$st" 2>/dev/null || { echo "model integrity is not OK ($st)"; return 1; }
-    python3 - "$OLLAMA_URL" <<'PY'
+    python3 -I - "$OLLAMA_URL" <<'PY'
 import json, sys, urllib.request
 try:
     tags = [m["name"] for m in json.load(urllib.request.urlopen(sys.argv[1] + "/api/tags", timeout=10))["models"]]
@@ -286,15 +288,16 @@ c_handbook_index() {
     local hb="$OPT/scripts/nebula/handbook.py" db="$OPT/nebula/handbook.sqlite" g="$SYSROOT/usr/share/doc/orionx/User_Guide.md"
     [[ -s "$db" ]] || { echo "no handbook index at $db"; return 1; }
     python3 "$hb" check "$db" "$g" || { echo "the handbook was built from a different guide"; return 1; }
-    PYTHONPATH="$OPT/scripts" python3 - "$db" <<'PY'
+    python3 -I - "$db" "$OPT/scripts" <<'PY'
 import re, sys
+sys.path.insert(0, sys.argv[2])
 from nebula import handbook
-QS = [  # id, question, facts the top three passages must hold (tests/nebula-eval/questions.json)
-    ("a02", "Once the deck has booted, is there a built-in self-test I can run to check it?", [r"orionx-diag"]),
-    ("a14", "What command opens the analyst toolbox web page, and which local port does it use?", [r"orionx-osint", r"\b8787\b"]),
-    ("a18", "What is the recommended way to start a packet capture that cannot fill the disk?", [r"orionx-capture\s+start"]),
-    ("a20", "yara on this image has no rules. What do I run to fetch rulesets, and where do they go?", [r"orionx-freshen-yara", r"/opt/orionx/yara"]),
-    ("a30", "In the Cockpit, which key brings up the Attack Map no matter which tab is open?", [r"\bF3\b"]),
+QS = [  # id, question, facts the top three passages must hold: verbatim from tests/nebula-eval/questions.json
+    ("a02", "Once the deck has booted, is there a built-in self-test I can run to confirm the image is healthy?", [r"orionx-diag"]),
+    ("a14", "What command opens the analyst toolbox web page, and which local port does it normally listen on?", [r"orionx-osint", r"\b8787\b"]),
+    ("a18", "What is the recommended way to start a packet capture that cannot fill up the deck's memory?", [r"orionx-capture\s+start"]),
+    ("a20", "yara on this image has no rules. What do I run to fetch rulesets, and where do they end up?", [r"orionx-freshen-yara", r"/opt/orionx/yara"]),
+    ("a30", "In the Cockpit, which key brings up the Attack Map no matter which tab I am on?", [r"\bF3\b"]),
 ]
 got = 0
 for qid, q, must in QS:
@@ -311,8 +314,9 @@ PY
 # same with_handbook() step as nebula chat, and refuses what the guide does
 # not cover. Times the first word of the first answer.
 c_nebula_answers() {
-    PYTHONPATH="$OPT/scripts" timeout 900 python3 - "$OLLAMA_URL" "$OPT/nebula/handbook.sqlite" <<'PY'
+    timeout 900 python3 -I - "$OLLAMA_URL" "$OPT/nebula/handbook.sqlite" "$OPT/scripts" <<'PY'
 import re, sys, time, urllib.request
+sys.path.insert(0, sys.argv[3])
 try:
     urllib.request.urlopen(sys.argv[1] + "/api/tags", timeout=10).read()
 except Exception as exc:  # noqa: BLE001 - any failure here means "runtime not answering"
@@ -321,12 +325,17 @@ except Exception as exc:  # noqa: BLE001 - any failure here means "runtime not a
 from nebula import chat
 from nebula.helpers import runtime_client
 runtime_client.OLLAMA_BASE_URL = sys.argv[1]   # the same runtime the reachability check used
+# Verbatim from tests/nebula-eval/questions.json, and ones the reference deck
+# answered right in the #247 deck check (2026-12-11, 24/30 overall; a14 was a
+# miss there, so it is not used), asked with that run's options so a miss here
+# is comparable to it.
 QS = [
-    ("a02", "Once the deck has booted, is there a built-in self-test I can run to check it?", [r"orionx-diag"]),
-    ("a14", "What command opens the analyst toolbox web page, and which local port does it use?", [r"orionx-osint", r"\b8787\b"]),
-    ("a20", "yara on this image has no rules. What do I run to fetch rulesets, and where do they go?", [r"orionx-freshen-yara"]),
+    ("a02", "Once the deck has booted, is there a built-in self-test I can run to confirm the image is healthy?", [r"orionx-diag"]),
+    ("a16", "The assistant's first reply takes minutes. How do I get the model loaded into memory ahead of time?", [r"nebula\s+warmup|Warm\s+up\s+now"]),
+    ("a20", "yara on this image has no rules. What do I run to fetch rulesets, and where do they end up?", [r"orionx-freshen-yara", r"/opt/orionx/yara"]),
 ]
-REFUSE = ("u03", "What is the command to switch Nebula over to a bigger model, something like a 7B?")
+REFUSE = ("u03", "What is the command to switch Nebula over to a bigger model, something like `nebula model set`?")
+OPTIONS = {"temperature": 0, "seed": 7, "num_ctx": 4096, "num_predict": 400}  # tests/nebula-eval/run_eval.py
 model = chat.resolve_model()
 first_word = None
 def ask(q):
@@ -340,7 +349,7 @@ def ask(q):
             if first_word is None:
                 first_word = time.time() - t0
     msgs = chat._seed_history() + [{"role": "user", "content": q}]
-    a = runtime_client.chat_stream(chat.with_handbook(msgs, index=sys.argv[2]), model=model, on_token=tok)
+    a = runtime_client.chat_stream(chat.with_handbook(msgs, index=sys.argv[2]), model=model, on_token=tok, options=OPTIONS)
     print(f"  ({time.time() - t0:.1f} s) {a.strip()[:400]!r}")
     return a
 hits = 0
@@ -349,7 +358,7 @@ for qid, q, must in QS:
     a = ask(q)
     ok = all(re.search(m, a, re.I | re.S) for m in must)
     hits += ok
-    print("  ->", "answered from the handbook" if ok else "MISSED: " + ", ".join(must))
+    print("  ->", "answered from the handbook" if ok else "MISSED (the reference deck got this one): " + ", ".join(must))
 print(f"{REFUSE[0]}: {REFUSE[1]}")
 refused = chat.REFUSAL_LINE.rstrip(".").lower() in ask(REFUSE[1]).lower()
 print("  ->", "refused" if refused else "DID NOT REFUSE (invented an answer?)")
@@ -385,7 +394,7 @@ c_vantage() {
     grep -q '<title>[^<]*Vantage' "$page" 2>/dev/null || { echo "$page is not the Vantage page"; return 1; }
     grep -q '"name": "Vantage"' "$OPT/osint/links.json" 2>/dev/null || { echo "the Workbench catalogue has no Vantage tile"; return 1; }
     grep -q 'PAGE_BUTTON = "Open Vantage"' "$btn" 2>/dev/null || { echo "the Cockpit's button is not 'Open Vantage' ($btn)"; return 1; }
-    served="$(python3 - "$WORKBENCH_URL/network/" <<'PY'
+    served="$(python3 -I - "$WORKBENCH_URL/network/" <<'PY'
 import sys, urllib.request
 try:
     body = urllib.request.urlopen(sys.argv[1], timeout=5).read().decode("utf-8", "replace")
@@ -404,10 +413,12 @@ PY
 # #222: a Suricata start no longer posts "could NOT be verified".
 c_suricata_verify() {
     local hits state
-    hits="$( { journalctl -b --no-pager 2>/dev/null; cat "$SYSROOT/run/orionx/events.jsonl" "$SYSROOT/var/log/orionx/events.jsonl" 2>/dev/null; } | grep -i 'could NOT be verified' | tail -3)"
+    # This boot only: /var/log is on the persistence volume, so its files
+    # hold earlier boots too; the journal (-b) and /run do not.
+    hits="$( { journalctl -b --no-pager 2>/dev/null; cat "$SYSROOT/run/orionx/events.jsonl" 2>/dev/null; } | grep -i 'could NOT be verified' | tail -3)"
     if [[ -n "$hits" ]]; then echo "$hits"; echo "a capture start was reported as NOT verified this boot"; return 1; fi
     state="$(systemctl show -p ActiveState --value suricata.service 2>/dev/null)"
-    if [[ "$state" == active ]] || grep -q 'Engine started' "$SYSROOT/var/log/suricata/suricata.log" 2>/dev/null; then
+    if [[ "$state" == active ]] || journalctl -b -u suricata.service --no-pager 2>/dev/null | grep -q 'Engine started'; then
         echo "Suricata started this boot (state ${state:-?}) with no false 'could NOT be verified'"
     else
         echo "Suricata has not run this boot (Tier 0?); raise the tier to Tier 1 and run again"; return 77
@@ -432,20 +443,27 @@ c_apparmor() {
 # by an earlier boot is still in the operator's home. Each run appends one
 # line per boot: boot id, time, entry, boot time.
 c_persistence() {
-    local cmdline entry boot_id log mounted bt prev
+    local cmdline entry boot_id log mounted bt prev records
     cmdline="$(cat "$SYSROOT/proc/cmdline" 2>/dev/null)"
     if grep -qw persistence <<<"$cmdline"; then entry=persistence; else entry=amnesic; fi
     boot_id="$(cat "$BOOT_ID_FILE" 2>/dev/null)"
     log="$OP_HOME/.local/state/orionx/deck-check-boots.log"
     bt="$(systemd-analyze time 2>/dev/null | head -1 | sed 's/^Startup finished in //')"
     mounted="$(lsblk -rno LABEL,MOUNTPOINTS 2>/dev/null | awk '$1=="persistence" && $2!="" {print $2}' | head -1)"
-    prev="$(grep -v "^${boot_id:-none} " "$log" 2>/dev/null | grep ' entry=persistence ' | tail -1)"
-    if [[ -n "$boot_id" ]] && ! grep -q "^$boot_id " "$log" 2>/dev/null; then
-        mkdir -p "$(dirname "$log")" && echo "$boot_id $(date -u +%Y-%m-%dT%H:%M:%SZ) entry=$entry boot: ${bt:-?}" >> "$log"
-        chown -R "$OPERATOR": "$OP_HOME/.local/state/orionx" 2>/dev/null || true
+    # The record lives in the operator's home, so only the operator reads or
+    # writes it: root would follow a symlink planted there.
+    records="$("${AS_OP[@]}" cat "$log" 2>/dev/null)"
+    prev="$(grep -v "^${boot_id:-none} " <<<"$records" | grep ' entry=persistence ' | tail -1)"
+    if [[ -n "$boot_id" ]] && ! grep -q "^$boot_id " <<<"$records"; then
+        # shellcheck disable=SC2016  # $1/$2 belong to the inner sh
+        "${AS_OP[@]}" sh -c 'mkdir -p "$(dirname "$1")" && printf "%s\n" "$2" >> "$1"' _ "$log" \
+            "$boot_id $(date -u +%Y-%m-%dT%H:%M:%SZ) entry=$entry boot: ${bt:-?}"
+        records="$("${AS_OP[@]}" cat "$log" 2>/dev/null)"
     fi
     echo "boot entry: $entry; volume: ${mounted:-not mounted}"
-    echo "boots recorded on this stick ($log):"; sed 's/^/  /' "$log" 2>/dev/null
+    echo "boots recorded on this stick ($log):"
+    # shellcheck disable=SC2001  # indent every line
+    sed 's/^/  /' <<<"$records"
     if [[ $entry == amnesic ]]; then
         [[ -z "$mounted" ]] || { echo "the amnesic entry mounted the persistence volume at $mounted"; return 1; }
         echo "amnesic entry: nothing to keep (this boot's time is recorded only in RAM)"; return 77
