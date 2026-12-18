@@ -70,6 +70,7 @@ cp "$ROOT/iso/config/includes.chroot/opt/orionx/osint/network/index.html" "$O/os
 cp "$ROOT/iso/config/includes.chroot/opt/orionx/osint/links.json" "$O/osint/"
 cp "$ROOT/scripts/cockpit_tabs/sections/net_picture.py" "$O/scripts/cockpit_tabs/sections/"
 cp -R "$ROOT/scripts/nebula" "$O/scripts/nebula"
+cp "$ROOT/scripts/orionx_version.sh" "$O/scripts/"
 python3 "$O/scripts/nebula/handbook.py" build "$R/usr/share/doc/orionx/User_Guide.md" "$O/nebula/handbook.sqlite" >/dev/null 2>&1 \
     || PATH="$B:$PATH" python3 "$O/scripts/nebula/handbook.py" build "$R/usr/share/doc/orionx/User_Guide.md" "$O/nebula/handbook.sqlite" >/dev/null
 echo "11111111-boot-one" > "$T/boot_id"

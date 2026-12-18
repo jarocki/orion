@@ -213,12 +213,18 @@ check() {
     echo "[deck-check] $verdict $issue $id: ${reason:-(no output)}"
 }
 
-# #242: the release identity comes from /etc/orionx-version.
+# #242: the release identity comes from /etc/orionx-version, read only
+# through its one reader (DEC-PHASE13-208; test_orionx_version.sh [4]).
+release_tag() {
+    ( export ORIONX_VERSION_FILE="$SYSROOT/etc/orionx-version"
+      # shellcheck source=/dev/null
+      . "$OPT/scripts/orionx_version.sh" 2>/dev/null && orionx_version_tag ) 2>/dev/null
+}
 c_release() {
     local f="$SYSROOT/etc/orionx-version" v
     cat "$f" 2>/dev/null || { echo "no $f: not an Orion-X image"; return 1; }
-    v="$(sed -n 's/^ISO_VERSION=//p' "$f" | head -1)"
-    [[ -n "$v" && "$v" != unknown-build ]] || { echo "ISO_VERSION is missing or unknown-build"; return 1; }
+    v="$(release_tag)"
+    [[ -n "$v" && "$v" != unknown-build ]] || { echo "no release tag (ISO_VERSION missing, or the reader $OPT/scripts/orionx_version.sh is absent)"; return 1; }
     if [[ -n "$EXPECT" && "$v" != "$EXPECT" ]]; then echo "this deck runs $v, expected $EXPECT"; return 1; fi
     echo "this deck runs $v${EXPECT:+ (as expected)}"
 }
@@ -227,8 +233,8 @@ c_release() {
 # tag, run as the operator (as typed, never as root).
 c_tool_versions() {
     local tag n=0 bad=0 t path out
-    tag="$(sed -n 's/^ISO_VERSION=//p' "$SYSROOT/etc/orionx-version" 2>/dev/null | head -1)"
-    [[ -n "$tag" ]] || { echo "no ISO_VERSION to compare against"; return 1; }
+    tag="$(release_tag)"
+    [[ -n "$tag" && "$tag" != unknown-build ]] || { echo "no release tag to compare against"; return 1; }
     while IFS= read -r t; do
         path="$(command -v "$t")" || continue
         n=$((n + 1))
