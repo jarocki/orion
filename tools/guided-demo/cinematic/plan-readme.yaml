@@ -3,10 +3,9 @@
 # is a real service's state. Alerts are published with orionx-event (the bus
 # Suricata, Zeek and scanwatch use) from documentation-only addresses
 # (RFC 5737), and the README caption says so.
-# Adapted from the v3 trailer's capture plan:
-# Boots the REAL ISO in QEMU at 1920x1080, answers the first-boot wizard on the
-# console with typed keys, then drives the desktop from the serial console
-# (DISPLAY=:0) and types into terminals with QMP key events.
+# Adapted from the v3 trailer's capture plan: it boots the real ISO in QEMU at
+# 1920x1080, logs in on the serial console, drives the desktop from there
+# (DISPLAY=:0) and sends keys and clicks through QMP.
 # Scenes whose name starts with "x-" are waiting time and are never cut in.
 - {label: boot,        mark: boot, fps: 3}
 # The first-boot wizard runs on tty1 and times out to its defaults (30 s a

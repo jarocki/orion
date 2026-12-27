@@ -11,12 +11,21 @@
 # @title README GIFs are recorded from the released ISO's own userspace
 # @status accepted
 # @rationale The README is the first thing an analyst sees, so its pictures
-#   must show the shipped release, not a mock-up. This reuses the container
-#   path of DEC-PHASE12-140 (the ISO squashfs imported unmodified, run under
-#   amd64 emulation) and the scene format of record_scenes.py; the only new
-#   step is GIF encoding. Nebula's runtime is started with the environment
-#   nebula-runtime.service gives it on the deck, so the answer in the GIF is
-#   the shipped model and handbook answering. GIFs are the only moving
+#   must show the shipped release, not a mock-up, and say how each was made.
+#   Two sources, chosen by what each can show truthfully:
+#   * The Cockpit scenes come from the ISO booting in QEMU (qemu_capture.py,
+#     plan-readme.yaml): only a real boot runs systemd, so only there do
+#     NEBULA, FIREWALL and R.A.I.N. show their real state. Frames are QMP
+#     screendumps (about 1-4 a second under TCG), timed from frames.csv.
+#   * Terminal scenes come from the ISO squashfs imported as a container
+#     (DEC-PHASE12-140, record_scenes.py, scenes-readme.yaml), where the
+#     shipped programs run at usable speed. The container has no systemd, so
+#     no Cockpit scene is taken from it: its status panel would show running
+#     services as down. Nebula's runtime is started with the environment
+#     nebula-runtime.service gives it, so the answer is the shipped model and
+#     handbook answering.
+#   Alerts are published with orionx-event from RFC 5737 addresses; captions
+#   say what was staged and the playback speed. GIFs are the only moving
 #   picture GitHub shows inline from repository files; MP4s stay as links.
 set -euo pipefail
 TAG="${1:?usage: make_readme_gifs.sh <tag> [scene,...]}"

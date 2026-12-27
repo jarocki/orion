@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # release-promises.sh — section 37 of test-iso-content-presence.sh: what the
-# README and the rc5-rc9 CHANGELOG promise, asserted against the squashfs.
+# README (now docs/whats-on-the-iso.md) and the rc5-rc9 CHANGELOG promise, asserted against the squashfs.
 #
 # @decision DEC-PHASE12-119
 # @title The ISO gate asserts every promise against the image, and missing
@@ -59,8 +59,8 @@ _rp_installed() {  # <id> <package>
 }
 _rp_absent_pkg() {  # <id> <package>
     local st; st="$(dpkg_state "$2")"
-    if [[ "$st" != "install ok installed" ]]; then pass "$1: dpkg: $2 NOT installed (README says it is not shipped)"
-    else fail "$1: dpkg: $2 NOT installed" "README says $2 is not on the image, but dpkg has it installed"; fi
+    if [[ "$st" != "install ok installed" ]]; then pass "$1: dpkg: $2 NOT installed (docs/whats-on-the-iso.md says it is not shipped)"
+    else fail "$1: dpkg: $2 NOT installed" "docs/whats-on-the-iso.md says $2 is not on the image, but dpkg has it installed"; fi
 }
 
 assert_release_promises() {
@@ -115,7 +115,7 @@ assert_release_promises() {
         pass "37j: green GTK theme Orion-X-Cyberdeck-Green ships (non-empty)"
     else fail "37j: Orion-X-Cyberdeck-Green theme" "missing or empty"; fi
 
-    # --- README "What's on the ISO" tools (P1-4) ------------------------------
+    # --- docs/whats-on-the-iso.md tools (was the README's "What's on the ISO") (P1-4) ------------------------------
     _rp_exec 37k "capa (venv) on PATH" /usr/bin/capa
     _rp_exec 37l "matrix-commander (venv) on PATH" /usr/local/bin/matrix-commander
     local vt; vt="$(sqf_resolve /usr/local/bin/vol || true)"
@@ -163,14 +163,14 @@ assert_release_promises() {
         _rp_file 37v "pip lock $lk.txt ships (record of what was installed)" "/usr/share/orionx/pip/$lk.txt"
     done
 
-    # --- README "not on the image" claims ------------------------------------
+    # --- "not on the image" claims (docs/whats-on-the-iso.md) ------------------------------------
     _rp_absent_pkg 37w radare2
     _rp_absent_pkg 37w bulk-extractor
     _rp_absent_pkg 37w nikto
     _rp_absent_pkg 37w light-locker
     local b
     for b in /usr/bin/radare2 /usr/bin/r2 /usr/bin/bulk_extractor /usr/bin/nikto /usr/bin/light-locker; do
-        if [[ -e "$SQF$b" || -L "$SQF$b" ]]; then fail "37w: $b absent" "present in the image although the README says it is not shipped"
+        if [[ -e "$SQF$b" || -L "$SQF$b" ]]; then fail "37w: $b absent" "present in the image although docs/whats-on-the-iso.md says it is not shipped"
         else pass "37w: $b absent"; fi
     done
 }

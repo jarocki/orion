@@ -26,12 +26,13 @@ laptop's own disk.
 This isn't a forecast any more. In November 2025 Anthropic reported
 disrupting an espionage campaign in which AI did an estimated
 [80–90% of the work](https://www.anthropic.com/news/disrupting-AI-espionage)
-against about thirty targets, with a human stepping in only now and then.
-Google's threat-intelligence group finds that state actors use generative AI
-across every stage of their operations to
+against roughly thirty targets, with humans stepping in "only sporadically".
+In January 2025 Google's threat-intelligence group found that generative AI let
+attackers
 [move faster and at higher volume](https://cloud.google.com/blog/topics/threat-intelligence/adversarial-misuse-generative-ai).
-AI hasn't invented new attacks yet. It has made the old ones cheap, and it lets
-attackers run many of them at once.
+By [November 2025](https://cloud.google.com/blog/topics/threat-intelligence/threat-actor-usage-of-ai-tools)
+it reported state-sponsored groups using it "to enhance all stages of their
+operations", and AI-enabled malware in active use.
 
 The defender's side hasn't caught up. You still walk into a compromised network
 with a laptop, a dozen tools you have to remember the flags for, a wiki you
@@ -42,15 +43,16 @@ Orion-X is built for the analyst who is already good at this and wants the
 machine to carry its share:
 
 - **It watches while you work.** Port scans, IDS alerts and Zeek notices land
-  on one live board, and R.A.I.N. says them out loud, so you hear the sweep
-  start while your eyes are in a hex dump.
+  on one live board, and R.A.I.N. plays a tone for each one (or reads it out,
+  if you turn narration on), so you hear the sweep start while your eyes are
+  in a hex dump.
 - **It answers in the field.** Nebula is a local language model that has read
   this deck's own manual. Ask "how do I get YARA rules on this thing?" and it
   gives you the exact command and where the rules land. It runs offline, and
   your questions never leave the stick.
 - **It acts only on what you approve.** You choose the action classes it may
-  take (block a host, restart a sensor), and each one has a real undo and an
-  audit trail with a hash chain. Without your approval it does nothing.
+  take, such as blocking a host, and each one has a real undo and an audit
+  trail with a hash chain. Without your approval it does nothing.
 - **It leaves nothing behind.** It's a live system: nothing is written to the
   host's disk unless you mount it yourself. If you want your notes to survive a
   reboot, the imager can add a persistence volume to the stick.
@@ -70,12 +72,14 @@ it was recorded and what, if anything, was staged.
 The Cockpit's **LIVE** board (at the top of this page) puts the whole deck in one sentence: NOMINAL, BUSY,
 WATCH, DEGRADED or UNDER ATTACK. Underneath it you see threat pressure, attack
 sources and the change over the last 15 minutes. When something lands
-(Suricata, Zeek, the port-scan watcher, a canary file), R.A.I.N. speaks it and
-the board shows it. IDS alerts carry their MITRE ATT&CK technique IDs. Every number clicks through
-to its details, and every address can be copied.
+(Suricata, Zeek, the port-scan watcher, a canary file), the board shows it and
+R.A.I.N. sounds a tone that rises with severity. Turn on narration and it also
+reads a one-line description aloud; that is off by default, because a spoken
+alert carries further than a tone. IDS alerts carry their MITRE ATT&CK
+technique IDs.
 
 **What it saves you:** tailing four logs in four terminals. Port-scan
-detection runs from the first second at Tier 0. It needs no rules and no
+detection runs from boot, at Tier 0. It needs no rules and no
 network, sends no packets, and still catches slow scans such as `nmap -T2`.
 
 ### 2. You forget a flag. Ask.
@@ -85,21 +89,21 @@ network, sends no packets, and still catches slow scans such as `nmap -T2`.
 <sub>v3.5.0's own programs, recorded in a container on a Mac: `nebula chat` with
 the shipped model and handbook. The answer is shown whole and unedited,
 including its last sentence, which strays to Suricata's rule records. Played at
-3.5× speed, because this recording includes loading the model; on the
-reference deck, with the model warm, the first word comes after 11 to 17 s.</sub>
+3.5× speed, because the model is slower under x86 emulation on a Mac than on
+real hardware; on our HP test laptop the first word comes after 11 to 17 s.</sub>
 
 Nebula runs **Qwen3.5-2B** (Apache-2.0) on the deck's own CPU. For each
 question it pulls the three best-matching passages from the Orion handbook,
-which is built from this guide, and answers from them. It copies commands
-exactly and names the section it used. If the handbook doesn't cover an
-Orion-X question, it says **"Not in the Orion handbook."** rather than making
-something up.
+which is built from the User Guide, and is told to answer from them, copy
+commands exactly, and say **"Not in the Orion handbook."** when they don't
+cover an Orion-X question.
 
-**Measured on the reference deck** (HP Pavilion laptop, v3.5.0, December 2026):
+**Measured on our HP Pavilion test laptop** (v3.5.0, December 2026):
 
-- 3 of 3 Orion questions answered from the handbook.
-- A made-up command (`nebula model set`) refused.
-- The first word in 11 to 17 s.
+- **24 of 30** questions about the deck answered correctly from the handbook.
+  It isn't perfect: check what it tells you before you run it.
+- A made-up command (`nebula model set`) refused as not in the handbook.
+- The first word after 14 s (median), and 11 to 17 s in the deck checks.
 
 It listens on loopback only, runs under AppArmor, and the model's SHA-256 is
 checked at every boot.
@@ -109,10 +113,20 @@ network you don't trust.
 
 ### 3. See who is talking to whom
 
-**Vantage** (Network Terrain & Activity Explorer) shows the network you're
-plugged into: interfaces, conversations, upstream filtering and the Attack
-Map. It runs in the Orion Workbench, a local web toolbox that also carries
-CyberChef. Nothing in it loads from the internet.
+![Vantage, the Network Terrain & Activity Explorer, on a fresh boot](docs/media/readme/vantage.png)
+
+<sub>v3.5.0 booted in QEMU, right after the alerts above. At Tier 0 Zeek is off,
+and the page says what that leaves out instead of showing zeros. A still,
+because under emulation the page wouldn't scroll to its Activity map.</sub>
+
+**Vantage** (Network Terrain & Activity Explorer) is a passive picture of the
+segment you're plugged into. **Terrain** lists the hosts in the neighbour
+table with their hardware vendors and, when Zeek runs, what they said over
+DNS, DHCP and the rest. **Activity** is the Attack Map: the sources in this
+deck's own alerts, placed by classification and labelled UNLOCATED rather than
+guessed at. Nothing in it transmits a frame or loads from the internet. It
+runs in the Orion Workbench, a local web toolbox that also carries
+CyberChef.
 
 ### 4. Raise the shields when the situation calls for it
 
@@ -169,16 +183,18 @@ team shares a pre-set key.
   the Attack Map all work with the cable pulled.
 - **Confined.** The AI runtime is pinned to loopback at the kernel and runs
   under AppArmor. Nebula's tool server has no network path at all.
-- **Tested on real hardware, and honest about it.** Each release is checked
-  on a real laptop by a deck check that gives PASS, FAIL or SKIP for every
-  change. On the reference deck all of v3.5.0's own changes pass, persistence
-  included. What failed is listed under [Known issues](#known-issues), not
-  hidden.
+- **Tested on real hardware, and honest about it.** v3.5.0 was checked on our
+  HP test laptop with a deck check that gives PASS, FAIL or SKIP for each
+  change. Of its nine v3.5.0 checks, eight passed on both boots, and the
+  Suricata start check failed on one
+  ([#222](https://github.com/jarocki/orion/issues/222)). Persistence passed
+  across a reboot. Everything that failed is under
+  [Known issues](#known-issues).
 - **Open source.** GPL-3.0. The model is Apache-2.0 and ships with its licence.
 
 ---
 
-## Get it running in ten minutes
+## Get it running
 
 You need a **USB stick of 8 GB or more** (it will be erased) and an **x86-64
 PC or laptop** that can boot from USB with **Secure Boot turned off**.
@@ -307,8 +323,7 @@ Open in v3.5.0, each linked to its tracking issue:
   nothing. The wizard's summary says so.
 - **Idle RAM is about 1.1 GB** on a 2 GiB machine
   ([#218](https://github.com/jarocki/orion/issues/218)). Loading the model
-  (about 1.5 GB) on a 2 GB deck with no swap leaves little room, so 4 GB or
-  more is comfortable.
+  (about 1.5 GB) on a 2 GB deck with no swap leaves little room.
 - **Missing, planned for v3.6.0:**
   - a screenshot tool ([#236](https://github.com/jarocki/orion/issues/236));
   - a lock screen ([#229](https://github.com/jarocki/orion/issues/229));
