@@ -1,0 +1,36 @@
+# README terminal scenes (record_scenes.py), recorded from the v3.5.0 ISO's own
+# userspace imported as a container (DEC-PHASE12-140, DEC-PHASE13-224). Only
+# terminal scenes come from the container: it has no systemd, so the Cockpit's
+# status panel would show services as down that run on a real deck. The Cockpit
+# scenes come from the ISO booting in QEMU (plan-readme.yaml).
+# Every command is one the operator could type on the deck; the capture is the
+# training sample that ships on the ISO (~/Analysis/pcaps).
+x-clear: &clear
+  - "pkill -9 -u orionx-operator -f '[f]irefox'; pkill -f '^python3 /usr/bin/orionx-cockpit'; pkill -x xfce4-terminal; sleep 1; true"
+  - "(setsid env LANG=C.UTF-8 LC_ALL=C.UTF-8 xfce4-terminal --maximize --zoom=1.6 --working-directory=/home/orionx-operator --title=ORION-OPS >/dev/null 2>&1 &); sleep 1"
+scenes:
+  - id: ask-nebula
+    # The runtime is started as nebula-runtime.service starts it on the deck
+    # (make_readme_gifs.sh) and warmed, as `nebula warmup` does on the deck.
+    setup: *clear
+    settle: 4
+    record: 120
+    actions:
+      - {at: 1.0, type: "nebula chat"}
+      - {at: 2.5, key: Return}
+      - {at: 9.0, type: "yara on this deck has no rules. What do I run to fetch rulesets, and where do they end up?"}
+      - {at: 15.0, key: Return}
+    teardown: ["pkill -x xfce4-terminal; true"]
+
+  - id: triage
+    setup: *clear
+    settle: 4
+    record: 34
+    actions:
+      - {at: 1.0, type: "P=~/Analysis/pcaps/apt_malware_traffic.pcap; tshark -r $P -q -z conv,ip | head -10"}
+      - {at: 6.0, key: Return}
+      - {at: 11.0, type: "tshark -r $P -Y 'dns.flags.response==0' -T fields -e dns.qry.name | sort | uniq -c | sort -rn"}
+      - {at: 16.0, key: Return}
+      - {at: 21.0, type: "tshark -r $P -Y 'dns.qry.name contains exfil' -T fields -e dns.qry.name | sort -u -t. -k2 | cut -d. -f1 | tr -d '\\n' | xxd -r -p; echo"}
+      - {at: 27.5, key: Return}
+    teardown: ["pkill -x xfce4-terminal; true"]

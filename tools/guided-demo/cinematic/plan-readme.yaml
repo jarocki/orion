@@ -1,0 +1,51 @@
+# Capture plan for the README GIFs (tools/guided-demo/qemu_capture.py), DEC-PHASE13-224.
+# The Cockpit scenes come from the ISO booting in QEMU, so every status on screen
+# is a real service's state. Alerts are published with orionx-event (the bus
+# Suricata, Zeek and scanwatch use) from documentation-only addresses
+# (RFC 5737), and the README caption says so.
+# Adapted from the v3 trailer's capture plan:
+# Boots the REAL ISO in QEMU at 1920x1080, answers the first-boot wizard on the
+# console with typed keys, then drives the desktop from the serial console
+# (DISPLAY=:0) and types into terminals with QMP key events.
+# Scenes whose name starts with "x-" are waiting time and are never cut in.
+- {label: boot,        mark: boot, fps: 3}
+# The first-boot wizard runs on tty1 and times out to its defaults (30 s a
+# question); its start is not logged on the serial console in v3.5.0, so the
+# plan waits for the serial login prompt instead.
+- {label: serial-login, mark: x-desktop-wait, fps: 1, wait: 'login:', history: true, timeout: 900, required: true}
+- {sleep: 3, send: "\n"}
+- {send: "orionx-operator\n"}
+- {wait: 'Password:', timeout: 60, send: "live\n"}
+- {sleep: 8}
+- {label: helpers, send: "export DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority; w(){ for i in $(seq 1 ${2:-90}); do xwininfo -root -tree 2>/dev/null | grep -qi -- \"$1\" && break; sleep 2; done; echo WIN-$1-$i; }; xup(){ until xwininfo -root >/dev/null 2>&1; do sleep 2; done; echo X-IS-UP; }; wc(){ for i in $(seq 1 450); do xwininfo -root -tree 2>/dev/null | grep -qi -- \"$1\" && { echo WINOK-$i; return 0; }; sleep 2; done; echo WINFAIL; tail -15 /tmp/$2.log; }; echo HELPERS-READY\n"}
+# ---- Cockpit LIVE: alerts arrive, R.A.I.N. speaks them ----
+- {wait: '(?m)^HELPERS-READY', timeout: 60, required: true}
+- {send: "xup\n"}
+- {wait: '(?m)^X-IS-UP', timeout: 900, required: true}
+# the guest reports when the panel, desktop and network applet are up
+- {wait: 'ORIONX_PERF: desktop_ready=yes', history: true, timeout: 900, required: true}
+- {sleep: 20}
+- {label: cockpit,     mark: x-cockpit, fps: 1, send: "nohup orionx-cockpit --fullscreen >/tmp/cockpit.log 2>&1 & wc 'Orion Cockpit' cockpit\n"}
+- {wait: '(?m)^WINOK-', timeout: 960, required: true}
+- {sleep: 40}
+- {label: cockpit-alert, mark: cockpit-alert, fps: 4, sleep: 6}
+- {send: "orionx-event -s warning --source scanwatch -c scan -d '{\"src_ip\":\"203.0.113.45\"}' 'Port sweep: 203.0.113.45 touched 118 ports in 20 seconds'; echo EV1\n"}
+- {sleep: 14}
+- {send: "orionx-event -s critical --source suricata -c ids -d '{\"src_ip\":\"198.51.100.23\",\"mitre\":\"T1071.001\"}' 'ET MALWARE Cobalt Strike beacon from 198.51.100.23 on 443 (T1071.001)'; echo EV2\n"}
+- {sleep: 14}
+- {send: "orionx-event -s critical --source zeek -c ids -d '{\"src_ip\":\"203.0.113.77\"}' 'Zeek notice: SSH brute force from 203.0.113.77 against orionx-node'; echo EV3\n"}
+- {sleep: 24}
+# ---- Orion Tools ----
+- {label: tools, mark: x-tools, fps: 1, send: "pkill -f orionx-cockpit; sleep 3; nohup orionx-cockpit --tab tools --fullscreen >/tmp/c5.log 2>&1 & wc 'Orion Cockpit' c5\n"}
+- {wait: '(?m)^WINOK-', timeout: 960, required: true}
+- {sleep: 30}
+- {mark: orion-tools, fps: 3, sleep: 16}
+# ---- Vantage, with the sources the alerts named ----
+- {label: vantage, mark: x-vantage, fps: 1, send: "pkill -f orionx-cockpit; nohup orionx-osint --page network >/tmp/osint.log 2>&1 & wc Vantage osint\n"}
+- {wait: '(?m)^WINOK-', timeout: 960, required: true}
+- {sleep: 40}
+- {mark: vantage, fps: 3, sleep: 4}
+# Vantage's own Activity button (the Attack Map section), at its place in the 1920x1080 guest
+- {mouse: [805, 170, left]}
+- {sleep: 18}
+- {label: done, mark: x-end, send: "echo PLAN-DONE\n"}
