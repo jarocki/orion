@@ -1,6 +1,6 @@
 # Orion-X Phoenix Edition User Guide
 
-Source version: **<!--orionx:release-->v3.5.0<!--/orionx:release-->** — Debian 13 "trixie", Python 3.13, Linux 6.12. On the deck, the rendered guide shows the exact build from `/etc/orionx-version`. The latest published ISO is v3.2.0 (CI-built and gated from the tag, signed by the owner, 2026-12-05); v3.1.4 is the latest one also booted on hardware (an HP Pavilion, 2026-11-06).
+Source version: **<!--orionx:release-->v3.5.0<!--/orionx:release-->** — Debian 13 "trixie", Python 3.13, Linux 6.12. On the deck, the rendered guide shows the exact build from `/etc/orionx-version`. The latest published ISO is v3.5.0 (CI-built and gated from the tag, signed by the owner, 2026-12-14); v3.1.4 is the latest one also booted on hardware (an HP Pavilion, 2026-11-06).
 
 ## Table of Contents
 
@@ -113,7 +113,7 @@ Orion-X Phoenix Edition is a complete Linux system on a USB stick for incident r
 
 The "Phoenix" name symbolizes the toolkit's ability to help organizations rise from the ashes of security incidents through effective investigation and response. This release is built on Debian 13 "trixie" with Python 3.13 and Linux 6.12. It brings an on-device AI assistant (Nebula), audible intrusion alerts (R.A.I.N.), the Orion Cockpit — a live dashboard whose tabs also hold the network, mesh, comms, awareness, tool and AI views, with a Settings drawer for posture, alerts and what the auto-healing engine may do — and a peer-to-peer WireGuard mesh.
 
-**Known limits.** Orion-X v3.0.0 has been boot-tested on the Lenovo reference laptop (Intel Bay Trail, UEFI — 2026-10-18); v3.1.0 and v3.1.4 on an HP Pavilion (8 GB — 2026-10-26 and 2026-11-06); v3.1.5 to v3.2.0 in QEMU only, not yet on hardware. v3.0.1 and v3.0.2 were never built as ISOs. Other hardware is untested. Please report anything confusing or broken (see [Support](SUPPORT.md)).
+**Known limits.** Orion-X v3.0.0 has been boot-tested on the Lenovo reference laptop (Intel Bay Trail, UEFI — 2026-10-18); v3.1.0 and v3.1.4 on an HP Pavilion (8 GB — 2026-10-26 and 2026-11-06); v3.1.5 to v3.5.0 in QEMU only, not yet on hardware. v3.0.1 and v3.0.2 were never built as ISOs. Other hardware is untested. Please report anything confusing or broken (see [Support](SUPPORT.md)).
 
 - x86-64 PCs only (it does not boot Apple-silicon Macs); Secure Boot must be off.
 - Nothing you change survives a reboot unless you set up [persistence](#persistence-options).
@@ -122,9 +122,9 @@ The "Phoenix" name symbolizes the toolkit's ability to help organizations rise f
 - Until you set a password in the first-boot wizard, the operator account has administrator rights without a password prompt. Once you set one, `sudo` asks for it, except for a short list of Orion-X commands. Read [The Live Account and Administrator Rights](#the-live-account-and-administrator-rights) before you analyse anything hostile.
 - `/etc/orionx-version` names the exact build. If yours says `ISO_VERSION=v2.2.0-trixie-dev9`, you are running the earlier v2.2.0-beta; CHANGELOG.md lists what changed since.
 
-#### Known limitations in v3.2.0
+#### Known limitations in v3.5.0
 
-These are missing or unfinished in this release. Each has an issue, and all are planned for v3.5.0.
+These are missing or unfinished in this release. Each has an issue, and all are planned for v3.6.0.
 
 - **No screenshot tool.** Nothing on the image takes a screenshot, and the Print Screen key does nothing ([#236](https://github.com/jarocki/orion/issues/236)).
 - **No lock screen**, even after the first-boot wizard sets a password. The desktop never locks on idle or suspend, so do not leave a logged-in deck unattended ([#229](https://github.com/jarocki/orion/issues/229)).
@@ -207,7 +207,7 @@ Before you can use Orion-X, you need to create bootable media (typically a USB d
 
 #### Downloading a release published in parts
 
-GitHub limits release assets to 2 GB per file, so releases larger than that (every Debian 13 build so far has been about 3.1 GB) are published as several `orionx-phoenix-edition-<version>.iso.part-*` files together with `SHA256SUMS` and `REASSEMBLE.txt`. Download every part listed in `SHA256SUMS` into the same directory and join them before writing anything to USB:
+GitHub limits release assets to 2 GB per file, so releases larger than that (every Debian 13 build so far has been 2.6 to 3.2 GB) are published as several `orionx-phoenix-edition-<version>.iso.part-*` files together with `SHA256SUMS` and `REASSEMBLE.txt`. Download every part listed in `SHA256SUMS` into the same directory and join them before writing anything to USB:
 
 ```bash
 # Linux / macOS
@@ -217,7 +217,7 @@ sha256sum -c SHA256SUMS        # macOS: shasum -a 256 -c SHA256SUMS
 
 ```powershell
 # Windows (PowerShell)
-# list EVERY part from SHA256SUMS, in order (v3.2.0 and v3.1.4 to v3.1.6 have forty-eight 64 MiB parts, part-aa … part-bv; earlier releases about seventeen 190 MiB parts)
+# list EVERY part from SHA256SUMS, in order (v3.5.0 has forty 64 MiB parts, part-aa … part-bn; v3.2.0 and v3.1.4 to v3.1.6 have forty-eight, part-aa … part-bv; earlier releases about seventeen 190 MiB parts)
 cmd /c copy /b orionx-phoenix-edition-<version>.iso.part-aa + orionx-phoenix-edition-<version>.iso.part-ab + orionx-phoenix-edition-<version>.iso.part-ac + orionx-phoenix-edition-<version>.iso.part-ad + orionx-phoenix-edition-<version>.iso.part-ae + orionx-phoenix-edition-<version>.iso.part-af + orionx-phoenix-edition-<version>.iso.part-ag orionx-phoenix-edition-<version>.iso
 Get-FileHash orionx-phoenix-edition-<version>.iso -Algorithm SHA256
 ```
@@ -2388,4 +2388,4 @@ Ctrl+E                         # Export packet dissections
 
 ---
 
-This User Guide describes Orion-X Phoenix Edition <!--orionx:release-->v3.5.0<!--/orionx:release--> source (Debian 13 "trixie"); the latest published ISO is v3.2.0, built and gated by CI from the tag and signed by the owner, and v3.1.4 is the latest ISO that also passed a hardware boot (an HP Pavilion, 2026-11-06) (CHANGELOG, *ISO identity*). For further assistance or to report issues, see [SUPPORT.md](SUPPORT.md) or consult the project repository.
+This User Guide describes Orion-X Phoenix Edition <!--orionx:release-->v3.5.0<!--/orionx:release--> source (Debian 13 "trixie"); the latest published ISO is v3.5.0, built and gated by CI from the tag and signed by the owner, and v3.1.4 is the latest ISO that also passed a hardware boot (an HP Pavilion, 2026-11-06) (CHANGELOG, *ISO identity*). For further assistance or to report issues, see [SUPPORT.md](SUPPORT.md) or consult the project repository.
