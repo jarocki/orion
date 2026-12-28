@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deck check
 - **`deck-check.sh` judges the release** (DEC-PHASE13-223). Besides the evidence tarball it now prints PASS, FAIL or SKIP with a reason for each change that needs a booted deck: the release tag and `--version` on every `orionx-*` command (#242), the User Guide icon and an offline guide (#244), the Qwen3.5-2B model, licence and integrity (#247), the handbook index and four Nebula questions through the real chat path with first-word time (#258), the prompt-cache cap (#265), Vantage (#232), the Suricata start check (#222), failed units, AppArmor denials and persistence across a reboot. `VERDICTS.txt` holds the table; exit 3 means a check failed. New flags: `--checks-only`, `--expect TAG`, `--online` (YARA refresh, #241). It never starts Nebula; with the runtime stopped the model checks SKIP. Runs on a v3.5.0 deck as downloaded from `develop`.
 
+### README
+- **The README is written to the analyst who will use the deck**: why it exists (with sources), a six-scene tour of a shift on the deck, what makes it trustworthy, and how to start. Four GIFs and a still show the released v3.5.0 ISO running (DEC-PHASE13-224). The LIVE board, Orion Tools and the Vantage still come from the ISO booted in QEMU, so every status on screen is a real service's state; the Nebula and tshark scenes come from the ISO's userspace in a container. Each caption says how it was recorded, what was staged (alerts published with `orionx-event` from RFC 5737 addresses) and the playback speed. `tools/guided-demo/cinematic/make_readme_gifs.sh` remakes them from any release.
+- The full tool inventory moved word for word to `docs/whats-on-the-iso.md`, and the release summaries, Phase 11 table and v3.0.0 videos to `docs/history.md`.
+- Known issues name #279, #280 and #281 from the v3.5.0 deck check, and the hardware list records v3.5.0 booted on the HP Pavilion.
+
 ## [v3.5.0] — 2026-12-13 (Nebula knows Orion)
 
 Nebula changes model and learns the deck it runs on. Qwen3.5-2B (Apache-2.0)
