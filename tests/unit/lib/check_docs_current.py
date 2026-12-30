@@ -29,7 +29,7 @@ import re
 import sys
 
 root, release = sys.argv[1], sys.argv[2]
-FILES = ["README.md", "docs/User_Guide.md", "docs/SUPPORT.md",
+FILES = ["README.md", "docs/whats-on-the-iso.md", "docs/User_Guide.md", "docs/SUPPORT.md",
          "docs/orionx-diag.md", "docs/orionx-imager.md"]
 RULES = [
     (re.compile(r"\bv2\.2\.0-rc[0-9]+\b"), "names an rc build as current (rc history belongs in CHANGELOG.md)"),
