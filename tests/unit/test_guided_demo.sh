@@ -107,17 +107,18 @@ PY
 if [[ "$OUT" == ok* ]]; then pass "both scripts parse, name one version (${OUT#ok }), map to recorded scenes, speak honestly"; VERSION="${OUT#ok }"
 else fail "script contract" "$OUT"; VERSION=""; fi
 
-section "media the README embeds"
+section "media the docs embed (docs/history.md since the v3.5.0 README rewrite)"
+VDOC="$REPO_ROOT/docs/history.md"
 for base in orionx-trailer orionx-guided-demo; do
-    EMB="$(grep -oE "docs/media/${base}-v[0-9][^)/ ]*\.mp4" "$REPO_ROOT/README.md" | head -1)"
-    if [[ -z "$EMB" ]]; then fail "README embeds ${base}" "no ${base}-v*.mp4 link"; continue; fi
-    V="$(sed -E "s#docs/media/${base}-(v[^.]*\.[^.]*\.[^.]*(-[a-z0-9]+)?)\.mp4#\1#" <<< "$EMB")"
+    EMB="$(grep -oE "media/${base}-v[0-9][^)/ ]*\.mp4" "$VDOC" | head -1)"
+    if [[ -z "$EMB" ]]; then fail "docs/history.md embeds ${base}" "no ${base}-v*.mp4 link"; continue; fi
+    V="$(sed -E "s#media/${base}-(v[^.]*\.[^.]*\.[^.]*(-[a-z0-9]+)?)\.mp4#\1#" <<< "$EMB")"
     for ext in .mp4 .vtt -transcript.md -poster.png; do
         [[ -s "$M/${base}-${V}${ext}" ]] && pass "${base}-${V}${ext} exists" || fail "${base}-${V}${ext}" "missing or empty"
     done
     if [[ -n "$VERSION" && "$V" != "$VERSION" ]]; then
-        grep -q "recorded on ${V}" "$REPO_ROOT/README.md" && pass "README labels ${base} as recorded on ${V} (script is ${VERSION})" \
-            || fail "README video version label" "embeds ${base}-${V} while the script is ${VERSION}, without saying so"
+        grep -q "recorded on ${V}" "$VDOC" && pass "docs/history.md labels ${base} as recorded on ${V} (script is ${VERSION})" \
+            || fail "docs/history.md video version label" "embeds ${base}-${V} while the script is ${VERSION}, without saying so"
     fi
     if [[ -s "$M/${base}-${V}.mp4" ]] && command -v ffprobe >/dev/null 2>&1; then
         H="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$M/${base}-${V}.mp4" 2>/dev/null | head -1)"

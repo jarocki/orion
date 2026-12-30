@@ -139,8 +139,9 @@ assert e["runtime_path"] == "/opt/orionx/optional/install-bluetooth.sh"
 assert e["probe"] == ["/usr/bin/blueman-manager"]
 assert "radio" in e["blurb"]
 PY
-# v3.2.0: the README lists optional tools by their orionx-optional id, not by script.
-grep -q 'Bluetooth (`bluetooth`' "$REPO_ROOT/README.md" && pass "README lists the tool by its orionx-optional id" || fail "README row" "no 'Bluetooth (\`bluetooth\`' in README.md"
+# v3.2.0: the inventory lists optional tools by their orionx-optional id, not by
+# script. The inventory moved from the README to docs/whats-on-the-iso.md (v3.5.0 README rewrite).
+grep -q 'Bluetooth (`bluetooth`' "$REPO_ROOT/docs/whats-on-the-iso.md" && pass "the inventory lists the tool by its orionx-optional id" || fail "inventory row" "no 'Bluetooth (\`bluetooth\`' in docs/whats-on-the-iso.md"
 grep -q 'Bluetooth (`bluetooth`)' "$REPO_ROOT/docs/User_Guide.md" && pass "User Guide §15 lists the installer" || fail "User Guide row"
 
 printf "\n  Results: ${GREEN}%d passed${NC}, ${RED}%d failed${NC}\n" "$PASS" "$FAIL"
