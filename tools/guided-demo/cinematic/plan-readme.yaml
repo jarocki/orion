@@ -1,50 +1,131 @@
-# Capture plan for the README GIFs (tools/guided-demo/qemu_capture.py), DEC-PHASE13-224.
-# The Cockpit scenes come from the ISO booting in QEMU, so every status on screen
-# is a real service's state. Alerts are published with orionx-event (the bus
-# Suricata, Zeek and scanwatch use) from documentation-only addresses
-# (RFC 5737), and the README caption says so.
-# Adapted from the v3 trailer's capture plan: it boots the real ISO in QEMU at
-# 1920x1080, logs in on the serial console, drives the desktop from there
-# (DISPLAY=:0) and sends keys and clicks through QMP.
+# Capture plan for the README media (tools/guided-demo/qemu_capture.py), DEC-PHASE13-224.
+# Boots the released ISO in QEMU at 1920x1080, logs in on the serial console,
+# drives the desktop from there (DISPLAY=:0) and clicks through QMP. Every
+# status on screen is a real service's state.
+#
+# What is staged, and the README captions say so:
+#   * alerts, published with orionx-event (the bus Suricata, Zeek and the
+#     port-scan watcher use). Public sources are Censys scanner addresses from
+#     the ranges Censys publishes for its own scanning
+#     (docs.censys.com/docs/opt-out-of-data-collection, updated 2026-10-28)
+#     and are only ever named as scanners. Everything else is synthetic: the
+#     10.10.20.0/24 training range (internal hosts), 100.64.0.0/10 (carrier
+#     NAT) and RFC 5737 documentation space.
+#   * R.A.I.N. narration, which is off by default, turned on with the Piper
+#     voice installed from the Cockpit's Orion Tools tab.
+# Optional tools install over QEMU's user-mode network (DB-IP Lite and Piper
+# downloads, approved by the owner 2026-12-29).
+#
+# Sound is not recorded here. Under TCG the guest cannot keep an audio stream
+# running in real time (run 6, 2026-12-29: a held-open stream starved the guest
+# and the Cockpit never opened), and Piper misses R.A.I.N.'s 15 s synthesis
+# budget, so the deck would fall back to espeak-ng. readme_sound.py renders the
+# sound from the deck's own tones and Piper voice at the times this plan
+# publishes each alert (the EVn marks below), and the caption says so.
+#
+# Alerts use the fields the real producers publish: the port-scan watcher
+# (orionx-scanwatch: source firewall, category scan), Suricata and Zeek via
+# orionx-postured (source suricata/zeek, category ids, engine/signature/note,
+# technique from the deck's own classtype and notice maps).
+# Frame rate: every QMP screendump pauses the emulated CPUs. At 2-3 fps the
+# Cockpit's startup never finished (runs 6-9, 2026-12-29/30; the guest clock
+# ran at under half speed from the step that raised the rate); at 1 fps it
+# opens in about 3 minutes. So heavy work (Cockpit start, installs, Firefox)
+# runs at 1 fps or less, and only the real-time alerts go higher.
 # Scenes whose name starts with "x-" are waiting time and are never cut in.
-- {label: boot,        mark: boot, fps: 3}
-# The first-boot wizard runs on tty1 and times out to its defaults (30 s a
-# question); its start is not logged on the serial console in v3.5.0, so the
-# plan waits for the serial login prompt instead.
+- {label: boot,        mark: boot, fps: 2}
+# The first-boot wizard runs on tty1 and times out to its defaults; its start is
+# not logged on the serial console in v3.5.0, so wait for the serial login.
 - {label: serial-login, mark: x-desktop-wait, fps: 1, wait: 'login:', history: true, timeout: 900, required: true}
 - {sleep: 3, send: "\n"}
 - {send: "orionx-operator\n"}
 - {wait: 'Password:', timeout: 60, send: "live\n"}
 - {sleep: 8}
-- {label: helpers, send: "export DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority; w(){ for i in $(seq 1 ${2:-90}); do xwininfo -root -tree 2>/dev/null | grep -qi -- \"$1\" && break; sleep 2; done; echo WIN-$1-$i; }; xup(){ until xwininfo -root >/dev/null 2>&1; do sleep 2; done; echo X-IS-UP; }; wc(){ for i in $(seq 1 450); do xwininfo -root -tree 2>/dev/null | grep -qi -- \"$1\" && { echo WINOK-$i; return 0; }; sleep 2; done; echo WINFAIL; tail -15 /tmp/$2.log; }; echo HELPERS-READY\n"}
-# ---- Cockpit LIVE: alerts arrive, R.A.I.N. speaks them ----
+- {label: helpers, send: "export DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority; R=$(printf '\\342\\206\\222'); M=$(printf '\\342\\200\\224'); xup(){ until timeout 10 xwininfo -root >/dev/null 2>&1; do sleep 2; done; echo X-IS-UP; }; wc(){ for i in $(seq 1 ${3:-450}); do timeout 30 xwininfo -name \"$1\" >/dev/null 2>&1 && { echo WINOK-$i; return 0; }; sleep 3; done; echo WINFAIL-$1; pgrep -fa orionx-cockpit | head -3; tail -15 /tmp/$2.log; return 1; }; upto(){ for i in $(seq 1 $2); do eval \"$1\" && { echo \"$3-OK-$i\"; return 0; }; sleep 5; done; echo \"$3-FAIL\"; }; echo HELPERS-READY\n"}
 - {wait: '(?m)^HELPERS-READY', timeout: 60, required: true}
 - {send: "xup\n"}
 - {wait: '(?m)^X-IS-UP', timeout: 900, required: true}
-# the guest reports when the panel, desktop and network applet are up
 - {wait: 'ORIONX_PERF: desktop_ready=yes', history: true, timeout: 900, required: true}
 - {sleep: 20}
-- {label: cockpit,     mark: x-cockpit, fps: 1, send: "nohup orionx-cockpit --fullscreen >/tmp/cockpit.log 2>&1 & wc 'Orion Cockpit' cockpit\n"}
-- {wait: '(?m)^WINOK-', timeout: 960, required: true}
-- {sleep: 40}
-- {label: cockpit-alert, mark: cockpit-alert, fps: 4, sleep: 6}
-- {send: "orionx-event -s warning --source scanwatch -c scan -d '{\"src_ip\":\"203.0.113.45\"}' 'Port sweep: 203.0.113.45 touched 118 ports in 20 seconds'; echo EV1\n"}
-- {sleep: 14}
-- {send: "orionx-event -s critical --source suricata -c ids -d '{\"src_ip\":\"198.51.100.23\",\"mitre\":\"T1071.001\"}' 'ET MALWARE Cobalt Strike beacon from 198.51.100.23 on 443 (T1071.001)'; echo EV2\n"}
-- {sleep: 14}
-- {send: "orionx-event -s critical --source zeek -c ids -d '{\"src_ip\":\"203.0.113.77\"}' 'Zeek notice: SSH brute force from 203.0.113.77 against orionx-node'; echo EV3\n"}
-- {sleep: 24}
-# ---- Orion Tools ----
-- {label: tools, mark: x-tools, fps: 1, send: "pkill -f orionx-cockpit; sleep 3; nohup orionx-cockpit --tab tools --fullscreen >/tmp/c5.log 2>&1 & wc 'Orion Cockpit' c5\n"}
-- {wait: '(?m)^WINOK-', timeout: 960, required: true}
+# ---- hero, part 1: the Cockpit opens ----
+# Opened from the panel's Cockpit launcher, not from the serial shell: polkit
+# answers the optional-tool action only for a process in the active local
+# session, and a program started from the serial login is not in it (run 10:
+# "Not authorized (polkit refused)" on both Install buttons). F11 is the
+# Cockpit's own fullscreen key. pkcheck asks polkit the same question the
+# Install button will, so a refusal stops the run here, not an hour later.
+- {label: cockpit, mark: hero-open, fps: 1, mouse: [85, 15, left]}
+- {sleep: 2, send: "wc 'Orion Cockpit' cockpit 100\n"}
+- {wait: '(?m)^WIN(OK|FAIL)-', timeout: 1500, required: true}
+- {sleep: 20, key: f11}
+- {send: "pkcheck --action-id org.orionx.optional.manage --process $(pgrep -of 'orionx-cockpit') && echo PK-YES || echo PK-NO\n"}
+- {wait: '(?m)^PK-YES', timeout: 180, required: true}
 - {sleep: 30}
-- {mark: orion-tools, fps: 3, sleep: 16}
-# ---- Vantage, with the sources the alerts named ----
-- {label: vantage, mark: x-vantage, fps: 1, send: "pkill -f orionx-cockpit; nohup orionx-osint --page network >/tmp/osint.log 2>&1 & wc Vantage osint\n"}
-- {wait: '(?m)^WINOK-', timeout: 960, required: true}
+# ---- Orion Tools: install GeoIP and the Piper voice by clicking Install ----
+- {label: tools-tab, mark: tools-install, fps: 1, sleep: 3}
+- {mouse: [60, 359, left]}
+- {sleep: 12}
+- {mouse: [774, 514, left]}
+- {sleep: 4, send: "upto 'grep -q ASN.labels.installed /run/orionx/events.jsonl' 120 GEOIP\n"}
+- {wait: '(?m)^GEOIP-(OK|FAIL)', timeout: 700, required: true}
+- {sleep: 10}
+- {mouse: [1469, 761, left]}
+- {sleep: 4, send: "upto 'grep -q narration.installed /run/orionx/events.jsonl' 600 PIPER\n"}
+- {wait: '(?m)^PIPER-(OK|FAIL)', timeout: 3100, required: true}
+- {sleep: 20}
+# The gates wait for the installer's own "installed" event on the bus, not for
+# its files: the voice model lands at step 3 of 5, and run 11/12 ended the
+# Orion Tools clip on INSTALLING 3/5.
+- {mark: tools-done, fps: 1, sleep: 8}
+# ---- what R.A.I.N. would use, for the record (nothing is spoken under TCG) ----
+- {label: speech, mark: x-speech, fps: 1, send: "orionx-rain --speech-status 2>&1 | grep -iE 'engine|voice|piper' | head -6; echo SPEECH-DONE\n"}
+- {wait: '(?m)^SPEECH-DONE', timeout: 300, required: true}
+# ---- hero, part 2: back to LIVE, alerts arrive and R.A.I.N. speaks them ----
+- {mouse: [60, 89, left]}
+- {sleep: 8}
+- {label: alerts, mark: hero-alerts, fps: 3, sleep: 5}
+- label: EV1
+  send: |
+    orionx-event -s warning --source firewall -c scan -d '{"src_ip":"162.142.125.44","distinct_ports":96,"window_seconds":20.0,"protocols":"tcp","latest_dport":8443,"detector":"orionx-scanwatch","evidence":"nftables drop log","scan_kind":"port scan"}' "port scan from 162.142.125.44 $M 96 ports in 20s (tcp), most recent dport 8443"; echo EV1
+- {sleep: 24}
+- label: EV2
+  send: |
+    orionx-event -s critical --source suricata -c ids -d '{"engine":"suricata","src_ip":"10.10.20.31","dest_ip":"198.51.100.23","proto":"TCP","signature":"ET MALWARE Cobalt Strike Beacon Observed","classtype":"trojan-activity","src_port":49822,"dest_port":443,"technique":"T1071 Application Layer Protocol"}' "ET MALWARE Cobalt Strike Beacon Observed [T1071 Application Layer Protocol] $M 10.10.20.31:49822 $R 198.51.100.23:443 (TCP)"; echo EV2
+- {sleep: 24}
+- label: EV3
+  send: |
+    orionx-event -s critical --source zeek -c ids -d '{"engine":"zeek","src_ip":"100.64.12.9","dest_ip":"10.0.2.15","proto":"tcp","note":"SSH::Password_Guessing","msg":"100.64.12.9 appears to be guessing SSH passwords (seen in 412 connections).","dest_port":22,"technique":"T1110 Brute Force"}' "Zeek SSH::Password_Guessing [T1110 Brute Force]: 100.64.12.9 $R 10.0.2.15:22 $M 100.64.12.9 appears to be guessing SSH passwords (seen in 412 connections)."; echo EV3
+- {sleep: 26}
+# ---- more traffic for the map: two more Censys scanners, a lateral move, a documentation address ----
+- label: more
+  mark: x-more
+  fps: 1
+  send: |
+    orionx-event -s warning --source firewall -c scan -d '{"src_ip":"206.168.34.80","distinct_ports":61,"window_seconds":15.0,"protocols":"tcp","latest_dport":3306,"detector":"orionx-scanwatch","evidence":"nftables drop log","scan_kind":"port scan"}' "port scan from 206.168.34.80 $M 61 ports in 15s (tcp), most recent dport 3306"; sleep 6; orionx-event -s notice --source suricata -c ids -d '{"engine":"suricata","src_ip":"167.94.138.57","dest_ip":"10.0.2.15","proto":"TCP","signature":"ET SCAN Suspicious inbound to mySQL port 3306","classtype":"bad-unknown","src_port":51234,"dest_port":3306}' "ET SCAN Suspicious inbound to mySQL port 3306 $M 167.94.138.57:51234 $R 10.0.2.15:3306 (TCP)"; sleep 6; orionx-event -s warning --source suricata -c ids -d '{"engine":"suricata","src_ip":"10.10.20.31","dest_ip":"10.10.20.12","proto":"TCP","signature":"ET SCAN Behavioral Unusual Port 445 traffic Potential Scan or Infection","classtype":"network-scan","src_port":50112,"dest_port":445,"technique":"T1046 Network Service Discovery"}' "ET SCAN Behavioral Unusual Port 445 traffic Potential Scan or Infection [T1046 Network Service Discovery] $M 10.10.20.31:50112 $R 10.10.20.12:445 (TCP)"; sleep 6; orionx-event -s warning --source firewall -c scan -d '{"src_ip":"203.0.113.45","distinct_ports":40,"window_seconds":30.0,"protocols":"tcp","latest_dport":22,"detector":"orionx-scanwatch","evidence":"nftables drop log","scan_kind":"port scan"}' "port scan from 203.0.113.45 $M 40 ports in 30s (tcp), most recent dport 22"; echo MORE-DONE
+- {wait: '(?m)^MORE-DONE', timeout: 300, required: true}
+# ---- the Attack Map, from the Cockpit's own button ----
+# It opens in Firefox ("Orion-X · Vantage · Activity (Attack Map) — Mozilla
+# Firefox"), so the check matches part of the title in the window tree. The map
+# looks back 15 minutes: it must open within that of EV1 (run 10 opened it 16
+# minutes late and drew no sources).
+- {label: map, mark: x-map, fps: 1, sleep: 2}
+- {mouse: [1769, 28, left]}
+- {sleep: 3, send: "for i in $(seq 1 100); do timeout 30 xwininfo -root -tree 2>/dev/null | grep -qF 'Attack Map' && { echo MAPWIN-$i; break; }; sleep 3; done; echo MAP-READY\n"}
+- {wait: '(?m)^MAP-READY', timeout: 960, required: true}
+# Firefox opens unmaximised over the Cockpit (run 11). F11 is Firefox's own
+# fullscreen; Vantage then loads in the same window by its address (ctrl+L),
+# so there is one window and each still is the page at the full 1920x1080.
+# 8787 is the Workbench port the Cockpit's button opened (run 11 address bar).
+- {sleep: 10, key: f11}
+- {sleep: 35}
+- {mark: attack-map, fps: 1, sleep: 20}
+# ---- Vantage, at its Activity section, then its headline (the terrain) ----
+- {label: vantage, mark: x-vantage, fps: 1, key: ctrl+l}
+- {sleep: 2, type: "http://127.0.0.1:8787/network/#sec-activity\n"}
 - {sleep: 40}
-- {mark: vantage, fps: 3, sleep: 4}
-# Vantage's own Activity button (the Attack Map section), at its place in the 1920x1080 guest
-- {mouse: [805, 170, left]}
-- {sleep: 18}
+- {mark: vantage-activity, fps: 1, sleep: 14}
+- {label: terrain, mark: x-terrain, key: ctrl+l}
+- {sleep: 2, type: "http://127.0.0.1:8787/network/#sec-headline\n"}
+- {sleep: 12}
+- {mark: vantage-terrain, fps: 1, sleep: 10}
 - {label: done, mark: x-end, send: "echo PLAN-DONE\n"}
