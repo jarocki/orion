@@ -118,24 +118,23 @@ PrivateDevices=yes
 # The only writable path: the DEC-007 audit log. Created by the 0616 hook,
 # owned by nebula-mcp.
 ReadWritePaths=/var/log/orionx
-RuntimeDirectory=nebula-mcp
-RuntimeDirectoryMode=0750
+# The socket directory: the only other writable path.
+ReadWritePaths=/run/nebula-mcp
 
-# DEC-PHASE12-033: the runtime directory is the access gate, not the socket.
+# DEC-PHASE12-033, amended by DEC-PHASE13-226: the directory is the access
+# gate, not the socket, and it is 0770 nebula-mcp:sudo so the operator
+# (member of sudo, which live-config grants) can reach the socket and no other
+# account can. systemd-tmpfiles creates it at boot from
+# /usr/lib/tmpfiles.d/nebula-mcp.conf, before any service starts.
 #
-# The `+` prefix runs this outside the sandbox (as root, no SystemCallFilter),
-# which is the point: the one privileged action this service needs happens
-# here, once, and the long-running server stays fully confined. Previously the
-# server itself tried to chgrp its socket — syscall 92, blocked by
-# ~@privileged, which killed it with SIGSYS rather than returning the OSError
-# its try/except expected (observed rc4: status=31/SYS, 3 restarts). It could
-# not have worked anyway: SupplementaryGroups= is empty, so chgrp to `sudo`
-# from uid nebula-mcp is EPERM.
-#
-# 0770 nebula-mcp:sudo — the server (owner) creates the socket, the operator
-# (member of sudo, which live-config grants) can traverse. Only root can
-# change this, and no mode on the socket inside can widen it.
-ExecStartPre=+/bin/sh -c 'chgrp sudo /run/nebula-mcp && chmod 0770 /run/nebula-mcp'
+# It used to be RuntimeDirectory=nebula-mcp (0750) with an
+# `ExecStartPre=+... chgrp sudo ... chmod 0770` to widen it. On the v3.5.0 ISO
+# the directory was still 0750 nebula-mcp:nebula-mcp after boot and after a
+# restart (#287), so the operator got "Permission denied" from every Nebula
+# tool call: systemd sets a RuntimeDirectory= up again, owner and mode, when it
+# starts the main process, after the ExecStartPre has run. A tmpfiles entry
+# is not managed per start, so nothing resets it, and the unit no longer needs
+# a privileged step at all. The server removes a stale socket before it binds.
 UMask=0027
 
 # --- resources: bounded, on a deck that may be running on battery -----------

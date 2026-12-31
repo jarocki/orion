@@ -1126,8 +1126,13 @@ def snapshot(pending: list) -> None:
 
 CK.L.HEAL_STATUS = heal_file
 stub("orionx-heal", 'echo "$*" >> "$HOME/heal-confirm"; exit 0')
-gw_rec = {"id": "p9", "action": "block_ip", "target": "10.0.2.2", "proposed_ts": time.time()}
-other = {"id": "p10", "action": "block_ip", "target": "203.0.113.77", "proposed_ts": time.time() + 1}
+# #286 (DEC-PHASE13-225): Approve runs `sudo -n /usr/bin/orionx-heal confirm ID`.
+# Point the absolute path at the stub, and let a stub sudo require -n and pass through.
+_real_heal_bin = CK.L.HEAL_BIN
+CK.L.HEAL_BIN = str(BIN / "orionx-heal")
+stub("sudo", '[ "$1" = -n ] || { echo "sudo: a password is required" >&2; exit 1; }; shift; exec "$@"')
+gw_rec = {"id": "a9a9a9a9a9a9", "action": "block_ip", "target": "10.0.2.2", "proposed_ts": time.time()}
+other = {"id": "c10c10c10c10", "action": "block_ip", "target": "203.0.113.77", "proposed_ts": time.time() + 1}
 snapshot([gw_rec])
 cw.vitals = dict(cw.vitals, gateway="10.0.2.2", primary_ipv4="10.0.2.15")
 cw.heal = CK.L.healing_actions(heal_file)
@@ -1138,30 +1143,32 @@ ck(dlg is not None and dlg.get_modal(), "a opens a modal dialog instead of appro
 title = dlg.get_property("text") if dlg else ""
 sec = dlg.get_property("secondary-text") if dlg else ""
 ck(title == "Approve: block all traffic from 10.0.2.2 for 1 h?", f"in plain words, with how long ({title!r})")
-ck("default gateway" in sec and "sudo orionx-heal undo p9" in sec, f"it warns that 10.0.2.2 is the gateway and says how to undo ({sec!r})")
-ck("block_ip" in (dlg.get_tooltip_text() or "") and "p9" in (dlg.get_tooltip_text() or ""), "the raw action and id are in the tooltip")
+ck("default gateway" in sec and "sudo orionx-heal undo a9a9a9a9a9a9" in sec, f"it warns that 10.0.2.2 is the gateway and says how to undo ({sec!r})")
+ck("block_ip" in (dlg.get_tooltip_text() or "") and "a9a9a9a9a9a9" in (dlg.get_tooltip_text() or ""), "the raw action and id are in the tooltip")
 shot(dlg, "f4-approve-dialog")
 ck(not (HOME / "heal-confirm").exists(), "nothing was approved by opening it")
-# heald's snapshot moves under the open dialog: a new action arrives first, then p9 lapses.
+# heald's snapshot moves under the open dialog: a new action arrives first, then a9a9a9a9a9a9 lapses.
 cw.heal = dict(cw.heal, pending=[other, gw_rec])
 snapshot([other])
 dlg.response(CK.Gtk.ResponseType.OK)
 wait_for(lambda: "no longer pending" in cw.toast_bar._label.get_text())
-ck("p9 is no longer pending" in cw.toast_bar._label.get_text() and not (HOME / "heal-confirm").exists(),
-   f"p9 left pending before Approve: nothing approved, and it says so ({cw.toast_bar._label.get_text()!r})")
+ck("a9a9a9a9a9a9 is no longer pending" in cw.toast_bar._label.get_text() and not (HOME / "heal-confirm").exists(),
+   f"a9a9a9a9a9a9 left pending before Approve: nothing approved, and it says so ({cw.toast_bar._label.get_text()!r})")
 snapshot([other, gw_rec])
 cw.heal = CK.L.healing_actions(heal_file)
-cw.heal_sel_id = "p9"
+cw.heal_sel_id = "a9a9a9a9a9a9"
 cw._approve_selected()
 cw._approve_dialog.response(CK.Gtk.ResponseType.CANCEL)
 pump(0.3)
 ck(not (HOME / "heal-confirm").exists() and "still waiting" in cw.toast_bar._label.get_text(), "Cancel approves nothing")
 cw._approve_selected()
-cw.heal_sel_id = "p10"                     # the pane moves on while the dialog is open
+cw.heal_sel_id = "c10c10c10c10"                     # the pane moves on while the dialog is open
 cw._approve_dialog.response(CK.Gtk.ResponseType.OK)
 wait_for(lambda: (HOME / "heal-confirm").exists())
 conf = (HOME / "heal-confirm").read_text().strip() if (HOME / "heal-confirm").exists() else ""
-ck(conf == "confirm p9", f"Approve confirms the id captured when the dialog opened ({conf!r})")
+ck(conf == "confirm a9a9a9a9a9a9", f"Approve confirms the id captured when the dialog opened ({conf!r})")
+CK.L.HEAL_BIN = _real_heal_bin
+(BIN / "sudo").unlink()
 t = [d[5] for d in frame()]
 ck("APPROVE\u2026" in t and not any(x == "APPROVE?" for x in t), "the button reads APPROVE\u2026")
 cw.heal = {"readable": False, "pending": [], "active": [], "reason": "test"}

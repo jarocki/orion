@@ -27,8 +27,9 @@ section "Vendored package + launcher"
 [[ -f "$N/nucleotide/data/common-words.txt" ]] && pass "package data (common-words.txt) present" || fail "package data" "common-words.txt missing"
 if find "$N/nucleotide" -name "__pycache__" | grep -q .; then fail "no __pycache__ vendored" "stale bytecode committed"; else pass "no __pycache__ vendored"; fi
 [[ -x "$N/nucleotide-cli" ]] && pass "nucleotide-cli launcher executable" || fail "nucleotide-cli launcher" "missing/not +x"
-grep -q 'exec python3 -m nucleotide' "$N/nucleotide-cli" && pass "launcher runs python3 -m nucleotide (no pip/venv)" || fail "launcher form" "expected python3 -m nucleotide"
-grep -q 'while \[ -h "\$_SOURCE" \]' "$N/nucleotide-cli" && pass "launcher resolves its /usr/bin symlink" || fail "launcher symlink resolution" "missing readlink loop"
+grep -q 'runpy.run_module("nucleotide"' "$N/nucleotide-cli" && pass "launcher runs the package as python3 -m nucleotide would (no pip/venv)" || fail "launcher form" "expected runpy.run_module(\"nucleotide\")"
+grep -q 'os.path.realpath(__file__)' "$N/nucleotide-cli" && pass "launcher resolves its /usr/bin symlink" || fail "launcher symlink resolution" "missing realpath"
+head -1 "$N/nucleotide-cli" | grep -qx '#!/usr/bin/env python3' && pass "launcher is Python, which nebula-mcp's AppArmor profile may run (#287)" || fail "launcher shebang" "$(head -1 "$N/nucleotide-cli")"
 [[ -f "$N/PROVENANCE.txt" && -f "$N/LICENSE.nucleotide" ]] && pass "provenance + upstream licence shipped" || fail "provenance/licence" "missing"
 if PYTHONPYCACHEPREFIX="$(mktemp -d)" PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/orionx-pycache" python3 -m py_compile "$N/orionx-nucleotide-watch" 2>/dev/null; then pass "orionx-nucleotide-watch compiles"; else fail "watch compiles" "py_compile error"; fi
 # Third-party surface must stay exactly {yaml}: anything else would need packaging work.

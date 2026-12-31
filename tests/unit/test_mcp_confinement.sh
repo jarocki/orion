@@ -92,6 +92,11 @@ done
 
 want "audit log is writable"                '/var/log/orionx/nebula-mcp.log rw,' "$PROFILE"
 want "socket directory is writable"         '/run/nebula-mcp/\*\* rw,' "$PROFILE"
+# #287: AppArmor checks the resolved exec path. Every /usr/bin tool that is a
+# symlink into /opt/orionx/scripts needs its real path allowed too.
+for _t in nebula/nebula pcap-analyzer.py artifact-analyzer.py nucleotide/nucleotide-cli nucleotide/orionx-nucleotide-watch; do
+    want "profile may run the real path of $_t" "^  /opt/orionx/scripts/${_t//./\\.} ix,\$" "$PROFILE"
+done
 want "model files are not writable"         'deny /opt/orionx/nebula/models/\*\* w,' "$PROFILE"
 want "operator home is not writable"        'deny /home/\*\* w,' "$PROFILE"
 want "root home is fully denied"            'deny /root/\*\* rwx,' "$PROFILE"
@@ -133,13 +138,19 @@ want "task count is bounded"            '^TasksMax=[0-9]+$' "$UNIT"
 want "cpu is bounded"                   '^CPUQuota=[0-9]+%$' "$UNIT"
 
 # Writable surface: exactly the audit log dir and the runtime dir. Nothing else.
-want "the only ReadWritePaths is the log dir" '^ReadWritePaths=/var/log/orionx$' "$UNIT"
-if [[ "$(grep -c '^ReadWritePaths=' "$UNIT")" -eq 1 ]]; then
-    pass "exactly one ReadWritePaths entry"
+want "the log dir is writable" '^ReadWritePaths=/var/log/orionx$' "$UNIT"
+want "the socket dir is writable" '^ReadWritePaths=/run/nebula-mcp$' "$UNIT"
+if [[ "$(grep -c '^ReadWritePaths=' "$UNIT")" -eq 2 ]]; then
+    pass "exactly two ReadWritePaths entries (log, socket dir)"
 else
-    fail "exactly one ReadWritePaths entry" "$(grep -c '^ReadWritePaths=' "$UNIT") found"
+    fail "exactly two ReadWritePaths entries" "$(grep -c '^ReadWritePaths=' "$UNIT") found"
 fi
-want "runtime dir for the socket"        '^RuntimeDirectory=nebula-mcp$' "$UNIT"
+# #287 / DEC-PHASE13-226: systemd re-owned RuntimeDirectory= at start, so the
+# operator could not reach the socket. The directory comes from tmpfiles now.
+deny "no RuntimeDirectory (systemd re-owns it at start, #287)" '^RuntimeDirectory=' "$UNIT"
+deny "no privileged chgrp step" '^ExecStartPre=\+' "$UNIT"
+TMPF="$CHROOT/usr/lib/tmpfiles.d/nebula-mcp.conf"
+want "tmpfiles creates the socket dir 0770 nebula-mcp:sudo" '^d /run/nebula-mcp 0770 nebula-mcp sudo -$' "$TMPF"
 want "operator Analysis dir bound read-only" '^BindReadOnlyPaths=-?/home/orionx-operator/Analysis$' "$UNIT"
 deny "no writable bind mounts"           '^BindPaths=' "$UNIT"
 want "tools are told they are confined"  '^Environment=NEBULA_MCP_CONFINED=1$' "$UNIT"
@@ -405,11 +416,8 @@ if ! grep -qE 'shutil\.chown|os\.chown' "$MCP"; then
 else
     fail "server performs no chown" "chown is syscall 92; seccomp kills the process, the except clause never runs"
 fi
-if grep -qE "^ExecStartPre=\+.*chgrp sudo /run/nebula-mcp" "$UNIT"; then
-    pass "privileged socket-dir setup runs outside the sandbox (ExecStartPre=+)"
-else
-    fail "privileged socket-dir setup runs outside the sandbox" "needs ExecStartPre=+ ... chgrp sudo /run/nebula-mcp"
-fi
+# The socket directory's group comes from tmpfiles (DEC-PHASE13-226), not
+# from any step of this unit (asserted above with the tmpfiles entry).
 want "oversized requests are rejected"  '_MAX_LINE_BYTES' "$MCP"
 deny "server never opens an IP socket"  'AF_INET|socket\.create_connection|urllib' "$MCP"
 want "bridge connects over AF_UNIX"     'socket\.AF_UNIX' "$TOOLCHAT"
@@ -635,35 +643,22 @@ else
     pass "server makes no privileged syscall (chown/setuid/setgid/chroot family absent)"
 fi
 
-# 2. The ONLY privileged work is the ExecStartPre, and it must carry '+'.
-#    Without the prefix it inherits SystemCallFilter and dies the same way.
-PRIV_LINES="$(grep -cE '^ExecStart(Pre|Post)=\+' "$UNIT" || true)"
-if [[ "$PRIV_LINES" == "1" ]]; then
-    pass "exactly one privileged (+) exec line in the unit"
+# 2. Nothing in the unit runs privileged (DEC-PHASE13-226). The old
+#    ExecStartPre=+ chgrp did not survive the start of the main process
+#    (#287); the directory now comes from tmpfiles with its group already set.
+PRIV_LINES="$(grep -cE '^Exec[A-Za-z]*=\+' "$UNIT" || true)"
+if [[ "$PRIV_LINES" == "0" ]]; then
+    pass "no privileged (+) exec line in the unit"
 else
-    fail "exactly one privileged (+) exec line in the unit" "found $PRIV_LINES"
-fi
-if grep -qE '^ExecStart=\+' "$UNIT"; then
-    fail "the long-running server must NOT run privileged" \
-         "ExecStart carries a + prefix; the whole point is that only the" \
-         "one-shot directory setup escapes the sandbox."
-else
-    pass "ExecStart itself stays inside the sandbox (no + prefix)"
+    fail "no privileged (+) exec line in the unit" "found $PRIV_LINES"
 fi
 
-# 3. The directory setup must end at 0770, not wider. A 0777 runtime
-#    directory would make the group gate decorative.
-if grep -qE "^ExecStartPre=\+.*chmod 0770 /run/nebula-mcp" "$UNIT"; then
-    pass "runtime directory is set to 0770 (group-gated, not world-traversable)"
+# 3. The directory must be 0770, not wider. A 0777 socket directory would
+#    make the group gate decorative.
+if grep -qE '^d /run/nebula-mcp 0770 nebula-mcp sudo' "$TMPF"; then
+    pass "socket directory is 0770 nebula-mcp:sudo (group-gated, not world-traversable)"
 else
-    fail "runtime directory is set to 0770" \
-         "$(grep -E '^ExecStartPre=' "$UNIT" || echo '(no ExecStartPre at all)')"
-fi
-if grep -qE '^RuntimeDirectory=nebula-mcp' "$UNIT"; then
-    pass "systemd owns the runtime directory lifecycle (RuntimeDirectory=)"
-else
-    fail "RuntimeDirectory=nebula-mcp missing" \
-         "ExecStartPre would then chgrp a directory that may not exist."
+    fail "socket directory is 0770 nebula-mcp:sudo" "$(cat "$TMPF" 2>/dev/null || echo '(no tmpfiles entry)')"
 fi
 
 # 4. The SECOND half of the rc4 root cause: even unblocked, the in-process

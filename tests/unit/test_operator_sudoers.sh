@@ -264,6 +264,9 @@ section "6. sudo launches can prompt"
 # The Cockpit passes sudo argv to ux.launch_in_terminal only; menu entries
 # that use sudo run it inside xfce4-terminal. A GUI launch with no terminal
 # would fail silently now that most sudo calls ask for a password.
+# One exception: `sudo -n` never prompts, so it cannot hang or fail unseen;
+# it is allowed where the caller reports a refusal (Approve, DEC-PHASE13-225,
+# which names the command to run by hand).
 silent="$(python3 -I - "$REPO_ROOT/scripts" <<'PY'
 import sys
 from pathlib import Path
@@ -272,7 +275,7 @@ for f in sorted(Path(sys.argv[1]).rglob("*.py")):
         continue
     lines = f.read_text(errors="replace").splitlines()
     for i, line in enumerate(lines):
-        if '["sudo"' in line.replace("[ ", "["):
+        if '["sudo"' in line.replace("[ ", "[") and '["sudo", "-n"' not in line:
             if not any("launch_in_terminal(" in l for l in lines[max(0, i - 2):i + 1]):
                 print(f"{f}:{i + 1}: {line.strip()}")
 PY

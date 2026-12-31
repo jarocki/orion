@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env python3
 # nucleotide-cli — launcher for the vendored nucleotide package (roadmap #89).
 #
 # @decision DEC-PHASE12-012
@@ -20,13 +20,33 @@
 #   /opt/orionx/nucleotide/lookup.json (see 0520-nucleotide-lookup.hook.chroot);
 #   the CLI defaults are unchanged, so pass it explicitly:
 #     nucleotide lookup /opt/orionx/nucleotide/lookup.json https://host/path
+#
+# @decision DEC-PHASE13-226
+# @title Nebula's confined tool server can be reached and can run its tools:
+#   socket directory from tmpfiles, real script paths in the profile, and a
+#   Python launcher for nucleotide
+# @status accepted
+# @rationale Amends DEC-PHASE12-033 and DEC-PHASE12-012. #287, found on a v3.5.0 boot. Three faults stacked:
+#   1. /run/nebula-mcp came up 0750 nebula-mcp:nebula-mcp, so the operator
+#      (group sudo) got "Permission denied" on every `nebula ask` tool call.
+#      systemd re-owns a RuntimeDirectory= when it starts the unit, after the
+#      ExecStartPre=+ step that widened it. The directory now comes from
+#      /usr/lib/tmpfiles.d/nebula-mcp.conf (0770 nebula-mcp:sudo), and the
+#      unit has no privileged step left.
+#   2. AppArmor checks the RESOLVED path of an exec. /usr/bin/nucleotide,
+#      nebula, pcap-analyzer and artifact-analyzer are symlinks into
+#      /opt/orionx/scripts, which usr.bin.nebula-mcp allowed only to be read,
+#      so each tool failed with EACCES. The profile now lists those real paths.
+#   3. This launcher was `#!/bin/sh`, and the profile denies every shell by
+#      name. It is now Python doing the same three steps: resolve the /usr/bin
+#      symlink with realpath, put this directory first on sys.path, and run
+#      the package as `python3 -m nucleotide` would.
 
-_SOURCE="$0"
-while [ -h "$_SOURCE" ]; do
-    _dir="$(cd -P "$(dirname "$_SOURCE")" >/dev/null 2>&1 && pwd)"
-    _SOURCE="$(readlink "$_SOURCE")"
-    case "$_SOURCE" in /*) ;; *) _SOURCE="$_dir/$_SOURCE" ;; esac
-done
-HERE="$(cd -P "$(dirname "$_SOURCE")" >/dev/null 2>&1 && pwd)"
+import os
+import runpy
+import sys
 
-PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m nucleotide "$@"
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.argv[0] = "nucleotide"
+runpy.run_module("nucleotide", run_name="__main__", alter_sys=True)

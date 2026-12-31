@@ -1160,18 +1160,6 @@ def actions_pane(heal: dict[str, Any], sources: dict[str, Any] | None,
     return rows
 
 
-def _heal_cli(args: list[str], timeout: float = 4.0) -> tuple[int, str]:
-    """Run orionx-heal, returning (rc, combined output). Never raises."""
-    try:
-        r = subprocess.run(["orionx-heal", *args], capture_output=True,
-                           text=True, timeout=timeout, check=False)
-        return r.returncode, (r.stdout or "") + (r.stderr or "")
-    except FileNotFoundError:
-        return 127, ""
-    except (OSError, subprocess.SubprocessError) as exc:
-        return 1, str(exc)
-
-
 def tune_args(ev: dict[str, Any], mode: str) -> list[str] | None:
     """orionx-tune argv for this event, or None if it is not tunable. Pure.
 
@@ -1433,26 +1421,70 @@ def drill_rows(ev: dict[str, Any], chars: int) -> list[tuple[str, str]]:
     return rows
 
 
-def approve_action(action_id: str) -> tuple[bool, str]:
+# @decision DEC-PHASE13-225
+# @category COCKPIT
+# @title APPROVE confirms through `sudo -n /usr/bin/orionx-heal confirm ID`, the command the operator's sudoers already allows
+# @status accepted
+# @rationale #286: on the v3.5.0 ISO the Cockpit ran plain `orionx-heal
+#   confirm <id>` as the operator. The ledger in /var/lib/orionx/healing is
+#   root:0600, so the CLI saw an empty chain and every Approve answered "not
+#   approved (no action … in the ledger) — run: sudo orionx-heal confirm …".
+#   The button never worked. orionx-operator.sudoers.in already lists
+#   `/usr/bin/orionx-heal ^confirm [0-9a-f]*$` without a password
+#   (DEC-PHASE13-123), and before the wizard sets a password live-config's
+#   NOPASSWD: ALL covers it, so the Cockpit asks sudo for exactly that line.
+#   `-n` never prompts: a GUI has no terminal, and a hung sudo would hold the
+#   worker thread. The id is checked against the same hex pattern first, so
+#   the argv can only ever match the allowlisted form. If sudo still refuses
+#   (an older sudoers drop-in, or a different account), the toast says so and
+#   gives the command to run by hand, as before; a refusal is never reported
+#   as an approval.
+_ACTION_ID = re.compile(r"[0-9a-f]{4,64}")
+HEAL_BIN = "/usr/bin/orionx-heal"
+
+
+def approve_action(action_id: str, run=None) -> tuple[bool, str]:
     """Approve one pending action. Returns (ok, human-readable outcome).
 
     Privilege is the interesting case: the chain is root-owned and the Cockpit
-    is not root. If escalation is unavailable we return the exact command for
-    the operator to run rather than failing silently — an approval that
+    is not root, so it asks sudo, non-interactively, for the one allowlisted
+    command (DEC-PHASE13-225). If that is refused we return the exact command
+    for the operator to run rather than failing silently — an approval that
     quietly did nothing is indistinguishable from one that worked, and this
-    button arms real defensive actions.
+    button arms real defensive actions. `run` is injectable for tests.
     """
     aid = str(action_id).strip()
     if not aid:
         return False, "no action selected"
-    rc, out = _heal_cli(["confirm", aid])
+    if not _ACTION_ID.fullmatch(aid):
+        return False, f"not approved: {aid[:40]!r} is not an action id"
+    run = run or _sudo_heal
+    rc, out = run(["confirm", aid])
     if rc == 0:
         return True, f"approved {aid}"
     if rc == 127:
-        return False, "orionx-heal not found on PATH"
-    tail = (out or "").strip().splitlines()
-    why = tail[-1][:80] if tail else f"exit {rc}"
+        return False, "orionx-heal not found"
+    text = (out or "").strip()
+    if "password is required" in text or "a terminal is required" in text:
+        why = "sudo needs your password"
+    else:
+        tail = text.splitlines()
+        why = tail[-1][:80] if tail else f"exit {rc}"
     return False, f"not approved ({why}) — run: sudo orionx-heal confirm {aid}"
+
+
+def _sudo_heal(args: list[str], timeout: float = 8.0) -> tuple[int, str]:
+    """`sudo -n /usr/bin/orionx-heal ARGS`, returning (rc, combined output). Never raises."""
+    if not os.path.exists(HEAL_BIN):
+        return 127, ""
+    try:
+        r = subprocess.run(["sudo", "-n", HEAL_BIN, *args], capture_output=True,
+                           text=True, timeout=timeout, check=False)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except FileNotFoundError:
+        return 127, ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
 
 
 # @decision DEC-PHASE13-093

@@ -205,14 +205,19 @@ for f in files:
     tree = ast.parse(f.read_text(), str(f))
     parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
     for n in ast.walk(tree):
-        if isinstance(n, ast.List) and n.elts and isinstance(n.elts[0], ast.Constant) and n.elts[0].value == "sudo":
-            p = parents.get(n)
-            name = ""
-            if isinstance(p, ast.Call):
-                fn = p.func
-                name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
-            if name != "launch_in_terminal":
-                bad.append(f"{f.relative_to(root)}:{n.lineno}")
+        # `sudo -n` never prompts, so it cannot hang a GUI or fail unseen; the
+        # caller reports a refusal (Approve, DEC-PHASE13-225).
+        if not (isinstance(n, ast.List) and n.elts and isinstance(n.elts[0], ast.Constant) and n.elts[0].value == "sudo"):
+            continue
+        if len(n.elts) > 1 and isinstance(n.elts[1], ast.Constant) and n.elts[1].value == "-n":
+            continue
+        p = parents.get(n)
+        name = ""
+        if isinstance(p, ast.Call):
+            fn = p.func
+            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+        if name != "launch_in_terminal":
+            bad.append(f"{f.relative_to(root)}:{n.lineno}")
 print("  offenders:", bad or "none")
 raise SystemExit(1 if bad else 0)
 PY
