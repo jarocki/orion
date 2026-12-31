@@ -2,11 +2,22 @@
 
 **You're defending against attackers who already use AI. Orion-X gives you a copilot of your own.**
 
-![The Orion-X Cockpit's LIVE board as three alerts arrive](docs/media/readme/cockpit-alert.gif)
+![Orion-X booting, the Cockpit opening, and three alerts arriving on its LIVE board](docs/media/readme/hero.gif)
 
-<sub>The released v3.5.0 ISO booted in QEMU. The three alerts were published with
-`orionx-event`, the same channel Suricata, Zeek and the port-scan watcher use,
-from documentation-only addresses (RFC 5737). Played at 1.5× speed.</sub>
+<sub>The released v3.5.0 ISO booted in QEMU at 1920×1080: the boot at 45× speed,
+the Cockpit opening at 20×, then the alerts in real time.
+**[Watch it with sound](docs/media/readme/hero.mp4)**: R.A.I.N.'s tones, and what
+it says with narration turned on (off by default) in the Piper voice. The three alerts were staged with `orionx-event`,
+the channel Suricata, Zeek and the port-scan watcher publish on, in their real
+formats. The scanner is a Censys address from
+[Censys's published scanning ranges](https://docs.censys.com/docs/opt-out-of-data-collection);
+the rest are a made-up private LAN, a carrier-grade NAT address and
+documentation addresses. The sound was added afterwards from the deck's own
+tone files and Piper voice, speaking the lines R.A.I.N. writes for these
+alerts: under emulation the guest's audio can't be recorded reliably. Each
+tone is placed when its alert reached the board; each spoken line starts one
+second after its tone, an assumed gap, since on a deck it starts when Piper
+has finished synthesising it.</sub>
 
 Orion-X is a complete incident-response workstation on a USB stick. Boot an
 x86-64 laptop from it (Secure Boot off) and you get a hardened Linux desktop
@@ -113,11 +124,21 @@ network you don't trust.
 
 ### 3. See who is talking to whom
 
-![Vantage, the Network Terrain & Activity Explorer, on a fresh boot](docs/media/readme/vantage.png)
+![The Attack Map: six alert sources placed by classification, three of them labelled with country and network](docs/media/readme/attack-map.png)
 
-<sub>v3.5.0 booted in QEMU, right after the alerts above. At Tier 0 Zeek is off,
-and the page says what that leaves out instead of showing zeros. A still,
-because under emulation the page wouldn't scroll to its Activity map.</sub>
+<sub>The Attack Map a few minutes after the alerts above, plus four more staged
+the same way: two more Censys scanners, a lateral SMB probe inside the private
+LAN and a scan from a documentation address. Each source sits in its sector (private, carrier-grade NAT, public,
+reserved) and carries its worst severity, its event count, its ports and which
+sensor saw it. The country and network labels come from the optional GeoIP
+database, installed in the Orion Tools clip below.
+IP Geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0).
+v3.5.0 in QEMU, 1920×1080.</sub>
+
+![Vantage: the headline cards above the Activity map and its source list](docs/media/readme/vantage.png)
+
+<sub>Vantage on the same boot. Zeek is off at Tier 0, so the cards say what
+that leaves out ("needs Zeek conn.log") instead of showing zeros.</sub>
 
 **Vantage** (Network Terrain & Activity Explorer) is a passive picture of the
 segment you're plugged into. **Terrain** lists the hosts in the neighbour
@@ -132,7 +153,11 @@ CyberChef.
 
 ![The Orion Tools tab with sensors, services and optional tools](docs/media/readme/orion-tools.gif)
 
-<sub>v3.5.0 booted in QEMU. Real time.</sub>
+<sub>v3.5.0 booted in QEMU: GeoIP labels and the Piper voice installed by their
+Install buttons, with the live log beside them. The installs are sped up 8×;
+the finished tab plays in real time. The voice model is checked against a
+pinned SHA-256 sum; the GeoIP data changes monthly, so it can't be pinned, and
+the installer checks only that the database opens.</sub>
 
 Threat posture is enforced, not just displayed:
 
