@@ -25,7 +25,9 @@
 """
 from __future__ import annotations
 
+import sys
 import threading
+import time
 from typing import Any, Callable, Optional
 
 try:
@@ -56,6 +58,23 @@ def run_async(work: Callable[[], Any], done: Callable[[Any, Optional[BaseExcepti
     return t
 
 
+# #288/#289: on a v3.5.0 deck under load, the header's tier pill and the
+# Engine list showed old values for minutes. A collection that does not return
+# holds its poller (one in flight, by design), and nothing said so. These
+# thresholds make a slow or stuck probe visible in the Cockpit's log (stderr),
+# naming the collector, without changing what is drawn.
+SLOW_COLLECT_S = 10.0
+STALL_REPORT_S = 30.0
+
+
+def _log(msg: str) -> None:
+    try:
+        sys.stderr.write(f"orionx-cockpit: {msg}\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
 class Poller:
     """Collect in a thread every `interval_ms` while `owner` is visible; apply on the main loop."""
 
@@ -69,6 +88,8 @@ class Poller:
         self.run_hidden = run_hidden
         self.busy = False
         self.runs = 0
+        self.started = 0.0
+        self.stall_reported = False
         Poller.instances.append(self)
         GLib.timeout_add(interval_ms, self._tick)
         owner.connect("map", lambda *_a: self.kick())
@@ -79,17 +100,36 @@ class Poller:
     def kick(self) -> bool:
         """Start one collection now (unless one is already running)."""
         vis = self.visible()
-        if self.busy or not (vis or self.run_hidden):
+        if self.busy:
+            self._report_stall()
+            return False
+        if not (vis or self.run_hidden):
             return False
         self.busy = True
         self.runs += 1
+        self.started = time.monotonic()
+        self.stall_reported = False
 
         def _done(res: Any, err: Optional[BaseException]) -> None:
+            took = time.monotonic() - self.started
             self.busy = False
+            if took >= SLOW_COLLECT_S:
+                _log(f"slow probe: {self.name()} took {took:.1f} s")
             self.apply(res, err)
 
         run_async(lambda: self.collect(vis), _done)
         return True
+
+    def name(self) -> str:
+        return getattr(self.collect, "__qualname__", None) or repr(self.collect)
+
+    def _report_stall(self) -> None:
+        """Say once, on stderr, that a collection has run too long (#288, #289)."""
+        held = time.monotonic() - self.started
+        if held >= STALL_REPORT_S and not self.stall_reported:
+            self.stall_reported = True
+            _log(f"probe stalled: {self.name()} still running after {held:.0f} s; "
+                 "its panel shows the last result until it returns")
 
     def _tick(self) -> bool:
         self.kick()

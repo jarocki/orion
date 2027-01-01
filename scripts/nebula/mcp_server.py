@@ -115,8 +115,9 @@ _PROTOCOL_VERSION = "2024-11-05"
 _DEFAULT_TIMEOUT = 120
 
 # Default socket path when running confined under nebula-mcp.service. The
-# directory is systemd's RuntimeDirectory=nebula-mcp, so it is created 0755 and
-# removed when the unit stops; the socket itself is chmod'ed below.
+# directory is created 0770 nebula-mcp:sudo by /usr/lib/tmpfiles.d/nebula-mcp.conf
+# at boot (DEC-PHASE13-226); it is the access gate, and the socket itself is
+# chmod'ed below.
 DEFAULT_SOCKET = "/run/nebula-mcp/nebula-mcp.sock"
 
 # Group allowed to connect to the socket. The operator (orionx-operator) is a

@@ -107,6 +107,15 @@ profile nebula-mcp /usr/bin/nebula-mcp flags=(attach_disconnected) {
   /usr/bin/orionx-nucleotide-watch ix,
   /usr/bin/nucleotide ix,
   /usr/local/bin/roast ix,
+  # AppArmor checks the RESOLVED path of an exec, and these /usr/bin entries
+  # are symlinks into /opt/orionx/scripts (0700 SCRIPT_MAP), which the rules
+  # below allow only to be read. Without these lines every one of them failed
+  # with EACCES under confinement (#287, DEC-PHASE13-226).
+  /opt/orionx/scripts/nebula/nebula ix,
+  /opt/orionx/scripts/pcap-analyzer.py ix,
+  /opt/orionx/scripts/artifact-analyzer.py ix,
+  /opt/orionx/scripts/nucleotide/nucleotide-cli ix,
+  /opt/orionx/scripts/nucleotide/orionx-nucleotide-watch ix,
   # wg is listed so an unconfined run still works; under the unit's
   # PrivateNetwork=yes the tool reports itself unavailable instead of lying.
   /usr/bin/wg ix,

@@ -256,6 +256,26 @@ ck(ok_ is False and "no action" in msg, "approving nothing is refused")
 ok2, msg2 = cl.approve_action("deadbeef")
 ck(ok2 is False and ("not found" in msg2 or "orionx-heal" in msg2),
    "failed approval names the command to run by hand, never silently 'succeeds'")
+# #286 / DEC-PHASE13-225: the Cockpit asks sudo for the allowlisted command.
+seen = []
+ok3, msg3 = cl.approve_action("73f7f1cd4e44", run=lambda a: (seen.append(a), (0, "confirmed"))[1])
+ck(ok3 is True and seen == [["confirm", "73f7f1cd4e44"]], f"approve runs confirm ID through the privileged runner ({seen})")
+ok4, msg4 = cl.approve_action("73f7f1cd4e44", run=lambda a: (1, "sudo: a password is required"))
+ck(ok4 is False and "password" in msg4 and "sudo orionx-heal confirm 73f7f1cd4e44" in msg4, f"sudo refusal is reported with the manual command ({msg4})")
+ok5, msg5 = cl.approve_action("73f7; rm -rf /", run=lambda a: (0, ""))
+ck(ok5 is False and "not an action id" in msg5, "a non-hex id never reaches sudo")
+import inspect
+ck('["sudo", "-n", HEAL_BIN' in inspect.getsource(cl._sudo_heal) and cl.HEAL_BIN == "/usr/bin/orionx-heal",
+   "the runner is `sudo -n /usr/bin/orionx-heal`, matching the sudoers allowlist path")
+sud = (root/"scripts/security/orionx-operator.sudoers.in").read_text()
+ck("/usr/bin/orionx-heal ^confirm [0-9a-f]*$" in sud, "sudoers still allowlists exactly that confirm form")
+# sudo -n refuses unless that form is passwordless: it must sit in the alias
+# granted NOPASSWD, and nothing may demand a terminal.
+_alias = sud.split("Cmnd_Alias ORIONX_OPERATOR_NOPASSWD", 1)[-1].split("\n\n", 1)[0]
+ck("/usr/bin/orionx-heal ^confirm [0-9a-f]*$" in _alias
+   and "@OPERATOR@ ALL=(root) NOPASSWD: ORIONX_OPERATOR_NOPASSWD" in sud
+   and "requiretty" not in sud,
+   "the confirm form is passwordless (NOPASSWD alias, no requiretty), so sudo -n can run it")
 
 src = (root/"scripts/cockpit/orionx-cockpit").read_text()
 for frag, label in [("_drill_overlay","drill-down overlay implemented"),
