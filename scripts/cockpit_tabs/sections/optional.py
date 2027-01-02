@@ -76,7 +76,7 @@ from gi.repository import GLib, Gtk, Pango  # type: ignore[import]  # noqa: E402
 from ..helpers import optional_view as V  # noqa: E402
 from ..helpers import posture_data as PD  # noqa: E402  (DEC-PHASE13-098: the Workbench's posture gate)
 from ..helpers import style, ux  # noqa: E402
-from ..helpers.background import Poller  # noqa: E402
+from ..helpers.background import Poller, deliver  # noqa: E402
 from . import tiles as TL  # noqa: E402  (DEC-PHASE13-074: one tile for every list on the tab)
 
 POLL_MS = 15000          # idle refresh while the tab is visible
@@ -599,12 +599,12 @@ class OptionalPanel:
             proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL, text=True, errors="replace")
         except OSError as exc:
-            GLib.idle_add(self._finished, 127, f"cannot start {argv[0]}: {exc}")
+            deliver(self._finished, 127, f"cannot start {argv[0]}: {exc}")
             return
         assert proc.stdout is not None
         for line in proc.stdout:
-            GLib.idle_add(self._line, line)
-        GLib.idle_add(self._finished, proc.wait(), "")
+            deliver(self._line, line)
+        deliver(self._finished, proc.wait(), "")
 
     def _line(self, line: str) -> bool:
         kind = V.parse_line(line)

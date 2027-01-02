@@ -36,6 +36,27 @@ except ImportError:  # pragma: no cover - test hosts without gi
     GLib = None  # type: ignore[assignment]
 
 
+# @decision DEC-PHASE13-227
+# @title A worker's result reaches the GTK thread at default priority, not idle
+# @status accepted
+# @rationale #288, #289. On a v3.5.0-derived build under emulation the header
+#   tier pill stayed TIER 0 for more than 5 minutes after Tier 1 was enforced,
+#   and Settings -> Engine showed block_ip "off" after it was set to confirm.
+#   The data was right on disk. The Poller stall log added in #290 named every
+#   collector as "still running after 31 s", including one whose work is a
+#   single small JSON read. The time was spent waiting for delivery: results
+#   were queued with GLib.idle_add at PRIORITY_DEFAULT_IDLE, and a Cockpit main
+#   loop kept busy by its redraw and timer work on a slow CPU never reached
+#   idle, so each Poller stayed busy and its panel kept its first value.
+#   Patching this one call on the booted VM to PRIORITY_DEFAULT made the pill
+#   follow a tier change in 13 s and the Engine list follow a consent change
+#   within 20 s, with no further slow-probe lines logged. deliver() is the one
+#   way a worker thread hands a result to GTK.
+def deliver(fn: Callable[..., Any], *args: Any) -> None:
+    """Queue fn(*args) on the GTK main loop at default priority (DEC-PHASE13-227)."""
+    GLib.idle_add(fn, *args, priority=GLib.PRIORITY_DEFAULT)
+
+
 def run_async(work: Callable[[], Any], done: Callable[[Any, Optional[BaseException]], None]) -> threading.Thread:
     """Run `work()` in a daemon thread; call `done(result, error)` on the main loop.
 
@@ -51,7 +72,7 @@ def run_async(work: Callable[[], Any], done: Callable[[Any, Optional[BaseExcepti
             res, err = work(), None
         except Exception as exc:  # noqa: BLE001 - delivered to the caller, not hidden
             res, err = None, exc
-        GLib.idle_add(_deliver, res, err)
+        deliver(_deliver, res, err)
 
     t = threading.Thread(target=_thread, name="orionx-probe", daemon=True)
     t.start()

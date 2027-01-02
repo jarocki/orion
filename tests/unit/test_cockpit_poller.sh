@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# test_cockpit_poller.sh — a Cockpit probe that is slow or stuck says so (#288, #289).
+# test_cockpit_poller.sh — a Cockpit probe that is slow or stuck says so, and its
+# result reaches GTK at default priority (#288, #289, DEC-PHASE13-227).
 #
 # The Poller keeps one collection in flight. On a loaded v3.5.0 deck the
 # header's tier pill and the Engine list kept old values for minutes, and
@@ -16,11 +17,13 @@ sys.path.insert(0, root + "/scripts")
 
 gi = types.ModuleType("gi"); repo = types.ModuleType("gi.repository")
 class _GLib:
+    PRIORITY_DEFAULT = 0
+    PRIORITY_DEFAULT_IDLE = 200
     pending = []
     @staticmethod
     def timeout_add(ms, fn): return 1
     @staticmethod
-    def idle_add(fn, *a): _GLib.pending.append((fn, a)); return 1
+    def idle_add(fn, *a, priority=200): _GLib.pending.append((fn, a, priority)); return 1
 repo.GLib = _GLib; gi.repository = repo
 sys.modules["gi"] = gi; sys.modules["gi.repository"] = repo
 
@@ -65,6 +68,17 @@ check(p.kick() is True, "the next tick starts a fresh collection")
 clock[0] += 2
 started[1]({}, None)
 check(err.getvalue() == "", "a fast collection logs nothing")
+# DEC-PHASE13-227: results reach GTK at default priority. At idle priority a
+# busy main loop never ran them, and every panel kept its first value.
+bg.deliver(lambda *a: None, 1, 2)
+check(_GLib.pending[-1][2] == _GLib.PRIORITY_DEFAULT, "deliver() queues at PRIORITY_DEFAULT, not idle")
+import inspect, re
+src = {n: open(f"{root}/scripts/cockpit_tabs/{n}").read()
+       for n in ("helpers/background.py", "sections/optional.py", "sections/ir.py")}
+check("deliver(_deliver, res, err)" in src["helpers/background.py"], "run_async hands its result over through deliver()")
+bare = [n for n in ("sections/optional.py", "sections/ir.py")
+        if re.search(r"GLib\.idle_add\((self\._(line|finished)|lambda: \(ux\.notify)", src[n])]
+check(not bare, f"installer lines and tool toasts use deliver(), not idle_add ({bare})")
 sys.stderr = sys.__stderr__
 print("RESULT", "pass" if ok else "fail")
 EOF
