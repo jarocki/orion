@@ -36,7 +36,7 @@ from gi.repository import GLib, Gtk  # type: ignore[import]  # noqa: E402
 from ..helpers import posture_data as PD  # noqa: E402  (DEC-PHASE13-073: sensor start/stop requests)
 from ..helpers import tools_data as T  # noqa: E402
 from ..helpers import style, ux  # noqa: E402
-from ..helpers.background import Poller  # noqa: E402
+from ..helpers.background import Poller, deliver  # noqa: E402
 from . import optional as OPT  # noqa: E402  (#199: optional tools, grouped, install/uninstall in place)
 from . import tiles as TL  # noqa: E402  (DEC-PHASE13-074: one tile for every list on this tab)
 
@@ -422,7 +422,7 @@ def _run_bg(argv: list[str], friendly: str, done, ok_text: str, timeout: float =
                 if still_going else (f"✗ {friendly}: no answer in {timeout:.0f} s", ux.LEVEL_ERROR)
         except (OSError, subprocess.SubprocessError) as exc:
             msg = f"✗ {friendly}: {exc}"
-        GLib.idle_add(lambda: (ux.notify(msg, level), done(), False)[2])
+        deliver(lambda: (ux.notify(msg, level), done(), False)[2])
     ux.notify(f"{friendly}: working…", ux.LEVEL_INFO)
     threading.Thread(target=work, daemon=True, name="orionx-tools-svc").start()
 
